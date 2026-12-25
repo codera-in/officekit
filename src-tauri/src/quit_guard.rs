@@ -52,9 +52,13 @@ pub fn app_menu<R: tauri::Runtime>(app: &AppHandle<R>) -> tauri::Result<tauri::m
 }
 
 pub fn on_menu_event(app: &AppHandle, id: &str) {
-    if id != MENU_ID {
-        return;
+    if id == MENU_ID {
+        request(app);
     }
+}
+
+/// Quits, or lets the main page ask first.
+pub fn request(app: &AppHandle) {
     let main_window_exists = app.get_webview_window("main").is_some();
     match route(PAGE_READY.load(Ordering::SeqCst), main_window_exists) {
         QuitRoute::AskPage => {

@@ -185,6 +185,17 @@ class MacPingEngineTests(unittest.TestCase):
                 self.assertIsNone(result["packets_sent"])
 
     @patch("officekit.engines.engine_network_diagnostics.subprocess.run")
+    def test_nan_deviation_from_macos_ping_means_no_jitter_and_keeps_the_times(self, run):
+        for deviation in ("nan", "-nan"):
+            with self.subTest(deviation=deviation):
+                run.return_value = SimpleNamespace(returncode=0, stderr="", stdout=(
+                    "1 packets transmitted, 1 packets received, 0.0% packet loss\n"
+                    f"round-trip min/avg/max/stddev = 0.048/0.048/0.048/{deviation} ms\n"
+                ))
+                result = NetworkDiagnostics.ping("127.0.0.1", count=1, timeout_seconds=1)
+                self.assertEqual(result["latency_ms"], {"min": 0.048, "avg": 0.048, "max": 0.048, "stddev": 0.0})
+
+    @patch("officekit.engines.engine_network_diagnostics.subprocess.run")
     def test_bad_latency_order_is_omitted_even_when_packet_replies_are_valid(self, run):
         output = (
             "4 packets transmitted, 4 packets received, 0.0% packet loss\n"

@@ -1,0 +1,93 @@
+/* ── Screenshot Editor (Phase H): 1.0.190's editor markup (ui/wire/screenshot.js) in the prototype's editor look (scene
+   pose: .sehead, .toolrail, .optstrip.sestrip, .wsurface, and a bottom bar like the app's). ── */
+#tab-screenshot.hidden{display:none}
+#tab-screenshot [hidden]{display:none!important}
+#tab-screenshot .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+.se-empty .drop #screenshot-capture-separator{display:inline}
+#tab-screenshot{display:flex;flex-direction:column;height:100%;min-height:600px}
+#scroll:has(#tab-screenshot:not(.hidden)) #v-tool{height:100%}
+.se-empty{width:100%;max-width:1080px;margin:0 auto}.se-empty [data-access-banner]{margin-bottom:12px}.se-empty .drop .se-acts{display:flex;gap:10px;justify-content:center;margin-top:4px}
+.se-empty .drop{min-height:280px;flex-direction:column;justify-content:center;text-align:center;gap:10px}
+.se-empty .drop[data-drop-active=true],#screenshot-source-actions[data-drop-active=true] .drop{box-shadow:inset 0 0 0 2px var(--accent);background:var(--accent-soft)}
+.se-cbset{font-size:12px}
+.seerr{margin:0;font-size:12.5px;color:var(--ink-2)}
+.seerr:empty{display:none}
+.se-shell{flex:1;display:flex;flex-direction:column;min-height:0}
+.sehead #screenshot-file-name{font-size:13.5px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sehead #screenshot-dimensions{font-size:12px;white-space:nowrap}
+.se-head-end{margin-left:auto;display:flex;gap:6px;align-items:center}
+.sehead .tbtn{width:26px;height:26px;border-radius:7px;display:grid;place-items:center;font-size:15px;color:var(--ink-2)}
+.sehead .tbtn:hover{background:var(--hover)}
+.sezoom{font-size:12px;min-width:38px;text-align:center}
+.se-work{flex:1;display:grid;grid-template-columns:56px 1fr;gap:12px;padding:12px 20px;min-height:0}
+.se-work .toolrail{align-self:start}
+.toolrail .screenshot-tool{width:36px;height:36px;border-radius:8px;display:grid;place-items:center;color:var(--ink-2);position:relative;list-style:none;cursor:pointer}
+.toolrail .screenshot-tool::-webkit-details-marker{display:none}
+.toolrail .screenshot-tool:hover{background:var(--hover)}
+.toolrail .screenshot-tool[aria-pressed=true]{background:var(--accent-soft);color:var(--accent-ink)}
+.toolrail .screenshot-tool[disabled]{opacity:.4;cursor:default}
+.toolrail .screenshot-tool svg{width:17px;height:17px}
+.toolrail .screenshot-tool[data-k]::after{content:attr(data-k);position:absolute;right:2px;bottom:1px;font:9px var(--mono);color:var(--ink-3)}
+.se-main{display:grid;grid-template-rows:auto 1fr;gap:10px;min-width:0;min-height:0}
+.sestrip{overflow:visible}
+.sestrip>*{flex:none}
+.se-group{display:inline-flex;gap:8px;align-items:center}
+.se-trunc{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.sestrip .se-hint{flex:1 1 auto;margin-left:auto;text-align:right}
+.se-marklinks{position:relative}
+.ok-control-group{display:inline-flex;gap:6px;align-items:center}
+.ok-swatch{position:relative;width:18px;height:18px;border-radius:50%;box-shadow:inset 0 0 0 1px oklch(0% 0 0 / .15);cursor:pointer;flex:none;padding:0;border:0}
+.ok-swatch[aria-pressed=true],.ok-swatch[aria-checked=true]{box-shadow:0 0 0 2px var(--card),0 0 0 3.5px var(--accent)}
+.ok-swatch--custom{background:conic-gradient(red,yellow,lime,cyan,blue,magenta,red);overflow:hidden}
+.ok-swatch--custom input{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%;height:100%}
+.sedot{display:inline-block;width:14px;height:14px;border-radius:50%;vertical-align:-2px;box-shadow:inset 0 0 0 1px var(--line-2)}
+input.serange{width:96px}
+.sepx{min-width:38px}
+.se-check{display:inline-flex;gap:6px;align-items:center}
+.se-bad{color:var(--bad)!important}
+/* Menus: the Image menu, the shape and stamp pickers, Outline and Border, and the save format. */
+.se-menu{position:relative;display:inline-block}
+.se-menu>summary{list-style:none;cursor:pointer}
+.se-menu>summary::-webkit-details-marker{display:none}
+#tab-screenshot details.se-menu>summary::before{content:none;display:none}
+.se-menu .sepop{left:0;right:auto}
+.sehead .se-menu .sepop{top:calc(100% + 6px)}
+.se-list{min-width:200px;padding:5px;gap:1px}
+.se-list button,.toolrail .se-list button{display:flex;align-items:center;gap:10px;width:100%;height:32px;padding:0 10px;border-radius:7px;text-align:left;font-size:13px;color:var(--ink);white-space:nowrap}
+.toolrail .se-list button svg{width:18px;height:18px;flex:none;color:var(--ink-2)}
+.se-list button:hover,.se-list button:focus-visible{background:var(--hover);outline:none}
+.se-list button[aria-checked=true]{font-weight:600}
+.se-list button[aria-checked=true]::before{content:"✓ "}
+.se-side{left:calc(100% + 8px)!important;top:0!important}
+.se-up{top:auto!important;bottom:calc(100% + 8px);right:0!important;left:auto!important}
+.se-stamps{display:flex;gap:6px;min-width:0;padding:8px}
+.se-stamps button{width:30px;height:30px;border-radius:50%;background:var(--c);color:#fff;font-weight:700;font-size:15px}
+.se-stamps button[aria-pressed=true]{box-shadow:0 0 0 2px var(--card),0 0 0 3.5px var(--accent)}
+.se-pos{right:0;left:auto;grid-template-columns:repeat(4,80px)}
+.se-pos label{display:grid;gap:3px;font-size:12px;color:var(--ink-2)}
+.se-pos input{width:100%;height:28px}
+/* The surface: the checkerboard of the prototype; 1.0.190's canvas, overlays and frame backdrop sit in its stage. */
+.wsurface{min-height:0;display:flex;background:repeating-conic-gradient(var(--raised) 0 25%,var(--card) 0 50%) 0 0/16px 16px}
+.se-stage{position:relative;flex:1;min-height:0;display:flex;align-items:center;justify-content:center;overflow:auto;padding:24px}
+#screenshot-canvas{display:block;max-width:100%;max-height:100%;touch-action:none;background:#fff;border-radius:4px;box-shadow:0 10px 30px -10px oklch(0% 0 0 / .35)}
+#screenshot-canvas:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+#screenshot-selection{position:absolute;pointer-events:none;border:2px solid var(--accent);background:color-mix(in oklch,var(--accent) 8%,transparent)}
+#screenshot-selection span{position:absolute;width:12px;height:12px;border-radius:50%;border:2px solid var(--accent);background:#fff;pointer-events:none}
+#screenshot-selection [data-handle=tl]{left:-7px;top:-7px}
+#screenshot-selection [data-handle=tr]{right:-7px;top:-7px}
+#screenshot-selection [data-handle=bl]{left:-7px;bottom:-7px}
+#screenshot-selection [data-handle=br]{right:-7px;bottom:-7px}
+/* The bottom bar: the app bar's look, in the editor's own column (1.0.190's action dock). */
+.se-bar{display:flex;align-items:center;gap:10px;height:60px;flex:none;padding:0 16px 0 28px;border-top:1px solid var(--line);background:color-mix(in oklch,var(--bg),transparent 6%)}
+.se-bar .status{flex:1;min-width:0;margin:0;font-size:13px;color:var(--ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.se-bar-acts{display:flex;gap:10px;align-items:center}
+.se-bar-acts>div{display:flex;gap:10px;align-items:center}
+.se-save{display:flex;gap:6px;align-items:center}
+.se-save summary{font-size:12.5px}
+.se-keys{max-width:460px;width:100%;border:0;border-radius:14px;padding:20px;background:var(--popup);color:var(--ink);box-shadow:var(--shadow-pop)}
+.se-keys::backdrop{background:var(--scrim)}
+.se-keys h2{margin:0 0 10px;font:600 16px var(--display)}
+.se-keys .sekeys{display:grid;grid-template-columns:auto 1fr;gap:8px 14px;margin:0;font-size:13px}
+.se-keys dt{display:flex;gap:3px;flex-wrap:wrap}
+.se-keys dd{margin:0;color:var(--ink-2)}
+.se-keys .acts{display:flex;justify-content:flex-end;margin-top:14px}

@@ -134,9 +134,16 @@ def usable_title(title, contents=''):
     return cleaned if matches_contents(cleaned, contents) else ''
 
 
-def first_line_title(contents):
-    """The first line that reads like a heading, for when the language model cannot help."""
+# A bullet, a task box, a numbered item or a quote: one entry of a list, not what the file is about.
+_LIST_ITEM = re.compile(r'\s*(?:[-*+•‣◦–—>]|\[[ xX]?\]|\(?(?:\d{1,3}|[a-zA-Z])[.)])\s')
+
+
+def first_line_title(contents, is_table=False):
+    """The first line that reads like a heading, for when the language model cannot help. A table's rows are data, so
+    only a line without separators can name one."""
     for line in contents.splitlines()[:8]:
+        if _LIST_ITEM.match(line) or (is_table and re.search(r'[,;\t|]', line)):
+            continue
         line = ' '.join(line.split())
         if 2 <= len(line.split()) <= 10 and len(line) <= 80 and len(meaningful_words(line)) >= 2 and not line.endswith((',', ';')):
             return clean_stem(line)

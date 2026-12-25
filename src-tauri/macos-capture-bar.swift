@@ -86,8 +86,11 @@ private func captureBarLabel(
     return field
 }
 
-/// The detail card's corner radius on glass (12 before the glass refresh).
-private let captureBarDetailRadius: CGFloat = 18
+/// The card's corner radius on glass: the redesign prototype's `.pcc` (18 before Phase I, 12 before the glass refresh).
+private let captureBarDetailRadius = CGFloat(OfficeKitPanelSpec.Capture.radius)
+/// The screenshot inside a card (prototype `.pshot`): inset by the card padding, with its own corners.
+private let captureBarShotInset = CGFloat(OfficeKitPanelSpec.Capture.padding)
+private let captureBarShotRadius = CGFloat(OfficeKitPanelSpec.Capture.shotRadius)
 
 /// A borderless capsule button. `ink` may be a dynamic glass colour; it resolves when the title draws.
 private func captureBarButton(_ title: String, fill: UInt32?, size: CGFloat, ink: NSColor, weight: NSFont.Weight = .medium) -> NSButton {
@@ -95,8 +98,8 @@ private func captureBarButton(_ title: String, fill: UInt32?, size: CGFloat, ink
     button.isBordered = false
     button.focusRingType = .none
     button.wantsLayer = true
-    // Capsules on glass: the 26 pt Copy and Edit buttons round fully.
-    button.layer?.cornerRadius = 13
+    // Prototype `.btn`: 8 pt corners.
+    button.layer?.cornerRadius = 8
     if let fill {
         button.layer?.backgroundColor = captureBarColor(fill).cgColor
     }
@@ -244,18 +247,19 @@ private final class CaptureBarContentView: NSView {
     private let detail = NSView()
     /// Liquid Glass behind the detail card (approved 2026-12-11, DESIGN_SYSTEM.md "Native glass overlays").
     private let detailGlass = OfficeKitGlassBackground(cornerRadius: captureBarDetailRadius)
+    private let restingGlass = OfficeKitGlassBackground(cornerRadius: captureBarDetailRadius)
     private let detailImage = CaptureBarDragView()
     /// "Masking personal details…" over the preview while the mask runs.
     private let detailOverlay = CaptureBarWorkingOverlay(text: captureBarWorkingText(masking: true), cornerRadius: 8)
     private let nameLabel = captureBarLabel(size: 12, weight: .semibold, color: OfficeKitGlassInk.primary)
-    private let badgeLabel = captureBarLabel(size: 10, weight: .bold, color: OfficeKitGlassInk.secondary)
+    private let badgeLabel = captureBarLabel(size: 10, weight: .semibold, color: OfficeKitGlassInk.captureBadge)
     private let sizeLabel = captureBarLabel(color: OfficeKitGlassInk.secondary)
     private let dimsLabel = captureBarLabel(color: OfficeKitGlassInk.secondary)
     private let legendLabel = NSTextField(wrappingLabelWithString: "")
     private let divider = NSView()
     private let closeButton = captureBarButton("×", fill: nil, size: 15, ink: OfficeKitGlassInk.secondary)
-    private let copyButton = captureBarButton("Copy", fill: 0x4f8cff, size: 12, ink: .white)
-    private let editButton = captureBarButton("Edit", fill: nil, size: 12, ink: OfficeKitGlassInk.primary)
+    private let copyButton = captureBarButton("Copy", fill: 0x4f49df, size: CGFloat(OfficeKitPanelSpec.Capture.buttonFont), ink: .white)
+    private let editButton = captureBarButton("Edit", fill: nil, size: CGFloat(OfficeKitPanelSpec.Capture.buttonFont), ink: OfficeKitGlassInk.primary)
     private let formatControl = NSSegmentedControl(labels: ["PNG", "JPEG", "WebP", "AVIF", "HEIC"], trackingMode: .selectOne, target: nil, action: nil)
     private let compressionControl = NSSegmentedControl(labels: ["Lossless", "Balanced", "Smallest"], trackingMode: .selectOne, target: nil, action: nil)
     private let privacyLabel = captureBarLabel("Privacy", color: OfficeKitGlassInk.secondary)
@@ -283,11 +287,13 @@ private final class CaptureBarContentView: NSView {
     private func setUp() {
         wantsLayer = true
         layer?.masksToBounds = true
-        layer?.cornerRadius = 10
-        layer?.borderWidth = 1
-        layer?.borderColor = captureBarColor(0xffffff, alpha: 0.33).cgColor
+        layer?.cornerRadius = captureBarDetailRadius
+        // Prototype `.pcc`: the resting card is glass with the screenshot inset 6 pt inside it.
+        addSubview(restingGlass)
 
         restingImage.wantsLayer = true
+        restingImage.layer?.cornerRadius = captureBarShotRadius
+        restingImage.layer?.masksToBounds = true
         restingImage.layer?.contentsGravity = .resizeAspectFill
         restingImage.layer?.backgroundColor = captureBarColor(0xdfe7f5).cgColor
         addSubview(restingImage)
@@ -295,8 +301,8 @@ private final class CaptureBarContentView: NSView {
         addSubview(overlay)
 
         pill.wantsLayer = true
-        pill.layer?.backgroundColor = captureBarColor(0x1c1c22, alpha: 0.85).cgColor
-        pill.layer?.cornerRadius = 6
+        pill.layer?.backgroundColor = captureBarColor(0x000000, alpha: 0.6).cgColor
+        pill.layer?.cornerRadius = CGFloat(OfficeKitPanelSpec.Capture.pillRadius)
         pill.addSubview(pillLabel)
         addSubview(pill)
 
@@ -310,7 +316,7 @@ private final class CaptureBarContentView: NSView {
         detail.addSubview(detailGlass)
         detailImage.wantsLayer = true
         detailImage.layer?.contentsGravity = .resizeAspectFill
-        detailImage.layer?.cornerRadius = 8
+        detailImage.layer?.cornerRadius = captureBarShotRadius
         detailImage.layer?.masksToBounds = true
         detailImage.layer?.backgroundColor = captureBarColor(0xdfe7f5).cgColor
         detail.addSubview(detailImage)
@@ -320,7 +326,8 @@ private final class CaptureBarContentView: NSView {
         detail.addSubview(closeButton)
         badgeLabel.alignment = .center
         badgeLabel.wantsLayer = true
-        badgeLabel.layer?.borderWidth = 1
+        // Prototype `.pbadge`: mono on the accent wash, no outline.
+        badgeLabel.font = .monospacedSystemFont(ofSize: 10, weight: .semibold)
         badgeLabel.layer?.cornerRadius = 4
         detail.addSubview(badgeLabel)
         detail.addSubview(sizeLabel)
@@ -381,7 +388,11 @@ private final class CaptureBarContentView: NSView {
     private func captureBarLegend() -> NSAttributedString {
         return NSAttributedString(
             string: captureBarLegendText,
-            attributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: OfficeKitGlassInk.secondary]
+            attributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: OfficeKitGlassInk.secondary, .paragraphStyle: {
+                let centred = NSMutableParagraphStyle()
+                centred.alignment = .center
+                return centred
+            }()]
         )
     }
 
@@ -389,7 +400,7 @@ private final class CaptureBarContentView: NSView {
     private func applyGlassLayerColors() {
         let hairline = officeKitGlassCGColor(OfficeKitGlassInk.hairline, in: self)
         detail.layer?.borderColor = hairline
-        badgeLabel.layer?.borderColor = hairline
+        badgeLabel.layer?.backgroundColor = officeKitGlassCGColor(OfficeKitGlassInk.accentSoft, in: self)
         divider.layer?.backgroundColor = hairline
         editButton.layer?.backgroundColor = officeKitGlassCGColor(OfficeKitGlassInk.clearFill, in: self)
     }
@@ -541,14 +552,14 @@ private final class CaptureBarContentView: NSView {
             string: state.title,
             attributes: [
                 .foregroundColor: captureBarColor(0xffffff),
-                .font: NSFont.systemFont(ofSize: 12, weight: .medium),
+                .font: NSFont.systemFont(ofSize: CGFloat(OfficeKitPanelSpec.Capture.buttonFont), weight: .medium),
             ]
         )
         copyButton.setAccessibilityLabel(state.title == "Copy" ? "Copy" : state.title.replacingOccurrences(of: " ✓", with: ""))
         if let card {
             if let feedback = copyFeedback, feedback.isShowing(at: now) {
                 pillLabel.attributedStringValue = NSAttributedString(string: feedback.pillTitle, attributes: [
-                    .font: NSFont.systemFont(ofSize: 11, weight: .bold),
+                    .font: NSFont.monospacedSystemFont(ofSize: CGFloat(OfficeKitPanelSpec.Capture.pillFont), weight: .medium),
                     .foregroundColor: feedback.result == .copied ? captureBarColor(0x5fe39a) : captureBarColor(0xff8a80),
                 ])
             } else {
@@ -560,7 +571,7 @@ private final class CaptureBarContentView: NSView {
 
     private func pillText(_ card: CaptureBarCard) -> NSAttributedString {
         let base: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: 11, weight: .bold),
+            .font: NSFont.monospacedSystemFont(ofSize: CGFloat(OfficeKitPanelSpec.Capture.pillFont), weight: .medium),
             .foregroundColor: NSColor.white,
         ]
         if card.state == "failed" || card.state == "optimal" {
@@ -570,12 +581,12 @@ private final class CaptureBarContentView: NSView {
         if let summary = card.maskSummary {
             // A masked card says what was covered instead of what was saved.
             text.append(NSAttributedString(string: " " + summary.head, attributes: [
-                .font: NSFont.systemFont(ofSize: 11, weight: .bold),
+                .font: NSFont.monospacedSystemFont(ofSize: CGFloat(OfficeKitPanelSpec.Capture.pillFont), weight: .medium),
                 .foregroundColor: summary.found ? captureBarColor(0x5fe39a) : NSColor.white,
             ]))
         } else if let saving = card.savingLabel {
             text.append(NSAttributedString(string: " " + saving, attributes: [
-                .font: NSFont.systemFont(ofSize: 11, weight: .bold),
+                .font: NSFont.monospacedSystemFont(ofSize: CGFloat(OfficeKitPanelSpec.Capture.pillFont), weight: .medium),
                 .foregroundColor: captureBarColor(0x5fe39a),
             ]))
         }
@@ -646,13 +657,15 @@ private final class CaptureBarContentView: NSView {
         let compressing = card?.state == "compressing"
         let corner = card?.corner ?? "bottom-right"
 
-        layer?.cornerRadius = isDetail ? captureBarDetailRadius : 10
-        layer?.borderWidth = isDetail ? 0 : 1
+        layer?.cornerRadius = captureBarDetailRadius
 
-        restingImage.frame = bounds
+        restingGlass.frame = bounds
+        restingGlass.isHidden = isDetail
+        let shot = bounds.insetBy(dx: captureBarShotInset, dy: captureBarShotInset)
+        restingImage.frame = shot
         restingImage.isHidden = isDetail
 
-        overlay.frame = bounds
+        overlay.frame = shot
         overlay.isHidden = isDetail || !compressing
 
         pill.isHidden = isDetail || compressing
@@ -661,7 +674,8 @@ private final class CaptureBarContentView: NSView {
         let labelWidth = min(pillLabel.frame.width, max(0, width - 16 - 12))
         let pillWidth = labelWidth + 12
         let pillHeight = pillLabel.frame.height + 4
-        pill.frame = NSRect(x: width - 8 - pillWidth, y: 8, width: pillWidth, height: pillHeight)
+        // Prototype `.ppill`: bottom left of the screenshot.
+        pill.frame = NSRect(x: shot.minX + 8, y: shot.minY + 9, width: pillWidth, height: pillHeight)
         pillLabel.frame = NSRect(x: 6, y: 2, width: labelWidth, height: pillLabel.frame.height)
 
         // The detail card keeps its size and stays anchored to the card's corner while the panel animates.
@@ -699,8 +713,8 @@ private final class CaptureBarContentView: NSView {
         // The Privacy row: its label takes the first 52 pt of the row, the two segments the rest.
         place(privacyLabel, x: 16, top: 283, width: 46, height: 16)
         place(privacyControl, x: 62, top: 280, width: 228, height: 22)
-        place(copyButton, x: 10, top: 310, width: 136, height: 26)
-        place(editButton, x: 154, top: 310, width: 136, height: 26)
+        place(copyButton, x: 10, top: 310, width: 136, height: CGFloat(OfficeKitPanelSpec.Capture.buttonHeight))
+        place(editButton, x: 154, top: 310, width: 136, height: CGFloat(OfficeKitPanelSpec.Capture.buttonHeight))
         place(divider, x: 10, top: 346, width: 280, height: 1)
         place(legendLabel, x: 10, top: 352, width: 280, height: 14)
     }

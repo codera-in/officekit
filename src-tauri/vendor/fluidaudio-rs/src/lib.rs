@@ -528,6 +528,129 @@ impl FluidAudio {
         self.bridge.is_kokoro_available()
     }
 
+    // ========== Parakeet Unified Methods ==========
+
+    /// Load Parakeet Unified English from a folder that already holds its files; never
+    /// download them. After this, `transcribe_samples`, `transcribe_samples_uncorrected`,
+    /// `transcribe_file` and `set_asr_vocabulary` work as they do for Parakeet v2 and v3.
+    pub fn init_unified_asr_cached(&self, model_dir: &Path) -> Result<(), FluidAudioError> {
+        self.bridge
+            .initialize_unified_asr_cached(model_dir)
+            .map_err(FluidAudioError::from)
+    }
+
+    pub fn is_unified_asr_available(&self) -> bool {
+        self.bridge.is_unified_asr_available()
+    }
+
+    /// Start (or restart) the Parakeet Unified live session. The first call loads a second
+    /// copy of the encoder for it.
+    pub fn unified_live_start(&self) -> Result<(), FluidAudioError> {
+        self.bridge
+            .unified_live_start()
+            .map_err(FluidAudioError::from)
+    }
+
+    /// Add 16 kHz mono samples to the live session. Returns all the text heard so far.
+    pub fn unified_live_feed(&self, samples: &[f32]) -> Result<String, FluidAudioError> {
+        self.bridge
+            .unified_live_feed(samples)
+            .map_err(FluidAudioError::from)
+    }
+
+    /// Decode what is left of the live session, return its whole text and clear it.
+    pub fn unified_live_finish(&self) -> Result<String, FluidAudioError> {
+        self.bridge
+            .unified_live_finish()
+            .map_err(FluidAudioError::from)
+    }
+
+    /// Drop what the live session heard without decoding the rest. Does nothing when there
+    /// is no session.
+    pub fn unified_live_stop(&self) {
+        self.bridge.unified_live_stop();
+    }
+
+    // ========== Nemotron 3.5 Methods ==========
+
+    /// Load Nemotron 3.5 ASR Streaming (multilingual, 2.24 s tier) from a folder that already
+    /// holds its files; never download them.
+    pub fn init_nemotron_cached(&self, model_dir: &Path) -> Result<(), FluidAudioError> {
+        self.bridge
+            .initialize_nemotron_cached(model_dir)
+            .map_err(FluidAudioError::from)
+    }
+
+    pub fn is_nemotron_available(&self) -> bool {
+        self.bridge.is_nemotron_available()
+    }
+
+    /// Transcribe a whole buffer of 16 kHz mono samples. `language` is `auto` or one of the
+    /// model's working locales, such as `ja-JP`; anything else is an error.
+    pub fn nemotron_transcribe(
+        &self,
+        samples: &[f32],
+        language: &str,
+    ) -> Result<String, FluidAudioError> {
+        self.bridge
+            .nemotron_transcribe(samples, language)
+            .map_err(FluidAudioError::from)
+    }
+
+    /// Start (or restart) the live session in `language`. It shares the loaded models.
+    pub fn nemotron_live_start(&self, language: &str) -> Result<(), FluidAudioError> {
+        self.bridge
+            .nemotron_live_start(language)
+            .map_err(FluidAudioError::from)
+    }
+
+    /// Add 16 kHz mono samples to the live session. Returns all the text heard so far; new
+    /// words appear once every 2.24 s of sound.
+    pub fn nemotron_live_feed(&self, samples: &[f32]) -> Result<String, FluidAudioError> {
+        self.bridge
+            .nemotron_live_feed(samples)
+            .map_err(FluidAudioError::from)
+    }
+
+    /// Decode what is left of the live session, return its whole text and clear it.
+    pub fn nemotron_live_finish(&self) -> Result<String, FluidAudioError> {
+        self.bridge
+            .nemotron_live_finish()
+            .map_err(FluidAudioError::from)
+    }
+
+    /// Drop what the live session heard without decoding the rest.
+    pub fn nemotron_live_stop(&self) {
+        self.bridge.nemotron_live_stop();
+    }
+
+    // ========== SenseVoice Methods ==========
+
+    /// Load SenseVoiceSmall (int8) from a folder that already holds its files; never
+    /// download them.
+    pub fn init_sensevoice_cached(&self, model_dir: &Path) -> Result<(), FluidAudioError> {
+        self.bridge
+            .initialize_sensevoice_cached(model_dir)
+            .map_err(FluidAudioError::from)
+    }
+
+    pub fn is_sensevoice_available(&self) -> bool {
+        self.bridge.is_sensevoice_available()
+    }
+
+    /// Transcribe one utterance of up to 100 s of 16 kHz mono samples. `language` is the
+    /// model's language index: 0 auto-detect, 3 Mandarin, 4 English, 7 Cantonese, 11 Japanese,
+    /// 12 Korean. Anything else, or longer audio, is an error.
+    pub fn sensevoice_transcribe(
+        &self,
+        samples: &[f32],
+        language: i32,
+    ) -> Result<String, FluidAudioError> {
+        self.bridge
+            .sensevoice_transcribe(samples, language)
+            .map_err(FluidAudioError::from)
+    }
+
     // ========== Qwen3 ASR Methods ==========
 
     /// Initialize Qwen3-ASR for multilingual transcription (Japanese, Chinese, Vietnamese, etc.)
@@ -548,8 +671,8 @@ impl FluidAudio {
     /// fn main() -> Result<(), Box<dyn std::error::Error>> {
     ///     let audio = FluidAudio::new()?;
     ///
-    ///     // Initialize Qwen3 ASR
-    ///     audio.init_qwen3_asr()?;
+    ///     // Load Qwen3 ASR from a folder that already holds the model
+    ///     audio.init_qwen3_asr_cached(std::path::Path::new("/path/to/qwen3-asr-0.6b-coreml/f32"))?;
     ///
     ///     // Transcribe Japanese audio
     ///     let result = audio.qwen3_transcribe_file("japanese_audio.wav", Some("ja"))?;
@@ -562,26 +685,11 @@ impl FluidAudio {
     ///     Ok(())
     /// }
     /// ```
-    pub fn init_qwen3_asr(&self) -> Result<(), FluidAudioError> {
-        self.bridge
-            .initialize_qwen3_asr()
-            .map_err(FluidAudioError::from)
-    }
-
+    ///
     /// Load only the supplied cached Qwen3 models; never download them.
     pub fn init_qwen3_asr_cached(&self, model_dir: &Path) -> Result<(), FluidAudioError> {
         self.bridge
             .initialize_qwen3_asr_cached(model_dir)
-            .map_err(FluidAudioError::from)
-    }
-
-    pub fn init_qwen3_asr_with_progress(
-        &self,
-        callback: DownloadProgressCallback,
-        context: *mut std::ffi::c_void,
-    ) -> Result<(), FluidAudioError> {
-        self.bridge
-            .initialize_qwen3_asr_with_progress(callback, context)
             .map_err(FluidAudioError::from)
     }
 
@@ -599,7 +707,7 @@ impl FluidAudio {
     /// - Vietnamese: "vi" or "Vietnamese"
     /// - Korean: "ko" or "Korean"
     /// - English: "en" or "English"
-    /// - And many more (see init_qwen3_asr documentation)
+    /// - And many more (see init_qwen3_asr_cached documentation)
     ///
     /// # Example
     /// ```rust,no_run
@@ -607,7 +715,7 @@ impl FluidAudio {
     ///
     /// fn main() -> Result<(), Box<dyn std::error::Error>> {
     ///     let audio = FluidAudio::new()?;
-    ///     audio.init_qwen3_asr()?;
+    ///     audio.init_qwen3_asr_cached(std::path::Path::new("/path/to/qwen3-asr-0.6b-coreml/f32"))?;
     ///
     ///     // Japanese audio samples
     ///     let samples: Vec<f32> = vec![0.0; 16000]; // 1 second
@@ -643,7 +751,7 @@ impl FluidAudio {
     ///
     /// fn main() -> Result<(), Box<dyn std::error::Error>> {
     ///     let audio = FluidAudio::new()?;
-    ///     audio.init_qwen3_asr()?;
+    ///     audio.init_qwen3_asr_cached(std::path::Path::new("/path/to/qwen3-asr-0.6b-coreml/f32"))?;
     ///
     ///     // Transcribe with explicit language hint
     ///     let result = audio.qwen3_transcribe_file("meeting.wav", Some("Japanese"))?;
@@ -688,8 +796,8 @@ impl FluidAudio {
     /// fn main() -> Result<(), Box<dyn std::error::Error>> {
     ///     let audio = FluidAudio::new()?;
     ///
-    ///     // Initialize Qwen3 streaming
-    ///     audio.init_qwen3_streaming()?;
+    ///     // Load Qwen3 for streaming from a folder that already holds the model
+    ///     audio.init_qwen3_streaming(std::path::Path::new("/path/to/qwen3-asr-0.6b-coreml/f32"))?;
     ///
     ///     // Start session with Japanese language
     ///     audio.qwen3_streaming_start(Some("ja"), 1.0, 2.0, 30.0)?;
@@ -712,9 +820,9 @@ impl FluidAudio {
     ///     Ok(())
     /// }
     /// ```
-    pub fn init_qwen3_streaming(&self) -> Result<(), FluidAudioError> {
+    pub fn init_qwen3_streaming(&self, model_dir: &Path) -> Result<(), FluidAudioError> {
         self.bridge
-            .initialize_qwen3_streaming()
+            .initialize_qwen3_streaming(model_dir)
             .map_err(FluidAudioError::from)
     }
 

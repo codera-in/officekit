@@ -39,7 +39,7 @@ function snapshot(overrides = {}) {
     cpu_breakdown: { user_percent: 18.4, system_percent: 12.1, idle_percent: 69.5 },
     load_average: [25.5, 25.98, 29.38],
     uptime_seconds: 11 * 86400 + 9 * 3600,
-    disk: { used_bytes: 326.3 * GB, total_bytes: 994.7 * GB, read_bytes_per_second: 96.9 * 1024 * 1024, write_bytes_per_second: 2.6 * 1024 * 1024 },
+    disk: { used_bytes: 326.3e9, total_bytes: 994.7e9, read_bytes_per_second: 96.9 * 1024 * 1024, write_bytes_per_second: 2.6 * 1024 * 1024 },
     ...overrides,
   };
 }
@@ -158,14 +158,22 @@ test('the CPU drawer shows the split, uptime, average load and history; temperat
   assert.ok(!JSON.stringify(cpu).match(/temperature|frequency|efficiency|performance/i));
 });
 
+test('a menu bar rate never has four digits', () => {
+  const drawers = byId(load().officekitBuildDrawers(snapshot({ upload_bytes_per_second: 1017, download_bytes_per_second: 1010 * 1024 }), processes).drawers);
+  assert.equal(drawers.net.bar, '↑1.0K ↓1.0M');
+});
+
 test('the disk drawer shows throughput, used-of-total bar and the storage analyser action', () => {
   const api = load();
   const disk = byId(api.officekitBuildDrawers(snapshot(), processes).drawers).ssd;
   assert.equal(disk.big, '');
   assert.equal(disk.sub, 'Macintosh HD · 326.3 GB of 994.7 GB used');
   assert.deepEqual(disk.rings.map(ring => ring.label), ['33%']);
-  assert.deepEqual(disk.details.slice(1).map(line => [line.label, line.value]), [
-    ['Used', '326.3 GB'], ['Free', '668.4 GB'], ['Total', '994.7 GB'], ['Write', '2.6 MB/s'], ['Read', '96.9 MB/s'],
+  assert.deepEqual(disk.meters.map(meter => [meter.label, meter.value]), [['Used', '326.3 GB of 994.7 GB']]);
+  // What is free is beside the heading, used and total are in the meter; the rows add only what those do not say.
+  assert.deepEqual({ ...disk.head }, { text: '33%', aside: '668.4 GB free' });
+  assert.deepEqual(disk.details.map(line => [line.label, line.value]), [
+    ['Read', '96.9 MB/s'], ['Write', '2.6 MB/s'],
   ]);
   assert.equal(disk.historyTitle, 'Activity history');
   assert.equal(disk.storage, true);
@@ -219,14 +227,24 @@ test('the battery drawer needs a charge reading and shows adapter, power, voltag
   assert.deepEqual([lines['Time remaining'], lines.Adapter, lines['Power now'], lines.Voltage, lines.Current, lines.Temperature, lines['Cycle count']], ['2 hours, 15 min', '96 W', '9.5 W', '12.10 V', '0.79 A', '30.5°C', '324']);
 });
 
+test('the battery drawer says how the charge is going, in the same words as the window', () => {
+  const api = load(), words = fs.readFileSync(new URL('../ui/proto/polish.js', import.meta.url), 'utf8');
+  const drawer = mood => byId(api.officekitBuildDrawers(snapshot({ battery: { percent: 41, state: 'charging', mood, power_source: 'ac' } }), processes).drawers).battery;
+  for (const mood of ['battery', 'charging', 'fast', 'slow', 'holding', 'full', 'low', 'empty']) {
+    assert.equal(drawer(mood).mood, mood);
+    assert.ok(words.includes(`${mood}:'${drawer(mood).head.aside}'`), mood);
+  }
+  assert.deepEqual([drawer(null).mood, drawer(null).head.aside], [undefined, undefined]);
+});
+
 test('the disk drawer adds since-start-up totals and the volumes list', () => {
   const api = load();
   const base = snapshot();
   const disk = byId(api.officekitBuildDrawers(snapshot({ disk: { ...base.disk, read_total_bytes: 2 * 1024 ** 4, write_total_bytes: 1024 ** 3, volumes: [
-    { name: 'Macintosh HD', used_bytes: 1024 ** 3, total_bytes: 2 * 1024 ** 3 }, { name: 'Backup', used_bytes: 1024 ** 2, total_bytes: 1024 ** 3 }] } }), processes).drawers).ssd;
+    { name: 'Macintosh HD', used_bytes: 1024 ** 3, total_bytes: 2 * 1024 ** 3 }, { name: 'Backup', used_bytes: 612e9, total_bytes: 2e12 }] } }), processes).drawers).ssd;
   const text = disk.details.map(item => item.heading ?? `${item.label} ${item.value}`);
   assert.ok(text.includes('Since start-up') && text.includes('Read 2.0 TB') && text.includes('Written 1.0 GB'));
-  assert.ok(text.includes('Volumes') && text.includes('Backup 1.0 MB of 1.0 GB'));
+  assert.ok(text.includes('Volumes') && text.includes('Backup 612.0 GB of 2.00 TB'));
 });
 
 test('history keeps one point per ten seconds however often the stats are polled, and 180 points cover thirty minutes', () => {

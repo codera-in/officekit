@@ -549,3 +549,31 @@ def test_invalid_job_ids_and_missing_artifacts_are_not_found(tmp_path):
     with pytest.raises(MediaJobNotFoundError):
         jobs.artifact("123e4567-e89b-42d3-a456-426614174000")
     jobs.close()
+
+
+@pytest.mark.parametrize("name, options, kept", [
+    ("memo.mp3", {"target_format": "m4a", "bitrate_kbps": 192}, True),
+    ("memo.wav", {"target_format": "flac", "bitrate_kbps": 192}, False),
+])
+def test_make_smaller_keeps_the_sound_it_would_only_make_bigger(tmp_path, monkeypatch, name, options, kept):
+    selections, _selection, files = create_selection(tmp_path, (name,))
+    executor = RecordingExecutor()
+    jobs = MediaJobStore(selections, executor=executor, staging_root=str(tmp_path / "media-jobs"))
+
+    def convert(_source, _filename, _operation, options, workspace, cancel_event=None):
+        output_path = Path(workspace) / "prepared.bin"
+        output_path.write_bytes(b"much bigger than the selected source")
+        return str(output_path), options["target_format"], "audio/x", {}, output_path.stat().st_size
+
+    monkeypatch.setattr("officekit.engines.engine_media_jobs.convert_native_media_to_file", convert)
+    created = jobs.submit(request_for([selected_job_item(files[0], "audio-optimize", options)]))
+    executor.run_all()
+    item = jobs.status(created["id"])["items"][0]
+    with jobs.artifact(item["artifactId"])["file"] as stream:
+        data = stream.read()
+    if kept:
+        assert data == b"selected source" and item["attributes"] == {"kept_original": True}
+        assert item["outputName"].endswith(".mp3") and item["outputType"] == "audio/mpeg"
+    else:
+        assert data.startswith(b"much bigger") and item["outputName"].endswith(".flac")  # another format was asked for
+    jobs.close()

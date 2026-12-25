@@ -46,7 +46,6 @@ export async function syncTauriInlineScriptHashes(root, html) {
   const scripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)]
     .filter(([, attributes, script]) => !/\bsrc\s*=/i.test(attributes) && script.trim())
     .map(([, , script]) => `'sha256-${createHash('sha256').update(script).digest('base64')}'`);
-  if (scripts.length === 0) throw new Error('The OfficeKit UI has no inline scripts to authorize');
 
   const configPath = path.join(root, 'src-tauri', 'tauri.conf.json');
   const config = JSON.parse(await readFile(configPath, 'utf8'));

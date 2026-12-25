@@ -3,7 +3,12 @@ import fs from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
 
-const source=fs.readFileSync('assets/officekit-storage.js','utf8');
+// The Storage analyser & cleaner's 1.0.190 code (assets/officekit-storage.js): validation, the selection and Keep
+// rules, plans of at most 200, the one confirmation, the early clean-up and the move itself. The redesigned app runs
+// this file whole (OfficeKitStorageCode in scripts/build-app-ui.mjs) and only draws the page anew (ui/wire/storage.js);
+// what that page draws and asks is in tests/app-storage-parity.test.mjs.
+const source=fs.readFileSync(new URL('../assets/officekit-storage.js',import.meta.url),'utf8');
+const bundle=fs.readFileSync(new URL('../dist-ui/assets/officekit-app.js',import.meta.url),'utf8');
 const context=vm.createContext({Intl,Date,Set,Map,console});
 vm.runInContext(source,context);
 const base={sizeBytes:20,modifiedAt:100,createdAt:null,method:'trash',eligible:true,reason:'Old download',impact:'Review personal file.',setId:null,keep:false,best:false,fileCount:0,freshCount:0};
@@ -124,19 +129,13 @@ test('storage HTTP errors provide recovery and keep the server detail when it is
   }
   client.fetch=async()=>({ok:false,status:409,json:async()=>({detail:'Keep at least one copy of every file.'})});await assert.rejects(client.officekitStorageRequest('/api/storage-cleanup-plans'),/Keep at least one copy/);
 });
-test('the page ships with the settings module, opens on the last result and sends opaque IDs only',()=>{
-  const html=fs.readFileSync('index.html','utf8');
-  assert.match(html,/assets\/officekit-storage\.js/);
-  assert.match(html,/assets\/officekit-storage-settings\.js/);
-  assert.match(html,/<section id="storage-settings" class="ok-gs-card[^"]*" aria-labelledby="storage-settings-heading">/);
-  assert.match(fs.readFileSync('scripts/build-ui-assets.mjs','utf8'),/officekit-storage-settings\.js/);
-  assert.match(fs.readFileSync('assets/officekit-files.js','utf8'),/officekitStorageOpen\(action, storageGroup\)/);
+test('the code ships whole in the bundle, opens on the last result and sends opaque IDs only',()=>{
+  assert.ok(bundle.includes(source),'assets/officekit-storage.js is in dist-ui/assets/officekit-app.js whole');
+  assert.ok(bundle.includes(fs.readFileSync(new URL('../assets/officekit-storage-map.js',import.meta.url),'utf8')),'and the Space map after it');
   assert.match(source,/\/api\/storage-scans\/latest/);
   assert.match(source,/storage_cleanup_apply',\{planId:plan\.id\}/);
   assert.match(source,/body:JSON\.stringify\(\{scanId,candidateIds:chunk\}\)/);
   assert.match(source,/storage_reveal',\{scanId:officekitStorage\.scan,nodePath:path\}/);
-  assert.match(html,/assets\/officekit-storage\.js"><\/script>\n<script src="\.\/assets\/officekit-storage-map\.js/);
-  assert.match(fs.readFileSync('scripts/build-ui-assets.mjs','utf8'),/officekit-storage-map\.js/);
   assert.doesNotMatch(source,/innerHTML|window\.confirm|window\.alert|console\.log/);
 });
 
@@ -209,10 +208,13 @@ test('while the check runs only cache folders can be cleaned, and only after the
   context.officekitStorageEndEarly();assert.equal(state().early,null);
 });
 test('done-state copy: freed, in the Trash, and in-use files kept',()=>{
-  assert.equal(context.officekitStorageDoneStatus({freedBytes:31400000000,trashBytes:2300000000}),'✓ 31.4 GB freed · 2.3 GB in Trash');
-  assert.equal(context.officekitStorageDoneStatus({freedBytes:5000,trashBytes:0}),'✓ 5 KB freed');
-  assert.equal(context.officekitStorageDoneStatus({freedBytes:0,trashBytes:0}),'✓ Cleaned up');
-  assert.equal(context.officekitStorageDoneStatus({emptied:true,trashBytes:2000}),'✓ Trash emptied · 2 KB free again');
+  // The heading of the done card (the new window shows it where 1.0.190's footer said "✓ 31.4 GB freed · 2.3 GB in Trash").
+  assert.deepEqual({...context.officekitStorageDoneTitle({freedBytes:31400000000,trashBytes:2300000000,count:3})},{ok:true,title:'31.4 GB freed'});
+  assert.deepEqual({...context.officekitStorageDoneTitle({freedBytes:0,trashBytes:2300000000,count:3})},{ok:true,title:'2.3 GB moved to Trash'});
+  assert.deepEqual({...context.officekitStorageDoneTitle({freedBytes:0,trashBytes:0,count:2})},{ok:true,title:'Cleaned up'});
+  assert.deepEqual({...context.officekitStorageDoneTitle({freedBytes:0,trashBytes:0,count:0})},{ok:false,title:'Nothing was cleaned up'});
+  assert.deepEqual({...context.officekitStorageDoneTitle({emptied:true,trashBytes:2000})},{ok:true,title:'Trash emptied'});
+  assert.deepEqual({...context.officekitStorageDoneTitle({stopped:true,freedBytes:5000,trashBytes:0,count:1})},{ok:true,title:'Stopped. 5 KB freed'});
   assert.equal(context.officekitStorageDoneRowText({deleted:true,inUse:4}),'Deleted · 4 files in use were kept');
   assert.equal(context.officekitStorageDoneRowText({deleted:true,inUse:1}),'Deleted · 1 file in use was kept');
   assert.equal(context.officekitStorageDoneRowText({deleted:true,inUse:0}),'Deleted');
@@ -244,8 +246,6 @@ test('a running check always gives the activity strip a percent, so its bar neve
   assert.equal(context.officekitStorageEstimate(scan({state:'running',progress:0,startedAt:now-600})),95,'past the bound: never shown as done');
   // The engine reports progress 0 until it finishes; a null percent draws an indeterminate bar that restarts per poll.
   assert.match(source,/percent:scan\.progress\|\|officekitStorageEstimate\(scan\)/);
-  // Nothing to do in the footer while checking: the header and the activity strip say it runs.
-  assert.match(source,/if\(view==='checking'\)\{body\.replaceChildren\(\.\.\.officekitStorageChecking\(\)\);footer\.hidden=true;/);
 });
 
 test('UX-8: while the early view is up, the activity strip shows the headline figure, less what was freed early',()=>{
@@ -320,8 +320,8 @@ test('CR 4924437441: the Delete dialog runs exactly what it named, even when the
   const b1=unit('b1','browser'),x1=unit('x1','xcode');
   const {page,state,planned,statuses}=cleanupPage([b1,x1]);
   earlyView(state,[b1,x1],['b1']);
-  page.officekitStoragePrimary();
-  assert.deepEqual(plain(state.confirmed),{scanId:'scan-1',ids:['b1']},'the dialog keeps the list it showed');
+  // The list the confirmation named, as the new window's sheet keeps it (tests/app-storage-parity.test.mjs).
+  state.confirmed={scanId:'scan-1',ids:['b1']};
   // The check finishes while the dialog is open and ticks every safe group.
   Object.assign(state,{early:null,status:{id:'scan-1',state:'ready'},report:readyReport([b1,x1]),selected:new Set(['b1','x1']),view:'results'});
   await page.officekitStorageMove(state.confirmed);
@@ -329,11 +329,14 @@ test('CR 4924437441: the Delete dialog runs exactly what it named, even when the
   assert.equal(state.confirmed,null);
   // What the dialog named is gone by the time it is confirmed: nothing runs.
   Object.assign(state,{view:'results',done:null,report:readyReport([x1]),selected:new Set(['x1'])});
-  page.officekitStoragePrimary();state.report=readyReport([]);
+  state.confirmed={scanId:'scan-1',ids:['x1']};state.report=readyReport([]);
   await page.officekitStorageMove(state.confirmed);
   assert.equal(planned.length,1);
   assert.deepEqual(statuses.at(-1),['Something changed since you confirmed. Nothing was deleted.',true]);
-  assert.match(source,/'Delete and clean up',\(\)=>officekitStorageMove\(officekitStorage\.confirmed\)\)/,'the dialog button passes its own list');
+  // A list confirmed for another check is not run either.
+  Object.assign(state,{view:'results',done:null,report:readyReport([x1]),selected:new Set(['x1'])});
+  await page.officekitStorageMove({scanId:'scan-0',ids:['x1']});
+  assert.equal(planned.length,1);
 });
 test('CR review: files a cache cleanup could not delete are shown during the check and on the done screen',async()=>{
   const b1=unit('b1','browser'),x1=unit('x1','xcode');
@@ -373,7 +376,6 @@ test('CR review: a cleanup that finishes after the check failed still shows its 
   assert.equal(state.view,'done');
   assert.equal(state.done.freedBytes,10);
   assert.equal(state.done.freeBefore,null,'no disk figures from a check that failed');
-  assert.match(page.officekitStorageDone.toString(),/done\.freeBefore===null\?/);
 });
 test('CR review: a status read before a cleanup finished never brings back what it deleted',async()=>{
   const b1=unit('b1','browser'),l1=unit('l1','logs');let release=null;
@@ -419,14 +421,6 @@ test('System Data rows are exact, bounded and unique; a missing list is rejected
 });
 test('the unavailable-simulators line names the count the engine sent; the page accepts as many candidates as the engine sends',()=>{
   assert.equal(context.officekitStorageGroupSub('ios-unavailable',[],[{name:'3 unavailable simulators'}]),'3 unavailable simulators whose runtime is gone · Xcode deletes them');
-});
-test('the DEVELOPER DEVICES and System Data tags use the theme text ink, never the category swatch, for their text',()=>{
-  // UX review round 1: #508db9 as 10 px text was 2.7:1 on its chip. The swatch is only the tint.
-  const css=fs.readFileSync('assets/officekit.input.css','utf8');
-  for(const tag of ['is-dev','is-info']){
-    const rule=css.match(new RegExp(`\\.ok-storage-tag\\.${tag} \\{([^}]*)\\}`))?.[1]||'';
-    assert.match(rule,/(^|;)\s*color: var\(--ok-text\);/,tag);assert.doesNotMatch(rule,/#[0-9a-f]{3,6}/i,tag);
-  }
 });
 test('new groups are never pre-selected, sit in their own sections, and stay out of the headline figures',()=>{
   const items=[unit('b1','browser',{sizeBytes:30}),device('e1','android-emulators',{sizeBytes:500}),runtime('r1',{sizeBytes:700}),device('h1','claude-history',{sizeBytes:900}),

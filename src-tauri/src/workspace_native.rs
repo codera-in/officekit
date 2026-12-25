@@ -6,7 +6,7 @@ use objc2_app_kit::NSWorkspace;
 #[cfg(target_os = "macos")]
 use objc2_foundation::NSString;
 use serde_json::{json, Value};
-use std::io::Write;
+use std::io::{Read, Write};
 use tauri::{Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_dialog::DialogExt;
@@ -703,6 +703,68 @@ pub(crate) fn validate_dropped_files(
     Ok(files)
 }
 
+/// Files dropped on the window while this Mac is not activated. Free tools take a dropped file without a licence, and the
+/// selection API needs one, so the open tool may read these exact files here: each once, and only until the next drop.
+#[derive(Default)]
+pub struct LockedDrop(std::sync::Mutex<Vec<(String, std::path::PathBuf)>>);
+
+impl LockedDrop {
+    /// Keep the dropped files and describe them without their paths. Anything that is not a plain file leaves the list empty.
+    pub fn hold(&self, paths: Vec<std::path::PathBuf>) -> Value {
+        let held: Vec<_> = validate_dropped_files(paths)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|path| (uuid::Uuid::new_v4().to_string(), path))
+            .collect();
+        let files: Vec<Value> = held
+            .iter()
+            .map(|(id, path)| {
+                json!({
+                    "id": id,
+                    "name": path.file_name().map(|name| name.to_string_lossy()),
+                    "size_bytes": std::fs::metadata(path).map(|data| data.len()).ok(),
+                })
+            })
+            .collect();
+        if let Ok(mut current) = self.0.lock() {
+            *current = held;
+        }
+        json!({ "files": files })
+    }
+
+    pub fn take(&self, id: &str) -> Result<Vec<u8>, String> {
+        let gone = || "The dropped file is no longer available".to_string();
+        let path = {
+            let mut held = self.0.lock().map_err(|_| gone())?;
+            let index = held
+                .iter()
+                .position(|(key, _)| key == id)
+                .ok_or_else(gone)?;
+            held.remove(index).1
+        };
+        let mut bytes = Vec::new();
+        std::fs::File::open(path)
+            .and_then(|file| {
+                file.take(MAX_MEDIA_HANDOFF_BYTES as u64 + 1)
+                    .read_to_end(&mut bytes)
+            })
+            .map_err(|_| gone())?;
+        if bytes.len() > MAX_MEDIA_HANDOFF_BYTES {
+            return Err("The dropped file is too large".into());
+        }
+        Ok(bytes)
+    }
+}
+
+/// Hands the open free tool one file the person just dropped on it. It takes no path, only an id from `LockedDrop`.
+#[tauri::command(async)]
+pub fn dropped_file_take(
+    id: String,
+    held: State<'_, LockedDrop>,
+) -> Result<tauri::ipc::Response, String> {
+    held.take(&id).map(tauri::ipc::Response::new)
+}
+
 pub fn register_media_drop(
     paths: Vec<std::path::PathBuf>,
     address: std::net::SocketAddr,
@@ -725,9 +787,134 @@ pub fn register_media_drop(
     )
 }
 
-/// Register files for the shared OfficeKit intake chooser.
+/// The one folder a drop on the window carries, or None for files. A folder never comes with anything else.
+fn dropped_folder(paths: &[std::path::PathBuf]) -> Result<Option<&std::path::Path>, String> {
+    let is_folder = |path: &std::path::PathBuf| {
+        std::fs::symlink_metadata(path).is_ok_and(|metadata| metadata.file_type().is_dir())
+    };
+    if !paths.iter().any(is_folder) {
+        return Ok(None);
+    }
+    match paths {
+        [folder] => Ok(Some(folder)),
+        _ => Err("Drop one folder at a time, or only files".into()),
+    }
+}
+
+/// The system's own folders. A drop of one, or of a folder inside one, is only read.
+fn system_folders() -> Vec<std::path::PathBuf> {
+    #[cfg(not(windows))]
+    {
+        [
+            "/System",
+            "/Library",
+            "/usr",
+            "/bin",
+            "/sbin",
+            "/etc",
+            "/private/etc",
+            "/private/var/db",
+            "/boot",
+            "/lib",
+            "/proc",
+            "/sys",
+            "/dev",
+        ]
+        .iter()
+        .map(std::path::PathBuf::from)
+        .collect()
+    }
+    #[cfg(windows)]
+    {
+        // Compared with a canonical path, so each is made canonical too (`\\?\C:\Windows`).
+        [
+            "SystemRoot",
+            "ProgramFiles",
+            "ProgramFiles(x86)",
+            "ProgramData",
+        ]
+        .iter()
+        .filter_map(|name| {
+            std::path::PathBuf::from(std::env::var_os(name)?)
+                .canonicalize()
+                .ok()
+        })
+        .collect()
+    }
+}
+
+/// The grant for one dropped folder, given its canonical path. A drop is one gesture, and its whole tree comes with it:
+/// a folder that holds everything the person has (the disk, a folder at its top such as `/Users`, the home folder or
+/// one above it) or the system's own files is only read. To change names in one of those the person chooses it in the
+/// tool, where the open panel names what will happen. Any other folder gets the grant Rename needs.
+fn folder_grant(
+    folder: &std::path::Path,
+    home: Option<&std::path::Path>,
+    system: &[std::path::PathBuf],
+) -> &'static str {
+    let top = folder.ancestors().count() <= 2;
+    let holds_home = home.is_some_and(|home| home.starts_with(folder));
+    let in_system = system.iter().any(|root| folder.starts_with(root));
+    if top || holds_home || in_system {
+        "read"
+    } else {
+        "read-write"
+    }
+}
+
+/// `folder_grant` with this computer's home and system folders.
+fn dropped_folder_grant(folder: &std::path::Path) -> &'static str {
+    let home = std::env::home_dir().and_then(|home| home.canonicalize().ok());
+    folder_grant(folder, home.as_deref(), &system_folders())
+}
+
+/// Register a drop on the main window: files as always, or one whole folder (marked, so the page can tell). The folder
+/// is granted read-write, as a folder chosen for Rename is, unless `folder_grant` finds it too broad. A link to a
+/// folder is not a folder here and is refused with the files; the API refuses a link anywhere in the path as well.
+pub fn register_window_drop(
+    paths: Vec<std::path::PathBuf>,
+    address: std::net::SocketAddr,
+    token: &str,
+    api_token: &str,
+) -> Result<Value, String> {
+    let Some(folder) = dropped_folder(&paths)? else {
+        return register_file_intake(paths, address, token, api_token);
+    };
+    let folder = folder
+        .canonicalize()
+        .map_err(|_| "The dropped folder is no longer available".to_string())?;
+    #[cfg(target_os = "macos")]
+    let _ = std::fs::read_dir(&folder);
+    let mut selection = register_with(
+        Some(FILE_INTAKE_TIMEOUT),
+        MAX_REGISTER_RESPONSE_BYTES,
+        address,
+        token,
+        api_token,
+        "file-selections",
+        json!({"paths":[folder],"access":dropped_folder_grant(&folder)}),
+        selection_error,
+    )?;
+    selection["intakeKind"] = Value::String("folder".into());
+    Ok(selection)
+}
+
+/// Register files for the shared OfficeKit intake chooser: a drop, Finder's Open With, or the launcher panel. The grant
+/// is read-write on these files alone (regular files, at most 30, no links), the one the person's own choice in the
+/// open panel gives: Rename is offered for them and needs to write, and it still asks before it changes a name.
 pub fn register_file_intake(
     paths: Vec<std::path::PathBuf>,
+    address: std::net::SocketAddr,
+    token: &str,
+    api_token: &str,
+) -> Result<Value, String> {
+    register_files(paths, "read-write", address, token, api_token)
+}
+
+/// The same for a file OfficeKit only reads, such as the capture bar's own screenshot.
+pub fn register_files(
+    paths: Vec<std::path::PathBuf>,
+    access: &str,
     address: std::net::SocketAddr,
     token: &str,
     api_token: &str,
@@ -739,7 +926,7 @@ pub fn register_file_intake(
             let _ = std::fs::read_dir(parent);
         }
     }
-    // A read grant changes nothing on disk, so a deadline is safe here: the capture bar's
+    // A grant changes nothing on disk, so a deadline is safe here: the capture bar's
     // job thread must not hang on a sidecar that never answers.
     register_with(
         Some(FILE_INTAKE_TIMEOUT),
@@ -748,12 +935,12 @@ pub fn register_file_intake(
         token,
         api_token,
         "file-selections",
-        json!({"paths":paths,"access":"read"}),
+        json!({"paths":paths,"access":access}),
         selection_error,
     )
 }
 
-/// Deadline for a file-intake read grant (state-changing routes such as storage cleanup
+/// Deadline for a file-intake grant (state-changing routes such as storage cleanup
 /// keep no native deadline; their outcome is only known when the service answers).
 const FILE_INTAKE_TIMEOUT: std::time::Duration = crate::backend::with_start(20);
 
@@ -954,6 +1141,14 @@ unsafe extern "C" {
     fn officekit_drawers_set_quit_cancel_callback(callback: extern "C" fn(i32));
     fn officekit_drawers_set_storage_callback(callback: extern "C" fn());
     fn officekit_drawers_set_network_check_callback(callback: extern "C" fn());
+    fn officekit_drawers_set_power_callback(callback: extern "C" fn());
+    fn officekit_quick_controls_show(
+        window: *mut std::ffi::c_void,
+        under_icon: i32,
+        outside: extern "C" fn(),
+    );
+    fn officekit_quick_controls_hide();
+    fn officekit_quick_controls_shown() -> i32;
     fn officekit_drawers_update(bytes: *const u8, length: u64) -> i32;
     fn officekit_drawers_remove();
 }
@@ -1016,6 +1211,20 @@ extern "C" fn on_menu_drawer_network_check() {
     }
 }
 
+/// The cable went in or out: the battery's item and panel are read again now, and once more when the charge has settled.
+#[cfg(target_os = "macos")]
+extern "C" fn on_power_change() {
+    if let Some(app) = MENU_DRAWERS_APP.get() {
+        crate::menu_stats::tick(app, true);
+        std::thread::spawn(|| {
+            std::thread::sleep(std::time::Duration::from_secs(2));
+            if let Some(app) = MENU_DRAWERS_APP.get() {
+                crate::menu_stats::tick(app, true);
+            }
+        });
+    }
+}
+
 /// Shows or refreshes the CPU / RAM / SSD menu-bar drawers from a `{"drawers":[...]}` payload.
 #[tauri::command]
 pub fn menu_drawers_update(app: tauri::AppHandle, payload: String) -> Result<(), String> {
@@ -1029,6 +1238,7 @@ pub fn menu_drawers_update(app: tauri::AppHandle, payload: String) -> Result<(),
             unsafe { officekit_drawers_set_quit_cancel_callback(on_menu_drawer_quit_cancel) };
             unsafe { officekit_drawers_set_storage_callback(on_menu_drawer_storage) };
             unsafe { officekit_drawers_set_network_check_callback(on_menu_drawer_network_check) };
+            unsafe { officekit_drawers_set_power_callback(on_power_change) };
         }
         let status = unsafe { officekit_drawers_update(payload.as_ptr(), payload.len() as u64) };
         if status == 0 {
@@ -1210,6 +1420,96 @@ fn register_with(
         .limit(limit)
         .read_json::<Value>()
         .map_err(|_| "The selected files returned invalid metadata".into())
+}
+
+/// A file the page already has open: its selection, its id there and its name.
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PickedFile {
+    pub selection_id: String,
+    pub file_id: String,
+    pub file_name: String,
+}
+
+/// A private copy of one selected audio file, read from the local API. The path of the original never reaches this code or
+/// the page. The copy goes when this value does.
+pub struct SelectedFileCopy {
+    folder: std::path::PathBuf,
+    file: std::path::PathBuf,
+}
+
+impl SelectedFileCopy {
+    pub fn fetch(
+        address: std::net::SocketAddr,
+        api_token: &str,
+        selection_id: &str,
+        file_id: &str,
+        name: &str,
+    ) -> Result<Self, String> {
+        const GONE: &str = "This file is no longer open in OfficeKit. Choose it again.";
+        const FAILED: &str = "The audio file could not be read";
+        let kind = std::path::Path::new(name)
+            .extension()
+            .and_then(std::ffi::OsStr::to_str)
+            .map(str::to_ascii_lowercase)
+            .filter(|kind| matches!(kind.as_str(), "wav" | "mp3" | "m4a"));
+        let (Some(kind), Ok(selection), Ok(file)) = (
+            kind,
+            uuid::Uuid::parse_str(selection_id),
+            uuid::Uuid::parse_str(file_id),
+        ) else {
+            return Err("Choose a WAV, MP3, or M4A audio file".into());
+        };
+        let agent = ureq::Agent::new_with_config(
+            ureq::config::Config::builder()
+                .max_redirects(0)
+                .timeout_global(Some(std::time::Duration::from_secs(60)))
+                .build(),
+        );
+        let response = agent
+            .get(format!(
+                "http://{address}/api/file-selections/{selection}/files/{file}/content"
+            ))
+            .header("Authorization", &format!("Bearer {api_token}"))
+            .call()
+            .map_err(|error| match error {
+                ureq::Error::StatusCode(413) => {
+                    "Choose a non-empty WAV, MP3, or M4A audio file no larger than 64 MiB"
+                }
+                ureq::Error::StatusCode(_) => GONE,
+                _ => FAILED,
+            })?;
+        let folder = std::env::temp_dir().join(format!("officekit-audio-{}", uuid::Uuid::new_v4()));
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            std::fs::DirBuilder::new()
+                .mode(0o700)
+                .create(&folder)
+                .map_err(|_| FAILED)?;
+        }
+        let copy = Self {
+            file: folder.join(format!("audio.{kind}")),
+            folder,
+        };
+        let mut out = std::fs::File::create_new(&copy.file).map_err(|_| FAILED)?;
+        let limit = MAX_SAVE_BYTES as u64;
+        let mut body = std::io::Read::take(response.into_body().into_reader(), limit + 1);
+        let read = std::io::copy(&mut body, &mut out).map_err(|_| FAILED)?;
+        if read > limit {
+            return Err(FAILED.into());
+        }
+        Ok(copy)
+    }
+
+    pub fn path(&self) -> &std::path::Path {
+        &self.file
+    }
+}
+
+impl Drop for SelectedFileCopy {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.folder);
+    }
 }
 
 fn validate_selection_filter(
@@ -1733,6 +2033,64 @@ fn storage_plan_route(plan_id: &str) -> Result<String, String> {
     Ok(format!("storage-cleanup-plans/{plan_id}/execution"))
 }
 
+const MAX_ICON_PATHS: usize = 500;
+const MAX_ICON_BYTES: usize = 64 * 1024;
+
+/// Only an application folder is asked for its icon: an absolute path to a real "….app" folder, never a link.
+fn icon_path(path: &str) -> Option<std::ffi::CString> {
+    let file = std::path::Path::new(path);
+    let is_app = path.len() <= MAX_TRASH_PATH_BYTES
+        && file.is_absolute()
+        && file
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("app"))
+        && std::fs::symlink_metadata(file).is_ok_and(|value| value.is_dir());
+    if is_app {
+        std::ffi::CString::new(path).ok()
+    } else {
+        None
+    }
+}
+
+/// The Applications page's own app icons, one per path in the same order: a PNG data address, or null.
+#[tauri::command]
+pub async fn application_icons(paths: Vec<String>) -> Result<Vec<Option<String>>, String> {
+    if paths.len() > MAX_ICON_PATHS {
+        return Err("Too many applications".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || paths.iter().map(|path| app_icon(path)).collect())
+        .await
+        .map_err(|_| "The app icons could not be read".to_string())
+}
+
+#[cfg(target_os = "macos")]
+fn app_icon(path: &str) -> Option<String> {
+    extern "C" {
+        fn officekit_file_icon_png(
+            path: *const std::ffi::c_char,
+            out: *mut u8,
+            capacity: i64,
+        ) -> i64;
+    }
+    let path = icon_path(path)?;
+    let mut png = vec![0_u8; MAX_ICON_BYTES];
+    // SAFETY: both pointers outlive the call, and Swift writes at most `capacity` bytes.
+    let size =
+        unsafe { officekit_file_icon_png(path.as_ptr(), png.as_mut_ptr(), png.len() as i64) };
+    let size = usize::try_from(size)
+        .ok()
+        .filter(|size| (1..=png.len()).contains(size))?;
+    Some(format!(
+        "data:image/png;base64,{}",
+        base64::engine::general_purpose::STANDARD.encode(&png[..size])
+    ))
+}
+
+#[cfg(not(target_os = "macos"))]
+fn app_icon(path: &str) -> Option<String> {
+    icon_path(path).and(None)
+}
+
 /// Opens the OS-owned permission screen; the user grants access there.
 #[tauri::command]
 pub async fn storage_permissions_open() -> Result<Value, String> {
@@ -1971,6 +2329,7 @@ fn security_pane_url(pane: &str) -> Result<&'static str, String> {
             Ok("x-apple.systempreferences:com.apple.Software-Update-Settings.extension")
         }
         "login-items" => Ok("x-apple.systempreferences:com.apple.LoginItems-Settings.extension"),
+        "app-management" => Ok("x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_AppBundles"),
         _ => Err("Unknown settings pane".into()),
     }
 }
@@ -2324,8 +2683,15 @@ fn restore_dialog_message(lines: &[String]) -> String {
     message
 }
 
+/// The user's own folders are written the short way: "~/Documents".
 fn restore_line(name: &str, folder: &str) -> String {
-    format!("{name} → {folder}")
+    let home = std::env::var("HOME").unwrap_or_default();
+    match folder.strip_prefix(&home) {
+        Some(rest) if !home.is_empty() && (rest.is_empty() || rest.starts_with('/')) => {
+            format!("{name} → ~{rest}")
+        }
+        _ => format!("{name} → {folder}"),
+    }
 }
 
 fn forget_dialog_title(name: &str) -> String {
@@ -2635,6 +3001,178 @@ mod result_reveal_tests {
     }
 }
 
+const WINDOWS_SETUP_MENU_ID: &str = "windows-setup";
+const IGNORE_APP_MENU_ID: &str = "windows-ignore-app";
+/// The "Ignore <app>" row, renamed as another app comes to the front.
+static IGNORE_APP_ROW: std::sync::Mutex<Option<tauri::menu::CheckMenuItem<tauri::Wry>>> =
+    std::sync::Mutex::new(None);
+static TRAY_APP: std::sync::OnceLock<tauri::AppHandle> = std::sync::OnceLock::new();
+
+/// A saved shortcut as menu text, or None for a key the menu cannot show.
+fn menu_accelerator(shortcut: crate::global_desktop::ShortcutSetting) -> Option<String> {
+    const KEYS: &[(u16, &str)] = &[
+        (0, "A"),
+        (1, "S"),
+        (2, "D"),
+        (3, "F"),
+        (4, "H"),
+        (5, "G"),
+        (6, "Z"),
+        (7, "X"),
+        (8, "C"),
+        (9, "V"),
+        (11, "B"),
+        (12, "Q"),
+        (13, "W"),
+        (14, "E"),
+        (15, "R"),
+        (16, "Y"),
+        (17, "T"),
+        (18, "1"),
+        (19, "2"),
+        (20, "3"),
+        (21, "4"),
+        (22, "6"),
+        (23, "5"),
+        (24, "="),
+        (25, "9"),
+        (26, "7"),
+        (27, "-"),
+        (28, "8"),
+        (29, "0"),
+        (30, "]"),
+        (31, "O"),
+        (32, "U"),
+        (33, "["),
+        (34, "I"),
+        (35, "P"),
+        (36, "Enter"),
+        (37, "L"),
+        (38, "J"),
+        (40, "K"),
+        (43, ","),
+        (45, "N"),
+        (46, "M"),
+        (47, "."),
+        (49, "Space"),
+        (51, "Backspace"),
+        (123, "Left"),
+        (124, "Right"),
+        (125, "Down"),
+        (126, "Up"),
+    ];
+    let key = KEYS.iter().find(|(code, _)| *code == shortcut.key_code)?.1;
+    let mut text = String::new();
+    for (bit, name) in [(1, "Ctrl+"), (2, "Alt+"), (4, "Shift+"), (8, "Cmd+")] {
+        if shortcut.modifier_mask & bit != 0 {
+            text.push_str(name);
+        }
+    }
+    text.push_str(key);
+    Some(text)
+}
+
+/// The Windows submenu: every layout with its picture and saved shortcut. A click acts on the app in
+/// front, as its shortcut does; opening this menu does not change which app that is.
+fn windows_menu(
+    app: &tauri::AppHandle,
+    settings: &crate::global_desktop::GlobalDesktopSettings,
+) -> tauri::Result<tauri::menu::Submenu<tauri::Wry>> {
+    use crate::window_manager::{action_name, layout_picture, MENU_GROUPS, PICTURE_SIZE};
+    use tauri::menu::{IconMenuItem, MenuItem, PredefinedMenuItem, Submenu};
+    let menu = Submenu::with_id(app, "windows-menu", "Windows", true)?;
+    if !settings.windows_enabled {
+        menu.append(&MenuItem::with_id(
+            app,
+            WINDOWS_SETUP_MENU_ID,
+            "Turn on in Settings…",
+            true,
+            None::<&str>,
+        )?)?;
+        return Ok(menu);
+    }
+    let mut submenus_begun = false;
+    for (index, (title, rows)) in MENU_GROUPS.iter().enumerate() {
+        let group = (!title.is_empty())
+            .then(|| Submenu::with_id(app, format!("windows-menu-{index}"), *title, true))
+            .transpose()?;
+        if index > 0 && !submenus_begun {
+            menu.append(&PredefinedMenuItem::separator(app)?)?;
+        }
+        submenus_begun = group.is_some();
+        for (layout, name) in *rows {
+            let action = action_name(layout);
+            let keys = settings
+                .shortcuts
+                .get(&action)
+                .and_then(|shortcut| menu_accelerator(*shortcut));
+            let picture = tauri::image::Image::new_owned(
+                layout_picture(layout),
+                PICTURE_SIZE.0,
+                PICTURE_SIZE.1,
+            );
+            let item = IconMenuItem::with_id(app, action, *name, true, Some(picture), keys)?;
+            group.as_ref().unwrap_or(&menu).append(&item)?;
+        }
+        if let Some(group) = group {
+            menu.append(&group)?;
+        }
+    }
+    Ok(menu)
+}
+
+/// The Ignore row's words and tick for the app in front.
+fn ignore_row(settings: &crate::global_desktop::GlobalDesktopSettings) -> Option<(String, bool)> {
+    let front = crate::window_runtime::front_app()?;
+    let ignored = settings.ignores_app(&front.bundle_id);
+    Some((format!("Ignore {}", front.name), ignored))
+}
+
+extern "C" fn on_front_app_change() {
+    let Some(app) = TRAY_APP.get() else { return };
+    let row = ignore_row(&crate::global_desktop::current_settings(app));
+    if let (Some((text, ignored)), Ok(item)) = (row, IGNORE_APP_ROW.lock()) {
+        if let Some(item) = item.as_ref() {
+            let _ = item.set_text(text);
+            let _ = item.set_checked(ignored);
+        }
+    }
+}
+
+/// Rebuilds the menu after the window settings changed; does nothing before the menu exists.
+pub fn refresh_windows_menu() {
+    if let Some(app) = TRAY_APP.get() {
+        let handle = app.clone();
+        let _ = app.run_on_main_thread(move || rebuild_quick_access_menu(&handle));
+    }
+}
+
+/// Handles the menu's window rows; true when the id was one of them.
+fn handle_windows_menu(app: &tauri::AppHandle, id: &str) -> bool {
+    match id {
+        WINDOWS_SETUP_MENU_ID => {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.show();
+                let _ = window.set_focus();
+            }
+            let _ = app.emit(
+                "launcher-open-setting",
+                json!({"settingId": "windows.every-app"}),
+            );
+        }
+        IGNORE_APP_MENU_ID => {
+            if let Some(front) = crate::window_runtime::front_app() {
+                let _ = crate::global_desktop::toggle_ignored_app(app, &front.bundle_id);
+            }
+        }
+        action if crate::window_manager::layout_of(action).is_some() => {
+            crate::window_runtime::handle_action(action);
+        }
+        _ => return false,
+    }
+    true
+}
+
 /// Builds the quick-access menu from `quick_access_rows`. Returns the menu and its transcribe row,
 /// which the recording state updates.
 fn quick_access_menu(
@@ -2656,6 +3194,31 @@ fn quick_access_menu(
     )?;
     let mut items: Vec<Box<dyn tauri::menu::IsMenuItem<tauri::Wry>>> = Vec::new();
     for row in quick_access_rows(paused, coach) {
+        if matches!(row, QuickAccessRow::Item { id: "open", .. }) && cfg!(target_os = "macos") {
+            let settings = crate::global_desktop::current_settings(app);
+            items.push(Box::new(PredefinedMenuItem::separator(app)?));
+            items.push(Box::new(windows_menu(app, &settings)?));
+            let ignore = match ignore_row(&settings) {
+                Some((text, ignored)) if settings.windows_enabled => {
+                    Some(tauri::menu::CheckMenuItem::with_id(
+                        app,
+                        IGNORE_APP_MENU_ID,
+                        text,
+                        true,
+                        ignored,
+                        None::<&str>,
+                    )?)
+                }
+                _ => None,
+            };
+            if let Some(item) = &ignore {
+                items.push(Box::new(item.clone()));
+            }
+            if let Ok(mut slot) = IGNORE_APP_ROW.lock() {
+                *slot = ignore;
+            }
+            items.push(Box::new(PredefinedMenuItem::separator(app)?));
+        }
         match row {
             QuickAccessRow::Separator => items.push(Box::new(PredefinedMenuItem::separator(app)?)),
             QuickAccessRow::Item {
@@ -2728,9 +3291,10 @@ fn rebuild_quick_access_menu(app: &tauri::AppHandle) {
     }
 }
 
-/// The compact panel (UI item 10): a 300 px card on an 8 px transparent margin, about 430 px tall.
-const QUICK_CONTROLS_WIDTH: f64 = 316.0;
-const QUICK_CONTROLS_HEIGHT: f64 = 480.0;
+/// The compact panel (UI item 10): a 368 px card on an 8 px transparent margin, the approved prototype's tiles
+/// with room for the update, paused and status lines.
+const QUICK_CONTROLS_WIDTH: f64 = 384.0;
+const QUICK_CONTROLS_HEIGHT: f64 = 720.0;
 /// Room kept for the menu bar and the Dock on a short screen.
 const QUICK_CONTROLS_SCREEN_MARGIN: f64 = 96.0;
 
@@ -2756,12 +3320,58 @@ fn fit_quick_controls(window: &tauri::WebviewWindow) {
     ));
 }
 
+fn quick_controls_shown(window: &tauri::WebviewWindow) -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        let _ = window;
+        unsafe { officekit_quick_controls_shown() != 0 }
+    }
+    #[cfg(not(target_os = "macos"))]
+    window.is_visible().unwrap_or(false)
+}
+
+pub fn hide_quick_controls(app: &tauri::AppHandle) {
+    #[cfg(target_os = "macos")]
+    {
+        let _ = app;
+        unsafe { officekit_quick_controls_hide() };
+    }
+    #[cfg(not(target_os = "macos"))]
+    if let Some(window) = app.get_webview_window("quick-controls") {
+        let _ = window.hide();
+    }
+}
+
+#[cfg(target_os = "macos")]
+extern "C" fn on_press_outside_quick_controls() {
+    if let Some(app) = TRAY_APP.get() {
+        hide_quick_controls(app);
+    }
+}
+
+/// On a Mac the page is shown in a floating panel, which also places it (macos-drawers.swift).
+#[cfg(target_os = "macos")]
+fn present_quick_controls(window: &tauri::WebviewWindow, under_icon: bool) {
+    if let Ok(pointer) = window.ns_window() {
+        unsafe {
+            officekit_quick_controls_show(
+                pointer,
+                i32::from(under_icon),
+                on_press_outside_quick_controls,
+            )
+        };
+    }
+}
+
 pub fn install_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
     let (menu, transcribe) = quick_access_menu(app, false, CoachMenuRow::None)?;
     app.manage(QuickAccessState(
         std::sync::Mutex::new(transcribe),
         std::sync::Mutex::new((false, String::new())),
     ));
+    if TRAY_APP.set(app.clone()).is_ok() {
+        crate::window_runtime::on_front_app_change(on_front_app_change);
+    }
     let quick_window = WebviewWindowBuilder::new(
         app,
         "quick-controls",
@@ -2781,7 +3391,7 @@ pub fn install_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
     let quick_window_for_events = quick_window.clone();
     quick_window.on_window_event(move |event| {
         if matches!(event, WindowEvent::Focused(false)) {
-            let _ = quick_window_for_events.hide();
+            hide_quick_controls(quick_window_for_events.app_handle());
         }
     });
     let mut tray = tauri::tray::TrayIconBuilder::with_id("officekit-quick-access")
@@ -2797,46 +3407,60 @@ pub fn install_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
             } = event
             {
                 if let Some(window) = tray.app_handle().get_webview_window("quick-controls") {
-                    if window.is_visible().unwrap_or(false) {
-                        let _ = window.hide();
+                    if quick_controls_shown(&window) {
+                        hide_quick_controls(tray.app_handle());
                         return;
                     }
                     fit_quick_controls(&window);
-                    let scale = window.scale_factor().unwrap_or(1.0);
-                    let width = (QUICK_CONTROLS_WIDTH * scale) as i32;
-                    let height = (quick_controls_height(&window) * scale) as i32;
-                    let (tray_x, tray_y, tray_width, tray_height) = match (rect.position, rect.size)
+                    #[cfg(target_os = "macos")]
                     {
-                        (tauri::Position::Physical(position), tauri::Size::Physical(size)) => (
-                            position.x as i32,
-                            position.y as i32,
-                            size.width as i32,
-                            size.height as i32,
-                        ),
-                        (tauri::Position::Logical(position), tauri::Size::Logical(size)) => (
-                            (position.x * scale) as i32,
-                            (position.y * scale) as i32,
-                            (size.width * scale) as i32,
-                            (size.height * scale) as i32,
-                        ),
-                        _ => return,
-                    };
-                    let mut x = tray_x + tray_width / 2 - width / 2;
-                    let mut y = tray_y + tray_height;
-                    if let Ok(Some(monitor)) = window.current_monitor() {
-                        let origin = monitor.position();
-                        let size = monitor.size();
-                        if tray_y > origin.y + size.height as i32 / 2 {
-                            y = tray_y - height;
-                        }
-                        x = x.clamp(origin.x, origin.x + size.width as i32 - width);
-                        y = y.clamp(origin.y, origin.y + size.height as i32 - height);
+                        let _ = rect;
+                        present_quick_controls(&window, true);
                     }
-                    let _ = window.set_position(tauri::Position::Physical(
-                        tauri::PhysicalPosition::new(x, y),
-                    ));
-                    let _ = window.show();
-                    let _ = window.set_focus();
+                    #[cfg(not(target_os = "macos"))]
+                    {
+                        let scale = window.scale_factor().unwrap_or(1.0);
+                        let width = (QUICK_CONTROLS_WIDTH * scale) as i32;
+                        let height = (quick_controls_height(&window) * scale) as i32;
+                        let (tray_x, tray_y, tray_width, tray_height) =
+                            match (rect.position, rect.size) {
+                                (
+                                    tauri::Position::Physical(position),
+                                    tauri::Size::Physical(size),
+                                ) => (
+                                    position.x as i32,
+                                    position.y as i32,
+                                    size.width as i32,
+                                    size.height as i32,
+                                ),
+                                (
+                                    tauri::Position::Logical(position),
+                                    tauri::Size::Logical(size),
+                                ) => (
+                                    (position.x * scale) as i32,
+                                    (position.y * scale) as i32,
+                                    (size.width * scale) as i32,
+                                    (size.height * scale) as i32,
+                                ),
+                                _ => return,
+                            };
+                        let mut x = tray_x + tray_width / 2 - width / 2;
+                        let mut y = tray_y + tray_height;
+                        if let Ok(Some(monitor)) = window.current_monitor() {
+                            let origin = monitor.position();
+                            let size = monitor.size();
+                            if tray_y > origin.y + size.height as i32 / 2 {
+                                y = tray_y - height;
+                            }
+                            x = x.clamp(origin.x, origin.x + size.width as i32 - width);
+                            y = y.clamp(origin.y, origin.y + size.height as i32 - height);
+                        }
+                        let _ = window.set_position(tauri::Position::Physical(
+                            tauri::PhysicalPosition::new(x, y),
+                        ));
+                        let _ = window.show();
+                        let _ = window.set_focus();
+                    }
                 }
             }
         })
@@ -2844,6 +3468,9 @@ pub fn install_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
             let action = event.id.as_ref();
             if action == COACH_MENU_ID {
                 super::toggle_coach_panel_from_menu();
+                return;
+            }
+            if handle_windows_menu(app, action) {
                 return;
             }
             if matches!(action, "system-stats" | "open") {
@@ -2867,9 +3494,14 @@ pub fn show_quick_controls(app: &tauri::AppHandle) {
     let _ = app.run_on_main_thread(move || {
         if let Some(window) = handle.get_webview_window("quick-controls") {
             fit_quick_controls(&window);
-            let _ = window.center();
-            let _ = window.show();
-            let _ = window.set_focus();
+            #[cfg(target_os = "macos")]
+            present_quick_controls(&window, false);
+            #[cfg(not(target_os = "macos"))]
+            {
+                let _ = window.center();
+                let _ = window.show();
+                let _ = window.set_focus();
+            }
         }
     });
 }
@@ -2940,8 +3572,9 @@ mod tests {
 
     #[test]
     fn quick_controls_height_fits_short_screens() {
-        assert_eq!(fit_quick_controls_height(1440.0), 480.0);
-        assert_eq!(fit_quick_controls_height(900.0), 480.0);
+        assert_eq!(fit_quick_controls_height(1440.0), 720.0);
+        assert_eq!(fit_quick_controls_height(900.0), 720.0);
+        assert_eq!(fit_quick_controls_height(800.0), 704.0);
         assert_eq!(fit_quick_controls_height(500.0), 404.0);
         assert_eq!(fit_quick_controls_height(100.0), 320.0);
     }
@@ -3011,6 +3644,21 @@ mod tests {
         );
     }
 
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn an_app_icon_is_a_png_and_other_paths_get_none() {
+        let icon = app_icon("/System/Applications/Calculator.app").unwrap();
+        assert!(icon.starts_with("data:image/png;base64,iVBOR"));
+        for path in [
+            "/etc/hosts",
+            "Calculator.app",
+            "/nowhere/None.app",
+            "/System/Applications",
+        ] {
+            assert_eq!(app_icon(path), None);
+        }
+    }
+
     fn trash_item(id: &str, name: &str, folder: &str) -> TrashRestoreItem {
         TrashRestoreItem {
             id: id.into(),
@@ -3068,6 +3716,12 @@ mod tests {
     fn restore_dialog_names_the_folder_the_user_chose() {
         let message = restore_dialog_message(&[restore_line("notes.txt", "/Users/demo/Desktop")]);
         assert!(message.contains("notes.txt → /Users/demo/Desktop"));
+        let home = std::env::var("HOME").unwrap();
+        assert_eq!(restore_line("a", &format!("{home}/Docs")), "a → ~/Docs");
+        assert_eq!(
+            restore_line("a", &format!("{home}2/Docs")),
+            format!("a → {home}2/Docs")
+        );
         assert!(!message.contains("Chosen folder"));
     }
 
@@ -3544,6 +4198,91 @@ mod tests {
     }
 
     #[test]
+    fn a_window_drop_is_files_or_exactly_one_folder() {
+        let folder =
+            std::env::temp_dir().join(format!("officekit-drop-folder-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&folder).unwrap();
+        let file = folder.join("a.txt");
+        std::fs::write(&file, b"x").unwrap();
+        assert_eq!(dropped_folder(&[file.clone()]).unwrap(), None);
+        assert_eq!(dropped_folder(&[]).unwrap(), None);
+        assert_eq!(
+            dropped_folder(&[folder.clone()]).unwrap(),
+            Some(folder.as_path())
+        );
+        assert!(dropped_folder(&[folder.clone(), file.clone()]).is_err());
+        assert!(dropped_folder(&[folder.clone(), folder.clone()]).is_err());
+        #[cfg(unix)]
+        {
+            let link = folder.join("link");
+            std::os::unix::fs::symlink(&folder, &link).unwrap();
+            assert_eq!(dropped_folder(&[link.clone()]).unwrap(), None);
+            // So a link to a folder is refused with the files, before anything is asked of the API.
+            let nowhere = std::net::SocketAddr::from(([127, 0, 0, 1], 1));
+            assert_eq!(
+                register_window_drop(vec![link], nowhere, "", "").unwrap_err(),
+                "Drop files only; folders and symbolic links are not supported"
+            );
+        }
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn a_dropped_folder_that_holds_everything_is_only_read() {
+        let home = std::path::Path::new("/Users/sam");
+        let system = [std::path::PathBuf::from("/System")];
+        let grant = |folder: &str| folder_grant(std::path::Path::new(folder), Some(home), &system);
+        // The disk, the folders at its top, the home folder and everything above it, and the system's own folders.
+        for broad in [
+            "/",
+            "/Users",
+            "/Applications",
+            "/Volumes",
+            "/Users/sam",
+            "/System",
+            "/System/Library/Fonts",
+        ] {
+            assert_eq!(grant(broad), "read", "{broad}");
+        }
+        // A folder of the person's own work keeps the grant Rename needs.
+        for own in [
+            "/Users/sam/Documents",
+            "/Users/sam/Documents/Invoices/2026",
+            "/Users/alex/Desktop",
+            "/Volumes/Photos/Trip",
+            "/Systematic/notes",
+        ] {
+            assert_eq!(grant(own), "read-write", "{own}");
+        }
+        // Without a known home folder the other bounds still hold.
+        let no_home = |folder: &str| folder_grant(std::path::Path::new(folder), None, &system);
+        assert_eq!(no_home("/Users"), "read");
+        assert_eq!(no_home("/Users/sam/Documents"), "read-write");
+    }
+
+    #[test]
+    fn this_computers_home_and_disk_are_only_read_when_dropped() {
+        let home = std::env::home_dir().unwrap().canonicalize().unwrap();
+        assert_eq!(dropped_folder_grant(&home), "read");
+        for above in home.ancestors() {
+            assert_eq!(dropped_folder_grant(above), "read", "{above:?}");
+        }
+        for system in system_folders() {
+            assert_eq!(dropped_folder_grant(&system.join("inside")), "read");
+        }
+        let own = home.join("Documents").join("Invoices");
+        assert_eq!(dropped_folder_grant(&own), "read-write");
+        let folder =
+            std::env::temp_dir().join(format!("officekit-drop-grant-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&folder).unwrap();
+        assert_eq!(
+            dropped_folder_grant(&folder.canonicalize().unwrap()),
+            "read-write"
+        );
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
     fn media_drop_accepts_only_distinct_regular_files_within_the_batch_limit() {
         let directory =
             std::env::temp_dir().join(format!("officekit-drop-test-{}", uuid::Uuid::new_v4()));
@@ -3565,6 +4304,44 @@ mod tests {
             std::os::unix::fs::symlink(&file, &link).unwrap();
             assert!(validate_dropped_files(vec![link]).is_err());
         }
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn a_locked_drop_is_read_once_and_only_until_the_next_one() {
+        let directory =
+            std::env::temp_dir().join(format!("officekit-locked-drop-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&directory).unwrap();
+        let file = directory.join("prices.csv");
+        std::fs::write(&file, b"name,price\n").unwrap();
+        let drop = LockedDrop::default();
+        let id_of = |held: &Value| held["files"][0]["id"].as_str().unwrap().to_string();
+
+        let held = drop.hold(vec![file.clone()]);
+        assert_eq!(held["files"][0]["name"], "prices.csv");
+        assert_eq!(held["files"][0]["size_bytes"], 11);
+        assert!(!held
+            .to_string()
+            .contains(directory.file_name().unwrap().to_str().unwrap()));
+        assert_eq!(drop.take(&id_of(&held)).unwrap(), b"name,price\n");
+        assert!(drop.take(&id_of(&held)).is_err(), "read once");
+
+        let first = drop.hold(vec![file.clone()]);
+        let folder = drop.hold(vec![directory.clone()]);
+        assert_eq!(folder["files"], json!([]));
+        assert!(
+            drop.take(&id_of(&first)).is_err(),
+            "the next drop replaces it"
+        );
+
+        let gone = drop.hold(vec![file.clone()]);
+        std::fs::remove_file(&file).unwrap();
+        assert!(drop.take(&id_of(&gone)).is_err());
+
+        let big = std::fs::File::create(&file).unwrap();
+        big.set_len(MAX_MEDIA_HANDOFF_BYTES as u64 + 1).unwrap();
+        let held = drop.hold(vec![file.clone()]);
+        assert!(drop.take(&id_of(&held)).is_err(), "too big");
         std::fs::remove_dir_all(directory).unwrap();
     }
 
@@ -3722,6 +4499,10 @@ mod tests {
             security_pane_url("login-items").unwrap(),
             "x-apple.systempreferences:com.apple.LoginItems-Settings.extension"
         );
+        assert_eq!(
+            security_pane_url("app-management").unwrap(),
+            "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_AppBundles"
+        );
         for invalid in [
             "",
             "Firewall",
@@ -3793,6 +4574,89 @@ mod tests {
         assert!(MAX_SYSTEM_TOOL_RESPONSE_BYTES > 16_050 * 1024);
         assert_eq!(MAX_REGISTER_RESPONSE_BYTES, 1024 * 1024);
     }
+    /// Answers one GET with `body` and gives back the request line.
+    fn serve_file(
+        status: &str,
+        body: &'static [u8],
+    ) -> (std::net::SocketAddr, std::thread::JoinHandle<String>) {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let status = status.to_string();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut request = Vec::new();
+            let mut part = [0u8; 4096];
+            while !request.windows(4).any(|w| w == b"\r\n\r\n") {
+                match std::io::Read::read(&mut stream, &mut part) {
+                    Ok(read) if read > 0 => request.extend_from_slice(&part[..read]),
+                    _ => break,
+                }
+            }
+            let _ = write!(
+                stream,
+                "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
+            let _ = stream.write_all(body);
+            String::from_utf8_lossy(&request)
+                .lines()
+                .next()
+                .unwrap_or_default()
+                .to_string()
+        });
+        (address, server)
+    }
+
+    #[test]
+    fn a_file_picked_in_the_app_is_copied_privately_and_removed_when_done() {
+        use std::os::unix::fs::PermissionsExt;
+        let selection = uuid::Uuid::new_v4().to_string();
+        let file = uuid::Uuid::new_v4().to_string();
+        let (address, server) = serve_file("200 OK", b"sound");
+        let copy =
+            SelectedFileCopy::fetch(address, "api", &selection, &file, "Interview.M4A").unwrap();
+        assert_eq!(
+            server.join().unwrap(),
+            format!("GET /api/file-selections/{selection}/files/{file}/content HTTP/1.1")
+        );
+        assert_eq!(std::fs::read(copy.path()).unwrap(), b"sound");
+        assert_eq!(copy.path().extension().unwrap(), "m4a");
+        let folder = copy.path().parent().unwrap().to_path_buf();
+        assert_eq!(
+            std::fs::metadata(&folder).unwrap().permissions().mode() & 0o777,
+            0o700
+        );
+        drop(copy);
+        assert!(!folder.exists());
+    }
+
+    #[test]
+    fn a_picked_file_with_a_wrong_id_or_kind_is_refused_before_any_request() {
+        let address: std::net::SocketAddr = "127.0.0.1:9".parse().unwrap();
+        let id = uuid::Uuid::new_v4().to_string();
+        for (selection, file, name) in [
+            ("../x", id.as_str(), "a.wav"),
+            (id.as_str(), "f/1", "a.wav"),
+            (id.as_str(), id.as_str(), "a.mov"),
+            (id.as_str(), id.as_str(), "wav"),
+        ] {
+            assert_eq!(
+                SelectedFileCopy::fetch(address, "api", selection, file, name)
+                    .err()
+                    .unwrap(),
+                "Choose a WAV, MP3, or M4A audio file"
+            );
+        }
+        let (address, server) = serve_file("404 Not Found", b"{}");
+        assert_eq!(
+            SelectedFileCopy::fetch(address, "api", &id, &id, "a.wav")
+                .err()
+                .unwrap(),
+            "This file is no longer open in OfficeKit. Choose it again."
+        );
+        server.join().unwrap();
+    }
+
     #[test]
     fn uninstaller_path_must_be_an_absolute_app_bundle() {
         for valid in [

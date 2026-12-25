@@ -14,7 +14,7 @@ title.value = "OfficeKit private metadata smoke" as NSString
 title.dataType = kCMMetadataBaseDataType_UTF8 as String
 writer.metadata = [title]
 let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
-    AVVideoCodecKey: AVVideoCodecType.h264,
+    AVVideoCodecKey: AVVideoCodecType.jpeg, // large on purpose: "Make smaller" hands back the original when nothing gets smaller
     AVVideoWidthKey: width,
     AVVideoHeightKey: height,
 ])

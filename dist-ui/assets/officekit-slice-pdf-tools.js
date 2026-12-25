@@ -219,18 +219,18 @@ window.OfficeKitExtensions.register({
     const op = operation(key);
     const list = Array.from(files || []);
     if (op.images) {
-      if (list.length < 1 || list.length > MAX_IMAGE_FILES) return `Choose 1–${MAX_IMAGE_FILES} images (64 MiB total, 40 MP each).`;
+      if (list.length < 1 || list.length > MAX_IMAGE_FILES) return `Choose 1–${MAX_IMAGE_FILES} images (64 MB total, 40 MP each).`;
       if (list.some(file => !isImageFile(file))) return 'Choose PNG, JPEG, WebP, TIFF, GIF or BMP images.';
     } else if (op.documents) {
       if (list.length > 1 || (list.length === 1 && !DOCUMENT_EXTENSION.test(String(list[0]?.name || '')))) return 'Choose one .md, .markdown, .txt, .html or .htm file, or paste text.';
       if (!list.length && !String(options.text || '').trim()) return 'Choose a .md, .txt or .html file, or paste text.';
-      if (list.length && Number(list[0]?.size) > MAX_DOCUMENT_BYTES) return 'The document must be 4 MiB or smaller.';
-      if (!list.length && new TextEncoder().encode(options.text).length > MAX_DOCUMENT_TEXT_BYTES) return 'Pasted text must be 1 MiB or smaller.';
+      if (list.length && Number(list[0]?.size) > MAX_DOCUMENT_BYTES) return 'The document must be 4 MB or smaller.';
+      if (!list.length && new TextEncoder().encode(options.text).length > MAX_DOCUMENT_TEXT_BYTES) return 'Pasted text must be 1 MB or smaller.';
     } else if (op.files > 1) {
       if (op.exact && list.length !== 2) return key === 'compare' ? 'Choose two PDFs: the old version, then the new one.' : 'Choose two PDFs: A, then B.';
       if (list.length < 1 || list.length > op.files) return `Choose 1–${op.files} PDFs.`;
       if (list.some(file => !isPdfName(file?.name))) return 'Choose PDF files only.';
-      if (op.exact && list.some(file => Number(file?.size) > MAX_UPLOAD_BYTES)) return 'Each PDF must be 64 MiB or smaller.';
+      if (op.exact && list.some(file => Number(file?.size) > MAX_UPLOAD_BYTES)) return 'Each PDF must be 64 MB or smaller.';
     } else if (list.length !== 1 || !isPdfName(list[0]?.name)) {
       return 'Choose one PDF file for this task.';
     }
@@ -249,7 +249,7 @@ window.OfficeKitExtensions.register({
       case 'watermark': {
         if (options.kind === 'image') {
           if (!options.imageFile) return 'Choose a PNG or JPEG image to use as the watermark.';
-          if (options.imageFile.size > MAX_WATERMARK_IMAGE_BYTES) return 'The watermark image must be 8 MiB or smaller.';
+          if (options.imageFile.size > MAX_WATERMARK_IMAGE_BYTES) return 'The watermark image must be 8 MB or smaller.';
         } else if (!validWatermarkText(options.text)) {
           return 'Enter 1–200 characters for the watermark text. Control characters are not allowed.';
         }
@@ -927,7 +927,7 @@ window.OfficeKitExtensions.register({
     if (op.documents) {
       if (list.length > 1) return { error: 'Choose one document at a time.' };
       if (!DOCUMENT_EXTENSION.test(String(list[0]?.name || '')) || !list[0].size) return { error: 'Choose a non-empty .md, .markdown, .txt, .html or .htm file.' };
-      if (list[0].size > MAX_DOCUMENT_BYTES) return { error: 'The document must be 4 MiB or smaller.' };
+      if (list[0].size > MAX_DOCUMENT_BYTES) return { error: 'The document must be 4 MB or smaller.' };
       return { files: list };
     }
     if (op.files > 1 && !op.images) {
@@ -949,7 +949,7 @@ window.OfficeKitExtensions.register({
     const combined = op.images ? [...Array.from(current || []), ...list] : list;
     if (combined.length > op.files) return { error: `Images to PDF accepts no more than ${op.files} images.` };
     const totalBytes = combined.reduce((total, file) => total + file.size, 0);
-    if (!Number.isSafeInteger(totalBytes) || totalBytes > MAX_UPLOAD_BYTES) return { error: 'Selected PDF files exceed the 64 MiB processing limit.' };
+    if (!Number.isSafeInteger(totalBytes) || totalBytes > MAX_UPLOAD_BYTES) return { error: 'Selected PDF files exceed the 64 MB processing limit.' };
     return { files: combined };
   }
 
@@ -1201,7 +1201,7 @@ window.OfficeKitExtensions.register({
           });
           const caption = options.imageFile
             ? `${options.imageFile.name} · ${Math.max(1, Math.round(options.imageFile.size / 1024))} KB chosen.`
-            : 'PNG or JPEG, up to 8 MiB. No image chosen.';
+            : 'PNG or JPEG, up to 8 MB. No image chosen.';
           const row = el('div', 'flex flex-wrap items-center gap-3');
           row.append(linkButton('Choose image…', () => picker.click()), note(caption));
           container.append(row, picker);

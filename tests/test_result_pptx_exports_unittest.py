@@ -115,7 +115,7 @@ class ResultPptxExportTests(unittest.TestCase):
 
     def test_pptx_rejects_output_over_the_attachment_size_limit(self):
         with patch.object(ResultExportEngine, "MAX_PPTX_BYTES", 1):
-            with self.assertRaisesRegex(ValueError, "PowerPoint output exceeds the 8 MiB export limit"):
+            with self.assertRaisesRegex(ValueError, "PowerPoint output exceeds the 8 MB export limit"):
                 ResultExportEngine.pptx(self.snapshot, self.exported_at)
 
     def test_dispatch_rejects_unsupported_formats_after_registering_pptx(self):

@@ -1,461 +1,164 @@
+import { goTool, licenceRow } from './go-tool.mjs';
 import { expect, test } from '@playwright/test';
-import { routeAuthenticatedApi, waitForAppReady } from './authenticated-app.mjs';
-import { setNativeLicenseState, setNativeLicenseStatus, stubNativeLicense } from './license-state.mjs';
+import { routeAuthenticatedApi } from './authenticated-app.mjs';
+import { stubNativeLicense } from './license-state.mjs';
 
-const COPY = {
-  locked: {
-    word: 'Activate',
-    title: 'Activate OfficeKit to use your tools',
-    text: 'Calculators, Converters and Developer tools are free. Activate to unlock the rest.',
-    keep: 'No license yet? Buy now — your key arrives by email. Have one? Use the Activate button with your purchase email and key.',
-  },
-  expired: {
-    word: 'Check now',
-    title: 'Connect to the internet to keep using OfficeKit',
-    text: "OfficeKit couldn't check your license for 60 days. It checks again by itself as soon as this Mac is online, or use Check now.",
-    keep: 'Calculators, Converters and Developer tools stay free. Support stays available.',
-  },
-  removed: {
-    word: 'Activate',
-    title: 'This Mac was removed from your license',
-    text: 'It was deactivated from another place, or the license was reset. If you still want OfficeKit here, activate again with your email and current key.',
-    keep: 'Lost your key? Reset your license on officekit.app.',
-  },
-  revoked: {
-    word: 'Activate',
-    title: 'This license is no longer active',
-    text: 'It was refunded or revoked. If that looks wrong, contact us with the Help button and we will sort it out.',
-    keep: 'Calculators, Converters and Developer tools stay free. Support stays available.',
-  },
-  checking: { word: 'Checking', title: 'Checking your license', text: '', keep: '' },
-};
-// Sentences the owner struck on 2026-10-22: approved banner copy only.
-const REMOVED_SENTENCES = ['This takes a moment and works offline.', 'Connect to the internet and reopen OfficeKit'];
+// The release gate CI runs before a merge (verify-built-license-config.test.mjs): a locked app opens without an
+// error, and the window says what the native licence state means. Rewritten for the redesigned window (plan
+// 2026-12-19-redesign-port-prototype, Task A5); the old page's version is legacy/ui-tests/locked-app.spec.mjs.
+// The browser writes its own console line for every answer of 400 or above. `expected` names the ones a test
+// means to get, as [status, path]; any other failed load, console error or page error is a problem.
+const NO_STORAGE_CHECK = [404, '/api/storage-scans/latest'];
+const REFUSAL = { status: 403, contentType: 'application/json', body: JSON.stringify({ error: { code: 'license_required', message: 'An active OfficeKit licence is required.' } }) };
+const invoked = (page, command) => page.evaluate(c => window.__officekitInvokeLog.filter(x => x === c).length, command);
 
-async function openLockedApp(page, state) {
+async function openApp(page, state, { delayMs = 0, expected = [NO_STORAGE_CHECK], before = async () => {} } = {}) {
   const problems = [];
   page.on('pageerror', error => problems.push(`pageerror: ${error.message}`));
-  page.on('console', message => { if (message.type() === 'error') problems.push(`console: ${message.text()}`); });
+  page.on('console', message => {
+    if (message.type() !== 'error') return;
+    const text = message.text(), at = message.location().url || '';
+    const meant = expected.some(([status, path]) => text.includes(`status of ${status} `) && at.endsWith(path));
+    if (!meant) problems.push(`console: ${text}${at ? ` (${at})` : ''}`);
+  });
   await stubNativeLicense(page, state);
+  await page.addInitScript(delay => {
+    window.__officekitLicenseStateDelayMs = delay;
+    // Keep the shell's license-state-changed listener so a test can send the event.
+    window.__TAURI__.event.listen = async (name, handler) => { (window.__officekitListeners ||= {})[name] = handler; return () => {}; };
+  }, delayMs);
   await routeAuthenticatedApi(page);
+  // A Mac that has never run a storage check, as a new user's Mac and the CI runner are. Without this the local API
+  // answers from the developer's own saved check (~/Library/Application Support/OfficeKit/storage-last-check.json),
+  // so the spec passed on a Mac that had one and failed in CI (run 51770131593).
+  await page.route('**/api/storage-scans/latest', route => route.fulfill({ status: 404, json: { detail: 'No storage check yet.' } }));
+  await before();
+  // Start asks for the storage check last, so once it has answered every request Start makes on opening is in.
+  const startRead = page.waitForResponse(response => new URL(response.url()).pathname === '/api/storage-scans/latest');
   await page.goto('/');
-  await waitForAppReady(page);
-  await expect(page.locator('#tool-gallery-status')).not.toHaveText('Loading tools…');
+  await expect(page.locator('#win .tbar')).toBeVisible();
+  await expect(page.locator('#v-start')).toBeVisible();
+  await startRead;
   return problems;
 }
 
-async function openToolsTab(page) {
-  await page.evaluate(() => switchTab('tools'));
-  await expect(page.locator('#tool-gallery-results article').first()).toBeVisible();
+const notice = page => page.locator('#notice');
+const getKey = page => page.locator('#getkey');
+
+for (const state of ['locked', 'checking', 'expired', 'revoked', 'removed', 'active']) {
+  test(`license_required 403 are handled quietly: a ${state} app opens on Start with no error`, async ({ page }) => {
+    const problems = await openApp(page, state);
+    await page.waitForTimeout(300);
+    expect(problems).toEqual([]);
+  });
 }
 
-const card = (page, id) => page.locator(`#tool-gallery-results [data-card-tool="${id}"]`);
+// The local API refuses for want of a licence while the window opens (the shell locked before the window knew).
+// That is a state, not a fault: no page error, no message, the window stays on Start, and the one refusal makes the
+// window read the licence state once more, not again and again.
+test('a license_required 403 while the window opens: Start stays, nothing is reported, and the state is read at most once more', async ({ page }) => {
+  let refused = 0;
+  const problems = await openApp(page, 'locked', {
+    expected: [NO_STORAGE_CHECK, [403, '/api/system/metrics']],
+    before: () => page.route('**/api/system/metrics', route => (refused++ === 0 ? route.fulfill(REFUSAL) : route.fallback())),
+  });
+  expect(refused).toBeGreaterThanOrEqual(1);
+  // One read when the window opens and one for the refusal (they may be the same read).
+  await expect.poll(() => invoked(page, 'license_state')).toBeGreaterThanOrEqual(1);
+  await page.waitForTimeout(1200);
+  const reads = await invoked(page, 'license_state');
+  expect(reads).toBeLessThanOrEqual(2);
+  await page.waitForTimeout(1200);
+  expect(await invoked(page, 'license_state')).toBe(reads);
+  await expect(page.locator('#v-start')).toBeVisible();
+  await expect(page.locator('#v-activate')).toBeHidden();
+  await expect(page.locator('#toast.on')).toHaveCount(0);
+  await expect(page.locator('#sheet.on')).toHaveCount(0);
+  await expect(notice(page)).toBeHidden();
+  expect(problems).toEqual([]);
+});
 
-// Counted buttons on the licence surface: the notice slot and the header licence chip. Tabs, in-text links
-// and the Deactivate link are not counted (AGENTS.md Button Limit).
-
-// The strip's two dates, formatted in the browser so they match what the app printed.
-async function stripDates(page, lastChecked, pause) {
-  return page.evaluate(([a, b]) => {
-    const format = epoch => new Date(epoch * 1000).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' });
-    return { since: format(a), pause: format(b) };
-  }, [lastChecked, pause]);
-}
-
-const LAST_CHECKED = 1_795_171_937;
-const ACTIVE_RECORD = {
-  activation_id: 'dGWuTkBfdEVWjS4Qh39fJA', edition: 'paid', features: [], device_slots_used: 1, device_slots_allowed: 3,
-  last_checked_epoch: LAST_CHECKED, offline_capable: true,
+const STATES = {
+  expired: ['Connect to the internet to keep using OfficeKit.', 'checknow'],
+  revoked: ['This license is no longer active.', 'activate'],
+  removed: ['This Mac was removed from your license.', 'activate'],
 };
-
-test('locked app: banner, badge, hidden update controls, chips and the guarded entry points', async ({ page }) => {
-  const problems = await openLockedApp(page, 'locked');
-
-  // The load-time native calls (window snap, global desktop, dictation) are all rejected with
-  // license_required by the stub: nothing may surface as a toast or a notice.
-  expect(await page.evaluate(() => window.__officekitInvokeLog)).toContain('window_snap_set_edge_enabled');
-  await expect(page.locator('#app-feedback-toast')).toBeHidden();
-  await expect(page.locator('#record-store-notice')).toBeHidden();
-  await expect(page.locator('#license-status-text')).toHaveText('Activate');
-  const notice = page.locator('#license-lock-notice');
-  await expect(notice).toHaveAttribute('role', 'status');
-  await expect(notice).toHaveAttribute('aria-live', 'polite');
-  await expect(notice).toContainText(COPY.locked.title);
-  await expect(notice).toContainText(COPY.locked.text);
-  await expect(notice).toContainText(COPY.locked.keep);
-  await expect(page.locator('#inapp-announcement-banner')).toBeVisible();
-  await expect(page.locator('#inapp-announcement-banner')).not.toContainText('Air-Gapped');
-  await expect(notice.getByRole('button')).toHaveCount(0);
-  await expect(page.locator('#officekit-help-update')).toBeHidden();
-  await expect(page.locator('#update-badge-dot')).toBeHidden();
-
-  await openToolsTab(page);
-  const paidName = await page.evaluate(() => allToolsCache.find(tool => tool.id === 'pdf_merge').name);
-  const paid = card(page, 'pdf_merge');
-  await expect(paid.locator('[data-license-chip]')).toHaveText('Locked');
-  const paidButton = paid.locator('[data-open-tool]');
-  await expect(paidButton).toBeEnabled();
-  await expect(paidButton).toHaveAttribute('aria-label', `Open ${paidName}, locked: activation needed`);
-  await expect(card(page, 'loan_emi').locator('[data-license-chip]')).toHaveCount(0);
-  await expect(card(page, 'loan_emi').locator('[data-open-tool]')).toHaveAttribute('aria-label', /^Open /);
-  expect(await page.locator('#tool-gallery-results article:not(:has([data-license-chip]))').count()).toBeGreaterThan(0);
-
-  // A locked card opens the activation modal with the exact status line and never opens the tool.
-  await paidButton.click();
-  await expect(page.getByRole('dialog', { name: 'Activate OfficeKit' })).toBeVisible();
-  await expect(page.locator('#license-activation-status')).toHaveText(`Activate OfficeKit to use ${paidName}.`);
-  await expect(page.locator('#tab-pdf')).toBeHidden();
-  await expect(page.locator('#license-email')).toBeFocused();
-  await page.keyboard.press('Escape');
-  await expect(page.locator('#license-modal')).toBeHidden();
-
-  // Keyboard path: Enter on the focused card button, and Escape returns focus to it.
-  await paidButton.focus();
-  await page.keyboard.press('Enter');
-  await expect(page.locator('#license-modal')).toBeVisible();
-  await page.keyboard.press('Escape');
-  await expect(paidButton).toBeFocused();
-
-  // A free tool opens as it always did.
-  await card(page, 'loan_emi').locator('[data-open-tool]').click();
-  await expect(page.locator('#tab-calculators')).toBeVisible();
-  await expect(page.locator('#license-modal')).toBeHidden();
-
-  // Settings is locked the same way.
-  const settings = page.locator('[data-sidebar-tab="settings"]');
-  await expect(settings).toHaveAttribute('aria-label', 'Settings, locked: activation needed');
-  await page.evaluate(() => document.querySelector('[data-sidebar-tab="settings"]').click());
-  await expect(page.locator('#license-activation-status')).toHaveText('Activate OfficeKit to use Settings.');
-  await expect(page.locator('#tab-settings')).toBeHidden();
-  await page.keyboard.press('Escape');
-
-  // The Activate badge and Help stay reachable.
-  await page.locator('#license-badge-btn').click();
-  await expect(page.locator('#license-modal')).toBeVisible();
-  await expect(page.locator('#license-activation-status')).toHaveText('');
-  await page.keyboard.press('Escape');
-  await page.locator('#officekit-help-button').click();
-  await page.getByRole('menuitem', { name: 'Report a problem…' }).click();
-  await expect(page.locator('#support-modal')).toBeVisible();
-
-  expect(problems).toEqual([]);
-});
-
-test('locked app: search, deep links and the launcher all end at the activation modal', async ({ page }) => {
-  const problems = await openLockedApp(page, 'locked');
-  const paidName = await page.evaluate(() => allToolsCache.find(tool => tool.id === 'pdf_merge').name);
-
-  await page.evaluate(() => openGlobalSearchModal());
-  await page.locator('#global-search-input').fill('merge pdf');
-  const row = page.locator('#search-results-list [data-tool-id="pdf_merge"]');
-  await expect(row).toBeVisible();
-  await expect(row.locator('[data-license-chip]')).toHaveText('Locked');
-  await expect(row).toHaveAttribute('aria-label', `Open ${paidName}, locked: activation needed`);
-  await row.click();
-  await expect(page.locator('#search-modal')).toBeHidden();
-  await expect(page.locator('#license-activation-status')).toHaveText(`Activate OfficeKit to use ${paidName}.`);
-  await page.keyboard.press('Escape');
-
-  // Deep link and launcher paths call selectSearchTool / openPdfTool / switchTab directly.
-  expect(await page.evaluate(() => selectSearchTool('pdf_merge'))).toBeNull();
-  expect(await page.evaluate(() => openPdfTool('merge'))).toBe(false);
-  expect(await page.evaluate(() => switchTab('screenshot'))).toBe(false);
-  await expect(page.locator('#license-modal')).toBeVisible();
-  await expect(page.locator('#tab-pdf')).toBeHidden();
-  await expect(page.locator('#tab-screenshot')).toBeHidden();
-  expect(await page.evaluate(() => selectSearchTool('loan_emi'))).toBe(true);
-  expect(problems).toEqual([]);
-});
-
-for (const state of ['expired', 'revoked', 'removed']) {
-  test(`${state} app: ${state} copy, badge word, chips stay and free tools stay usable`, async ({ page }) => {
-    const problems = await openLockedApp(page, state);
-    await expect(page.locator('#license-status-text')).toHaveText(COPY[state].word);
-    await expect(page.locator('#license-lock-notice')).toContainText(COPY[state].title);
-    await expect(page.locator('#license-lock-notice')).toContainText(COPY[state].text);
-    await expect(page.locator('#license-lock-notice')).toContainText(COPY[state].keep);
-    for (const sentence of REMOVED_SENTENCES) await expect(page.locator('#license-lock-notice')).not.toContainText(sentence);
-    // Button Limit: the notice adds no button of its own.
-    await expect(page.locator('#license-lock-notice').getByRole('button')).toHaveCount(0);
-    await expect(page.locator('#officekit-help-update')).toBeHidden();
-    await openToolsTab(page);
-    await expect(card(page, 'pdf_merge').locator('[data-license-chip]')).toHaveCount(1);
-    expect(await page.evaluate(() => selectSearchTool('loan_emi'))).toBe(true);
-    await expect(page.locator('#tab-calculators')).toBeVisible();
-    expect(problems).toEqual([]);
+for (const [state, [words, act]] of Object.entries(STATES)) {
+  test(`the window follows the native licence state: ${state}`, async ({ page }) => {
+    await openApp(page, state);
+    await expect(notice(page)).toContainText(words);
+    await expect(page.locator(`#pg-pill[data-act="${act}"]`)).toBeVisible();
+    await expect(await licenceRow(page)).toContainText('Not activated');
   });
 }
 
-test('locked app: Clipboard & Snippets Studio is a locked studio like the others', async ({ page }) => {
-  const problems = await openLockedApp(page, 'locked');
-  // The studio has no sidebar entry any more; it is reached from the Tools list.
-  await openToolsTab(page);
-  await expect(card(page, 'clipboard_manager').locator('[data-license-chip]')).toHaveText('Locked');
-  await card(page, 'clipboard_manager').locator('[data-open-tool]').click();
-  await expect(page.locator('#license-activation-status')).toHaveText('Activate OfficeKit to use Clipboard & Snippets Studio.');
-  await expect(page.locator('#tab-clipboard')).toBeHidden();
-  expect(problems).toEqual([]);
+// Home without a key asks in one place: what to try, the price and "I have a key". Every other page has one quiet link.
+test('locked Home offers the key once and says what is free; other pages keep one Get a key link', async ({ page }) => {
+  await openApp(page, 'locked');
+  await expect(notice(page)).toBeHidden();
+  await expect(getKey(page)).toBeHidden();
+  await expect(page.locator('#v-start .deal .btn')).toHaveText(['Buy for $9.89', 'I have a key']);
+  await expect(page.locator('#v-start .nl-give')).toContainText('Free, ready now');
+  // Turning a call into notes is the sample it opens on (owner, 2026-12-21).
+  await expect(page.locator('#v-start [data-hm-pick][aria-selected="true"] b')).toHaveText('Turn a call into notes');
+  await page.locator('.tbar [data-nav="tools"]').click();
+  await expect(getKey(page)).toHaveText('Get a key');
+  await expect(await licenceRow(page)).toContainText('Not activated');
 });
 
-test('locked app: Open Media Toolkit in the free converter opens the activation modal, not the paid panel', async ({ page }) => {
-  const problems = await openLockedApp(page, 'locked');
-  await page.evaluate(() => switchTab('converter', true));
-  const open = page.locator('#open-media-toolkit');
-  await expect(open).toBeVisible();
-  await open.click();
-  await expect(page.locator('#license-activation-status')).toHaveText('Activate OfficeKit to use Media Toolkit.');
-  await expect(page.locator('#media-toolkit-panel')).toBeHidden();
-  await expect(open).toBeVisible();
-  await page.keyboard.press('Escape');
-  await page.evaluate(() => { setConverterMode('url_codec'); });
-  await expect(page.locator('#devlive-url-codec-panel')).toBeVisible();
-  await expect(page.locator('#license-modal')).toBeHidden();
-  expect(problems).toEqual([]);
+test('an active app shows no notice and no Get a key, and counts the Macs the licence service reports', async ({ page }) => {
+  await openApp(page, 'active');
+  await expect(notice(page)).toBeHidden();
+  await expect(await licenceRow(page)).toContainText('Activated1 of 3 Macs on your license');
+  await expect(getKey(page)).toBeHidden();
 });
 
-test('locked app: the App Tour keeps every step and never opens the activation modal over itself', async ({ page }) => {
-  const problems = await openLockedApp(page, 'locked');
-  await page.evaluate(() => window.startAppTour());
-  const tour = page.getByRole('dialog', { name: 'OfficeKit Tour' });
-  await expect(tour).toBeVisible();
-  const badges = [];
-  for (let step = 0; step < 7; step += 1) {
-    badges.push(await page.locator('#officekit-tour-badge').textContent());
-    await expect(page.locator('#license-modal')).toBeHidden();
-    await expect(tour).toBeVisible();
-    if (step < 6) await page.locator('#officekit-tour-next').click();
-  }
-  expect(badges.map(badge => badge.match(/Step (\d) of 7/)?.[1])).toEqual(['1', '2', '3', '4', '5', '6', '7']);
-  await expect(page.locator('#tab-dictate')).toBeHidden();
-  await expect(page.locator('#tab-workspace')).toBeHidden();
-  await expect(page.locator('#tab-clipboard')).toBeHidden();
-  expect(problems).toEqual([]);
+test('checking at launch: Home never offers the price, and an action asked for meanwhile waits instead of opening Activate', async ({ page }) => {
+  await openApp(page, 'locked', { delayMs: 1500 });
+  await expect(page.locator('#v-start .deal')).toHaveCount(0);
+  await expect(getKey(page)).toBeHidden();
+  await page.locator('#tray [data-act="choose"]').click();
+  await expect(page.locator('#v-activate')).toBeHidden();
+  // The check settles as locked: the action asked for goes ahead, to the Activate page.
+  await expect(page.locator('#v-activate')).toBeVisible({ timeout: 4000 });
 });
 
-test('checking: neutral banner and badge, no Locked chips yet, then the result replaces them', async ({ page }) => {
-  const problems = await openLockedApp(page, 'checking');
-  await expect(page.locator('#license-status-text')).toHaveText(COPY.checking.word);
-  await expect(page.locator('#license-lock-notice')).toContainText(COPY.checking.title);
-  for (const sentence of REMOVED_SENTENCES) await expect(page.locator('#license-lock-notice')).not.toContainText(sentence);
-  await openToolsTab(page);
-  await expect(page.locator('#tool-gallery-results [data-license-chip]')).toHaveCount(0);
-  await expect(card(page, 'pdf_merge')).toHaveAttribute('aria-busy', 'true');
-  await expect(card(page, 'loan_emi')).not.toHaveAttribute('aria-busy', 'true');
-  await setNativeLicenseState(page, 'locked');
-  await expect(page.locator('#license-lock-notice')).toContainText(COPY.locked.title);
-  await expect(card(page, 'pdf_merge').locator('[data-license-chip]')).toHaveCount(1);
-  expect(problems).toEqual([]);
+test('checking at launch, then active: no Activate page ever shows', async ({ page }) => {
+  await openApp(page, 'active', { delayMs: 1200 });
+  await page.locator('#tray [data-act="choose"]').click();
+  await page.waitForTimeout(1800);
+  await expect(page.locator('#v-activate')).toBeHidden();
+  await expect(await licenceRow(page)).toContainText('Activated');
 });
 
-test('checking: a tap on a locked tool waits for the result, then proceeds or opens the modal', async ({ page }) => {
-  await openLockedApp(page, 'checking');
-  await openToolsTab(page);
-  const paidName = await page.evaluate(() => allToolsCache.find(tool => tool.id === 'pdf_merge').name);
-  await card(page, 'pdf_merge').locator('[data-open-tool]').click();
-  await expect(page.locator('#license-modal')).toBeHidden();
-  await page.evaluate(() => { window.__officekitLicenseState = 'active'; });
-  await expect(page.locator('#tab-pdf')).toBeVisible();
-  await expect(page.locator('#license-modal')).toBeHidden();
-
-  await page.evaluate(() => { window.__officekitLicenseState = 'checking'; return checkLicenseStatus(); });
-  await page.evaluate(() => switchTab('tools'));
-  await page.evaluate(() => { window.__officekitLicenseState = 'checking'; });
-  await card(page, 'pdf_merge').locator('[data-open-tool]').click();
-  await expect(page.locator('#license-modal')).toBeHidden();
-  await page.evaluate(() => { window.__officekitLicenseState = 'locked'; });
-  await expect(page.locator('#license-activation-status')).toHaveText(`Activate OfficeKit to use ${paidName}.`);
+test('the shell\'s license-state-changed event and a return to the window both re-read the state', async ({ page }) => {
+  await openApp(page, 'active');
+  await expect(await licenceRow(page)).toContainText('1 of 3 Macs');
+  await page.evaluate(() => window.__officekitListeners['license-state-changed']({ payload: 'revoked' }));
+  await expect(notice(page)).toContainText('This license is no longer active.');
+  await page.evaluate(() => { window.__officekitLicenseState = 'active'; window.dispatchEvent(new Event('focus')); });
+  await expect(notice(page)).toBeHidden();
+  await expect(await licenceRow(page)).toContainText('1 of 3 Macs');
 });
 
-test('active app: the chip says Activated and opens the license details, not the activation form', async ({ page }) => {
-  await openLockedApp(page, 'active');
-  await expect(page.locator('#license-status-text')).toHaveText('Activated');
-  await page.locator('#officekit-help-button').click();
-  await page.locator('#officekit-help-licence').click();
-  await expect(page.locator('#license-details-modal')).toBeVisible();
-  await expect(page.locator('#license-modal')).toBeHidden();
-  await expect(page.locator('#license-details-devices')).toHaveText('1 of 3 used');
-  // The approved intro sentence (owner copy, 2026-12-03) and the Last checked label, word for word.
-  const details = page.locator('#license-details-modal');
-  await expect(details).toContainText("This Mac is licensed. OfficeKit checks your license once a week when you're online, and keeps working offline for up to 60 days between checks.");
-  await expect(details.locator('dt', { hasText: /^Last checked$/ })).toBeVisible();
-  // A current record (no overdue check) hides the Works offline row.
-  await expect(page.locator('#license-details-offline-row')).toBeHidden();
-  // Deactivate this Mac is a text link, which the 3-button limit does not count.
-  await expect(page.locator('#license-details-modal button:not(.ok-text-link):visible')).toHaveCount(3);
-  await expect(page.locator('#license-deactivate-link')).toBeVisible();
-  await page.locator('#license-details-close').click();
-  await expect(page.locator('#license-details-modal')).toBeHidden();
+test('outside the app (no native shell) nothing is gated and nothing claims to be activated', async ({ page }) => {
+  await routeAuthenticatedApi(page);
+  await page.goto('/');
+  await expect(page.locator('#v-start')).toBeVisible();
+  await expect(notice(page)).toBeHidden();
+  await expect(getKey(page)).toBeHidden();
 });
 
-test('active app in its last week: the amber strip has both dates and no button, and details show Works offline (QA-4, QA-1)', async ({ page }) => {
-  await openLockedApp(page, 'active');
-  const pause = LAST_CHECKED + 3 * 86400;
-  await setNativeLicenseStatus(page, { ...ACTIVE_RECORD, check_overdue: true, offline_until_epoch: pause });
-  await setNativeLicenseState(page, 'active');
-  const notice = page.locator('#license-lock-notice');
-  await expect(notice).toContainText('Connect to the internet within 7 days.');
-  const dates = await stripDates(page, LAST_CHECKED, pause);
-  await expect(notice).toContainText(`OfficeKit hasn't been able to check your license since ${dates.since}. Pro tools pause on ${dates.pause} until it can.`);
-  await expect(notice.getByRole('button')).toHaveCount(0);
-  await expect(page.locator('#license-status-text')).toHaveText('Activated');
-
-  await page.locator('#officekit-help-button').click();
-  await page.locator('#officekit-help-licence').click();
-  await expect(page.locator('#license-details-offline-row')).toBeVisible();
-  await expect(page.locator('#license-details-offline')).toHaveText(`Until ${dates.pause}`);
-  await page.locator('#license-details-close').click();
-  await expect(page.locator('#license-details-modal')).toBeHidden();
-});
-
-test('active app: the strip clears once a check succeeds again, with no reload (QA-1)', async ({ page }) => {
-  await openLockedApp(page, 'active');
-  await setNativeLicenseStatus(page, { ...ACTIVE_RECORD, check_overdue: true, offline_until_epoch: LAST_CHECKED + 3 * 86400 });
-  await setNativeLicenseState(page, 'active');
-  await expect(page.locator('#license-lock-notice')).toContainText('Connect to the internet within 7 days.');
-  // A current record: checks are on time, and offline use runs out a long way off.
-  const sixtyDays = Math.floor(Date.now() / 1000) + 60 * 86400;
-  await setNativeLicenseStatus(page, { ...ACTIVE_RECORD, check_overdue: false, offline_until_epoch: sixtyDays });
-  await setNativeLicenseState(page, 'active');
-  await expect(page.locator('#license-lock-notice')).toBeEmpty();
-  await expect(page.locator('#inapp-announcement-banner')).toBeHidden();
-});
-
-test('active app: Deactivate this Mac asks for the email and key, tells the service, then locks', async ({ page }) => {
-  const problems = await openLockedApp(page, 'active');
-  await page.locator('#officekit-help-button').click();
-  await page.locator('#officekit-help-licence').click();
-  await page.locator('#license-deactivate-link').click();
-  const confirm = page.locator('#license-deactivate-modal');
-  await expect(confirm).toBeVisible();
-  await expect(page.locator('#license-details-modal')).toBeHidden();
-  await expect(confirm.locator('button:not(.ok-text-link):visible')).toHaveCount(3);
-
-  // Nothing is sent until both fields are filled in.
-  await page.locator('#license-deactivate-submit').click();
-  await expect(page.locator('#license-deactivate-status')).toHaveText('Enter the email you purchased with to continue.');
-  await page.locator('#license-deactivate-email').fill('buyer@example.com');
-  await page.locator('#license-deactivate-submit').click();
-  await expect(page.locator('#license-deactivate-status')).toHaveText('Enter your license key to continue.');
-  expect(await page.evaluate(() => window.__officekitDeactivateCalls.length)).toBe(0);
-
-  // Cancel goes back to the details, still activated, and clears what was typed.
-  await page.locator('#license-deactivate-cancel').click();
-  await expect(confirm).toBeHidden();
-  await expect(page.locator('#license-details-modal')).toBeVisible();
-  await page.locator('#license-deactivate-link').click();
-  await expect(page.locator('#license-deactivate-email')).toHaveValue('');
-  expect(await page.evaluate(() => window.__officekitDeactivateCalls.length)).toBe(0);
-
-  await page.locator('#license-deactivate-email').fill('buyer@example.com');
-  await page.locator('#license-deactivate-key').fill('OK1.reference.secret');
-  await page.locator('#license-deactivate-submit').click();
-  await expect(confirm).toBeHidden();
-  expect(await page.evaluate(() => window.__officekitDeactivateCalls)).toEqual([{ email: 'buyer@example.com', licenseKey: 'OK1.reference.secret' }]);
-  await expect(page.locator('#license-lock-notice')).toContainText(COPY.locked.title);
-  await expect(page.locator('#license-status-text')).not.toHaveText('Activated');
-  expect(problems.filter(problem => !problem.includes('403'))).toEqual([]);
-});
-
-test('active app: a deactivation that fails changes nothing and offers Try again', async ({ page }) => {
-  await openLockedApp(page, 'active');
-  await page.evaluate(() => { window.__officekitDeactivateError = 'The licensing service is unavailable. Try again when you are online.'; });
-  await page.locator('#officekit-help-button').click();
-  await page.locator('#officekit-help-licence').click();
-  await page.locator('#license-deactivate-link').click();
-  await page.locator('#license-deactivate-email').fill('buyer@example.com');
-  await page.locator('#license-deactivate-key').fill('OK1.reference.secret');
-  await page.locator('#license-deactivate-submit').click();
-  await expect(page.locator('#license-deactivate-status')).toContainText('Nothing was changed and this Mac is still activated');
-  await expect(page.locator('#license-deactivate-submit')).toHaveText('Try again');
-  await expect(page.locator('#license-deactivate-modal')).toBeVisible();
-  await expect(page.locator('#license-lock-notice')).toBeEmpty();
-
-  // A wrong email or key shows the service's own message and keeps the label.
-  await page.evaluate(() => { window.__officekitDeactivateError = 'The email or license key is not valid. Check both and try again.'; });
-  await page.locator('#license-deactivate-submit').click();
-  await expect(page.locator('#license-deactivate-status')).toHaveText('The email or license key is not valid. Check both and try again.');
-  await expect(page.locator('#license-deactivate-submit')).toHaveText('Deactivate');
-
-  // Closing returns to the details, still activated.
-  await page.locator('#license-deactivate-cancel').click();
-  await expect(page.locator('#license-details-modal')).toBeVisible();
-  await expect(page.locator('#license-status-text')).toHaveText('Activated');
-});
-
-test('active app: no banner, update check and Activated badge are unchanged and nothing is locked', async ({ page }) => {
-  const problems = await openLockedApp(page, 'active');
-  await expect(page.locator('#license-status-text')).toHaveText('Activated');
-  await expect(page.locator('#license-badge-btn')).toBeHidden();
-  await expect(page.locator('#license-lock-notice')).toBeEmpty();
-  await expect(page.locator('#inapp-announcement-banner')).toBeHidden();
-  await openToolsTab(page);
-  await expect(page.locator('[data-license-chip]')).toHaveCount(0);
-  await expect(page.locator('[data-sidebar-tab="settings"]')).not.toHaveAttribute('aria-label', /locked/);
-  expect(await page.evaluate(() => openPdfTool('merge'))).toBe(true);
-  await expect(page.locator('#tab-pdf')).toBeVisible();
-  expect(problems).toEqual([]);
-});
-
-test('locking and unlocking move the update controls and the banner both ways', async ({ page }) => {
-  await openLockedApp(page, 'active');
-  await setNativeLicenseState(page, 'revoked');
-  await expect(page.locator('#license-badge-btn')).toBeVisible();
-  await expect(page.locator('#license-lock-notice')).toContainText(COPY.revoked.title);
-  await setNativeLicenseState(page, 'active');
-  await expect(page.locator('#license-badge-btn')).toBeHidden();
-  await expect(page.locator('#license-lock-notice')).toBeEmpty();
-  await expect(page.locator('#inapp-announcement-banner')).toBeHidden();
-  await expect(page.locator('#license-status-text')).toHaveText('Activated');
-});
-
-test('a rejected native command and a license_required 403 are handled quietly and re-read the state', async ({ page }) => {
-  const problems = await openLockedApp(page, 'active');
-  await page.route('**/api/system/metrics', route => route.fulfill({
-    status: 403,
-    contentType: 'application/json',
-    body: JSON.stringify({ error: { code: 'license_required', message: 'An active OfficeKit licence is required.' } }),
-  }));
-  const reads = () => page.evaluate(() => window.__officekitInvokeLog.filter(command => command === 'license_state').length);
-  const before = await reads();
-  await page.evaluate(() => { window.__officekitLicenseState = 'locked'; });
-  await page.evaluate(async () => { await fetch('/api/system/metrics'); });
-  await expect.poll(reads).toBeGreaterThan(before);
-  await expect(page.locator('#license-lock-notice')).toContainText(COPY.locked.title);
-
-  const afterFetch = await reads();
-  await page.evaluate(() => { void window.__TAURI__.core.invoke('tray_stats_update', { text: '' }); });
-  await expect.poll(reads).toBeGreaterThan(afterFetch);
-  expect(problems.filter(problem => !problem.includes('403'))).toEqual([]);
-});
-
-test('a license_required rejection never reaches the feedback toast, but other errors still do', async ({ page }) => {
-  const problems = await openLockedApp(page, 'locked');
-  const toast = page.locator('#app-feedback-toast');
-  await page.evaluate(() => {
-    showAppFeedbackToast('license_required', 'error');
-    showAppFeedbackToast(new Error('license_required'), 'error');
+// Generic Mac sizes, not one laptop: the window never scrolls sideways, on Start or on a tool.
+for (const [width, height] of [[1100, 700], [1280, 800], [1512, 982], [1920, 1080], [2560, 1440], [3440, 1440]]) {
+  test(`at ${width}×${height} nothing overflows sideways`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await openApp(page, 'active');
+    const sideways = () => page.evaluate(() => [document.documentElement, document.querySelector('#scroll')]
+      .filter(el => el && el.scrollWidth > el.clientWidth + 1).map(el => el.id || el.tagName));
+    expect(await sideways()).toEqual([]);
+    await goTool(page, 'loan_emi');
+    await expect(page.locator('#v-tool')).toBeVisible();
+    expect(await sideways()).toEqual([]);
   });
-  await expect(toast).toBeHidden();
-  await expect(page.locator('.ok-error-dialog[open]')).toHaveCount(0);
-  await page.evaluate(() => showAppFeedbackToast('The local store rejected the request', 'error'));
-  await expect(toast).toBeVisible();
-  await expect(page.locator('#app-feedback-text')).toHaveText('The local store rejected the request');
-  expect(problems).toEqual([]);
-});
-
-test.describe('phone width', () => {
-  test.use({ viewport: { width: 390, height: 844 } });
-
-  test('the locked banner and Locked chips fit without horizontal scroll and keep 44px targets', async ({ page }) => {
-    const problems = await openLockedApp(page, 'locked');
-    await expect(page.locator('#license-lock-notice')).toContainText(COPY.locked.title);
-    await openToolsTab(page);
-    await expect(card(page, 'pdf_merge').locator('[data-license-chip]')).toHaveText('Locked');
-    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-    expect(overflow).toBeLessThanOrEqual(0);
-    // The Activate pill lives in the 40 px top bar, so it is a compact 24 px control; the tool row keeps 44 px.
-    expect((await page.locator('#license-badge-btn').boundingBox()).height).toBeGreaterThanOrEqual(24);
-    expect((await card(page, 'pdf_merge').locator('[data-open-tool]').boundingBox()).height).toBeGreaterThanOrEqual(44);
-    expect(problems).toEqual([]);
-  });
-});
+}

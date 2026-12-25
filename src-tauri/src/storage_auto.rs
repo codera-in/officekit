@@ -145,6 +145,9 @@ pub struct Finding {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields, default)]
 pub struct AutoState {
+    /// Storage was opened once, which reads the folders macOS asks about. Until then nothing is checked, or
+    /// macOS would ask for Desktop and Downloads while the person did something else.
+    pub opened: bool,
     pub last_check_at: Option<u64>,
     pub last_attempt_at: Option<u64>,
     pub last_notified_at: Option<u64>,
@@ -155,10 +158,11 @@ pub struct AutoState {
     pub last_summary: Option<Summary>,
 }
 
-/// True when a check is due: auto-check is on, the chosen interval has passed since the last
+/// True when a check is due: auto-check is on, Storage was opened once, the chosen interval has passed since the last
 /// finished check, and a check that could not finish is not retried for six hours.
 pub fn check_due(settings: &StorageSettings, state: &AutoState, now: u64) -> bool {
     settings.auto_check
+        && (state.opened || state.last_check_at.is_some())
         && state.last_check_at.is_none_or(|last| {
             now.saturating_sub(last) >= u64::from(settings.frequency_days) * DAY_SECONDS
         })
@@ -417,6 +421,12 @@ pub async fn storage_skip_folder_add<R: Runtime>(
     .map_err(|_| "The folder picker is unavailable".to_string())?
 }
 
+/// What the last check found safe to clean up, for the launcher's widget.
+pub fn last_reclaimable<R: Runtime>(app: &AppHandle<R>) -> Option<u64> {
+    let state = load_state(&data_dir(app).ok()?);
+    state.last_summary.map(|summary| summary.safe_bytes)
+}
+
 /// The badge amount for the sidebar, and when the last automatic check finished.
 #[tauri::command]
 pub fn storage_auto_status<R: Runtime>(app: AppHandle<R>) -> Result<Value, String> {
@@ -424,12 +434,13 @@ pub fn storage_auto_status<R: Runtime>(app: AppHandle<R>) -> Result<Value, Strin
     Ok(json!({"badgeBytes": state.badge_bytes, "lastCheckAt": state.last_check_at}))
 }
 
-/// Opening the Storage analyser clears the badge.
+/// Opening the Storage analyser clears the badge, and lets the automatic checks begin.
 #[tauri::command]
 pub fn storage_auto_badge_clear<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
     let dir = data_dir(&app)?;
     let mut state = load_state(&dir);
-    if state.badge_bytes.take().is_some() {
+    let first = !std::mem::replace(&mut state.opened, true);
+    if state.badge_bytes.take().is_some() || first {
         save_state(&dir, &state)?;
     }
     Ok(())
@@ -709,6 +720,11 @@ mod tests {
     fn a_check_is_due_weekly_and_retries_after_six_hours() {
         let settings = StorageSettings::default();
         let mut state = AutoState::default();
+        assert!(
+            !check_due(&settings, &state, 1_000),
+            "never before Storage was opened: macOS would ask for folders out of nowhere"
+        );
+        state.opened = true;
         assert!(check_due(&settings, &state, 1_000));
         state.last_check_at = Some(1_000);
         assert!(!check_due(&settings, &state, 1_000 + 6 * DAY_SECONDS));

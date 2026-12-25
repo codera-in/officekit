@@ -7,6 +7,8 @@ const companion = readFileSync(new URL('../assets/ergonomics-companion.js',impor
 const companionHtml = readFileSync(new URL('../assets/ergonomics-companion.html',import.meta.url),'utf8');
 const css = readFileSync(new URL('../assets/ergonomics.css',import.meta.url),'utf8');
 const officekitCss = readFileSync(new URL('../dist-ui/assets/officekit.css',import.meta.url),'utf8');
+// The reminder window wears the side-window stylesheet (Phase H); the Settings page keeps officekit.css and ergonomics.css.
+const sideCss = readFileSync(new URL('../dist-ui/assets/officekit-side.css',import.meta.url),'utf8');
 const actionDock = readFileSync(new URL('../assets/officekit-tool-actions.js',import.meta.url),'utf8');
 
 // AGENTS.md button limit: every button counts unless it is a text link, a segment or a row action.
@@ -27,8 +29,11 @@ async function mount(page,options={}) {
     await page.goto('http://ergonomics.test/fixture');
   } else if (options.withDock) await page.setContent('<div class="ok-app" style="height:100vh;display:flex"><div id="officekit-workspace-column"><main id="app-main"><section id="tab-ergonomics" style="min-height:1000px"></section></main><div id="officekit-tool-actions" role="group" aria-label="Current tool actions" hidden><span id="officekit-tool-action-summary"></span></div></div></div>');
   else await page.setContent('<section id="tab-ergonomics"></section>');
-  if (options.companion || options.withDock) await page.addStyleTag({content:officekitCss});
-  await page.addStyleTag({content:css});
+  if (options.companion) await page.addStyleTag({content:sideCss});
+  else {
+    if (options.withDock) await page.addStyleTag({content:officekitCss});
+    await page.addStyleTag({content:css});
+  }
   await page.evaluate(({desktop,prompt,companion,calendar})=>{
     window.calls = [];
     // Click-area reports are geometry, not reminder actions, so they are kept apart from window.calls.
@@ -645,14 +650,13 @@ test('the routine starts only once the break is active and stops when it ends',a
 
 test('companion controls follow a predictable keyboard focus order',async({page})=>{
   await mount(page,{companion:true,prompt:{id:'keyboard-water',kind:'water',phase:'ready',remainingSeconds:null,preview:false}});
-  await page.keyboard.press('Tab');
-  await expect(page.locator('#companion-primary')).toBeFocused();
-  await page.keyboard.press('Tab');
-  await expect(page.locator('#companion-snooze')).toBeFocused();
-  await page.keyboard.press('Tab');
-  await expect(page.locator('#companion-more')).toBeFocused();
-  await page.keyboard.press('Tab');
-  await expect(page.locator('#companion-close')).toBeFocused();
+  // WebKit on macOS skips buttons on a plain Tab unless Full Keyboard Access is on (the app's WKWebView too, in 1.0.190 as
+  // now); ⌥Tab reaches every control, so it checks the order the window gives either way.
+  const next = test.info().project.name.includes('webkit') && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab';
+  for (const id of ['companion-primary','companion-snooze','companion-more','companion-close']) {
+    await page.keyboard.press(next);
+    await expect(page.locator(`#${id}`)).toBeFocused();
+  }
 });
 
 test('the page has no Save button and nothing in the action dock: changes save themselves',async({page})=>{

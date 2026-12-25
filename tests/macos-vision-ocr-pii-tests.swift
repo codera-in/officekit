@@ -46,6 +46,11 @@ struct MacOSVisionOcrPiiTests {
         require(parseHelperArguments(["/etc/passwd"]) == nil, "A path argument is rejected")
         require(parseHelperArguments(["--text"]) == .text, "--text selects the copy-text output")
         require(parseHelperArguments(["--text", "--pii"]) == nil, "--text does not combine with --pii")
+        require(parseHelperArguments(["--names"]) == .names, "--names reads text")
+        require(parseHelperArguments(["--names", "--pii"]) == nil, "--names does not combine with --pii")
+        let read = namesInText("Dear Priya Raman,\nWe hold 18 Quay Street, Bristol BS1 5HF for you. Yours, Priya Raman")
+        require(read.filter { $0["kind"] == "person" }.map { $0["text"] } == ["Priya Raman"], "A person is named once")
+        require(read.contains(["kind": "address", "text": "18 Quay Street, Bristol BS1 5HF"]), "A street address is read")
         require(parseHelperArguments(["--text", "--text"]) == nil, "A repeated --text is rejected")
         require(parseHelperArguments(["--text", "--faces"]) == nil, "--text takes no detector flags")
 

@@ -3,7 +3,7 @@
 import re
 
 def parse_page_ranges(
-    range_str: str, max_pages: int, max_selected_pages: int | None = None
+    range_str: str, max_pages: int, max_selected_pages: int | None = None, max_characters: int = 4096
 ) -> list[int]:
     """Parse 1-based page numbers/ranges into zero-based page indices."""
     if isinstance(max_pages, bool) or not isinstance(max_pages, int) or max_pages < 1:
@@ -16,7 +16,7 @@ def parse_page_ranges(
         raise ValueError("The selected-page limit must be a positive integer.")
     if not isinstance(range_str, str) or not range_str.strip():
         raise ValueError("Select at least one page or page range.")
-    if len(range_str) > 4096:
+    if len(range_str) > max_characters:
         raise ValueError("The page selection is too long.")
 
     parts = range_str.split(',')

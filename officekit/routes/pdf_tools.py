@@ -29,6 +29,7 @@ from officekit.engines.engine_pdf_stamp import (
 )
 from officekit.engines.engine_pdf_tool_common import PdfOptionError, count_pages
 from officekit.engines.engine_uploads import UploadTooLargeError, read_bounded_upload
+from officekit.engines.engine_work import run_pdf
 from officekit.routes import common
 from officekit.routes.common import (
     MAX_API_UPLOAD_BYTES,
@@ -382,8 +383,8 @@ async def api_rotate_pdf_pages(
     content = await read_api_upload(file)
     settings = parse_options(options, RotationOptions)
     with pdf_errors():
-        output, affected = PageToolsEngine.rotate_pages(content, settings.angle, settings.page_ranges)
-        pages = count_pages(output)
+        output, affected = await run_pdf(PageToolsEngine.rotate_pages, content, settings.angle, settings.page_ranges)
+        pages = await run_pdf(count_pages, output)
     return pdf_response(output, f"{stem_of(file)}-rotated.pdf", pages,
                         {"X-OfficeKit-Affected-Pages": str(affected)})
 
@@ -403,12 +404,12 @@ async def api_images_to_pdf(
         data = await read_api_upload(upload)
         total += len(data)
         if total > MAX_API_UPLOAD_BYTES:
-            raise HTTPException(status_code=413, detail="The images exceed the 64 MiB processing limit.")
+            raise HTTPException(status_code=413, detail="The images exceed the 64 MB processing limit.")
         images.append(data)
     with pdf_errors():
-        output = ImagesToPdfEngine.build(images, settings.page_size, settings.orientation, settings.fit,
+        output = await run_pdf(ImagesToPdfEngine.build, images, settings.page_size, settings.orientation, settings.fit,
                                          settings.margin_mm)
-        pages = count_pages(output)
+        pages = await run_pdf(count_pages, output)
     return pdf_response(output, "images.pdf", pages)
 
 
@@ -418,7 +419,7 @@ async def api_inspect_pdf(file: UploadFile = File(...)):
     """Read-only report: document info, XMP, page geometry and form/annotation summary."""
     content = await read_api_upload(file)
     with pdf_errors():
-        report = PdfInspectEngine.inspect(content)
+        report = await run_pdf(PdfInspectEngine.inspect, content)
     return PdfInspectionResponse(**report)
 
 
@@ -433,8 +434,8 @@ async def api_watermark_pdf(
     settings = parse_options(options, WatermarkOptions)
     picture = await _watermark_image(image, settings)
     with pdf_errors():
-        output = PdfStampEngine.watermark(content, _watermark_spec(settings, picture))
-        pages = count_pages(output)
+        output = await run_pdf(PdfStampEngine.watermark, content, _watermark_spec(settings, picture))
+        pages = await run_pdf(count_pages, output)
     return pdf_response(output, f"{stem_of(file)}-watermarked.pdf", pages)
 
 
@@ -449,7 +450,8 @@ async def api_watermark_preview(
     settings = parse_options(options, WatermarkPreviewOptions)
     picture = await _watermark_image(image, settings)
     with pdf_errors():
-        png = PdfStampEngine.watermark_preview(content, _watermark_spec(settings, picture), settings.preview_page)
+        png = await run_pdf(PdfStampEngine.watermark_preview, content, _watermark_spec(settings, picture),
+                            settings.preview_page)
     return png_response(png)
 
 
@@ -462,8 +464,8 @@ async def api_page_numbers_pdf(
     content = await read_api_upload(file)
     settings = parse_options(options, PageNumberOptions)
     with pdf_errors():
-        output, overlaps = PdfStampEngine.page_numbers(content, _number_spec(settings))
-        pages = count_pages(output)
+        output, overlaps = await run_pdf(PdfStampEngine.page_numbers, content, _number_spec(settings))
+        pages = await run_pdf(count_pages, output)
     return pdf_response(output, f"{stem_of(file)}-numbered.pdf", pages,
                         {"X-OfficeKit-Overlap-Pages": format_ranges(overlaps)})
 
@@ -476,7 +478,8 @@ async def api_page_numbers_preview(
     content = await read_api_upload(file)
     settings = parse_options(options, PageNumberPreviewOptions)
     with pdf_errors():
-        png, overlaps = PdfStampEngine.page_numbers_preview(content, _number_spec(settings), settings.preview_page)
+        png, overlaps = await run_pdf(PdfStampEngine.page_numbers_preview, content, _number_spec(settings),
+                                      settings.preview_page)
     return png_response(png, {"X-OfficeKit-Overlap-Pages": format_ranges(overlaps)})
 
 
@@ -490,11 +493,11 @@ async def api_resize_pdf_pages(
     settings = parse_options(options, ResizeOptions)
     with pdf_errors():
         target = PageToolsEngine.target_size(settings.preset, settings.width, settings.height, settings.unit)
-        output, minimum_scale = PageToolsEngine.resize_pages(
-            content, target=target, orientation=settings.orientation, mode=settings.mode,
+        output, minimum_scale = await run_pdf(PageToolsEngine.resize_pages, content, target=target, orientation=settings.orientation,
+            mode=settings.mode,
             anchor=settings.anchor, page_ranges=settings.page_ranges,
         )
-        pages = count_pages(output)
+        pages = await run_pdf(count_pages, output)
     return pdf_response(output, f"{stem_of(file)}-resized.pdf", pages,
                         {"X-OfficeKit-Scale": f"{minimum_scale:.4f}"})
 
@@ -509,8 +512,8 @@ async def api_grayscale_pdf(
     content = await read_api_upload(file)
     settings = parse_options(options, GrayscaleOptions)
     with pdf_errors():
-        output, method = PdfGrayscaleEngine.convert(content, settings.method, settings.dpi)
-        pages = count_pages(output)
+        output, method = await run_pdf(PdfGrayscaleEngine.convert, content, settings.method, settings.dpi)
+        pages = await run_pdf(count_pages, output)
     ratio = len(output) / len(content)
     return pdf_response(output, f"{stem_of(file)}-grayscale.pdf", pages, {
         "X-OfficeKit-Grayscale-Method": method,
@@ -530,9 +533,9 @@ async def api_flatten_pdf(
     content = await read_api_upload(file)
     settings = parse_options(options, FlattenOptions)
     with pdf_errors():
-        output, fields, annotations = PdfFlattenEngine.flatten(
-            content, settings.scope, settings.acknowledge_signature_loss)
-        pages = count_pages(output)
+        output, fields, annotations = await run_pdf(
+            PdfFlattenEngine.flatten, content, settings.scope, settings.acknowledge_signature_loss)
+        pages = await run_pdf(count_pages, output)
     return pdf_response(output, f"{stem_of(file)}-flattened.pdf", pages, {
         "X-OfficeKit-Flattened-Fields": str(fields),
         "X-OfficeKit-Flattened-Annotations": str(annotations),

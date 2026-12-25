@@ -18,6 +18,28 @@
   const POLL_MS = 700;
   let card = null, shownKey = '', busy = false;
 
+  // The prototype's stroke icons (ui/proto/core.js), drawn with DOM calls only.
+  const ICONS = {
+    mic: ['rect:9,3,6,11,3', 'path:M6 11a6 6 0 0 0 12 0M12 17v4'],
+    check: ['path:m5 12 5 5 9-10'],
+    x: ['path:M6 6l12 12M18 6 6 18'],
+    alert: ['path:M12 8v5M12 16.5h.01', 'path:M10.3 3.9 2.6 17.3A2 2 0 0 0 4.3 20.3h15.4a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z'],
+  };
+  function icon(name) {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('class', 'i');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('aria-hidden', 'true');
+    for (const part of ICONS[name] || ICONS.mic) {
+      const [kind, value] = part.split(':');
+      const shape = document.createElementNS('http://www.w3.org/2000/svg', kind);
+      if (kind === 'path') shape.setAttribute('d', value);
+      else { const [x, y, width, height, rx] = value.split(','); Object.entries({ x, y, width, height, rx }).forEach(([k, v]) => shape.setAttribute(k, v)); }
+      svg.append(shape);
+    }
+    return svg;
+  }
+
   const number = value => Number(value || 0).toLocaleString();
   const minutes = value => `${Math.max(1, Number(value) || 0)} min`;
 
@@ -83,15 +105,16 @@
     shownKey = key;
     root.hidden = false;
     root.dataset.step = next.step;
+    root.querySelector('.pomeetcard').dataset.step = next.step;
     el('icon').dataset.icon = shape.icon;
-    el('icon').textContent = shape.icon === 'ok' ? '✓' : shape.icon === 'bad' ? '!' : '';
+    el('icon').replaceChildren(icon(shape.icon === 'ok' ? 'check' : shape.icon === 'bad' ? 'alert' : 'mic'));
     el('title').textContent = shape.title;
     el('meta').textContent = shape.meta;
     if (shape.coaching) {
       const link = document.createElement('a');
       link.href = '#';
       link.id = 'meeting-result-coaching';
-      link.className = 'meeting-result__link';
+      link.className = 'link acc meeting-result__link';
       link.textContent = shape.coaching;
       link.addEventListener('click', event => { event.preventDefault(); void act('open-coaching'); });
       el('meta').append(' · ', link);
@@ -100,7 +123,14 @@
     list.replaceChildren(...(shape.steps || []).map(step => {
       const item = document.createElement('li');
       item.dataset.state = step.state;
-      item.textContent = step.label;
+      // The prototype's step marks: a check when done, a spinner now, an empty ring to come, a cross when it failed.
+      const mark = step.state === 'now' ? document.createElement('span') : step.state === 'todo' ? document.createElement('i') : icon(step.state === 'failed' ? 'x' : 'check');
+      if (step.state === 'now') mark.className = 'pospin';
+      if (step.state === 'todo') mark.className = 'pmtodo';
+      mark.setAttribute('aria-hidden', 'true');
+      const label = document.createElement('span');
+      label.textContent = step.label;
+      item.append(mark, label);
       if (step.state === 'now') item.setAttribute('aria-current', 'step');
       if (step.note) {
         const note = document.createElement('span');
@@ -128,7 +158,7 @@
       button.hidden = !item;
       button.dataset.action = item?.action || '';
       button.textContent = item?.label || '';
-      button.className = isPrimary ? 'btn btn-primary' : 'btn';
+      button.className = isPrimary ? 'btn primary' : 'btn';
     }
     el('dismiss').hidden = !shape.close;
     el('actions').hidden = !shape.actions.length && !shape.close;

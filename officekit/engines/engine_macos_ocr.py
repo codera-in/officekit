@@ -417,6 +417,34 @@ def recognize_pii(
     return parse_pii_output(stdout, width, height)
 
 
+MAX_NAMES_TEXT_BYTES = 8 * 1024 * 1024
+NAMES_TIMEOUT_SECONDS = 30
+
+
+def read_names(text: str, helper_path: str | Path | None = None, runner=None, helper_lookup=find_vision_helper) -> list[tuple[str, str]]:
+    """The people and street addresses macOS reads in a text, as (``person`` or ``address``, words)."""
+    helper = _resolve_helper(helper_path, helper_lookup)
+    raw = text.encode("utf-8", errors="replace")
+    if not raw.strip():
+        return []
+    if len(raw) > MAX_NAMES_TEXT_BYTES:
+        raise VisionOcrError()
+    output = _run_helper([str(helper), "--names"], raw, NAMES_TIMEOUT_SECONDS, runner)
+    if not isinstance(output, bytes) or len(output) > MAX_PII_OUTPUT_BYTES:
+        raise VisionOcrError()
+    try:
+        decoded = json.loads(output.decode("utf-8"), parse_constant=_reject_constant)
+    except (UnicodeDecodeError, ValueError) as error:
+        raise VisionOcrError() from error
+    names = decoded.get("names") if isinstance(decoded, dict) and set(decoded) == {"names"} else None
+    if not isinstance(names, list) or len(names) > MAX_PII_ENTITIES or any(
+        not isinstance(row, dict) or set(row) != {"kind", "text"} or row["kind"] not in {"person", "address"}
+        or not isinstance(row["text"], str) or not row["text"].strip() for row in names
+    ):
+        raise VisionOcrError()
+    return [(row["kind"], row["text"]) for row in names]
+
+
 TEXT_OUTPUT_KEYS = frozenset({"width", "height", "lines", "language"})
 MAX_TEXT_OUTPUT_BYTES = 4 * 1024 * 1024
 TEXT_TIMEOUT_SECONDS = 30

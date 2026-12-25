@@ -7,10 +7,10 @@ struct MacOSDrawersLogicTests {
     static func main() {
         let gb = 1024.0 * 1024 * 1024
 
-        // Size: 300 wide, at most about 420 tall; taller content scrolls inside.
+        // Size: 300 wide, at most about 540 tall (prototype); taller content scrolls inside.
         require(menuDrawerWidth == 300 && menuDrawerContentWidthValue == 276, "Drawers are 300 pt wide with 12 pt insets")
-        require(menuDrawerFittedHeight(330) == 330 && menuDrawerFittedHeight(900) == 420, "A drawer is as tall as its content, up to 420 pt")
-        require(!menuDrawerScrolls(420) && menuDrawerScrolls(421), "Only content past 420 pt scrolls")
+        require(menuDrawerFittedHeight(330) == 330 && menuDrawerFittedHeight(900) == 540, "A drawer is as tall as its content, up to 540 pt")
+        require(!menuDrawerScrolls(540) && menuDrawerScrolls(541), "Only content past 540 pt scrolls")
         require(menuDrawerRowHeight == 26 && menuDrawerStripHeight == 34, "List rows are 26 pt and the history strip 34 pt")
 
         // Unit formatting.
@@ -18,6 +18,7 @@ struct MacOSDrawersLogicTests {
         require(menuDrawerFormatBytes(9.8 * 1024) == "9.8 KB", "Small amounts keep one decimal")
         require(menuDrawerFormatBytes(590 * 1024 * 1024) == "590 MB", "Ten and above drop the decimal")
         require(menuDrawerFormatBytes(2.1 * gb) == "2.1 GB", "Gigabytes keep one decimal under ten")
+        require(menuDrawerFormatBytes(1017) == "1.0 KB", "Never four digits: they run into the next menu bar item")
         require(menuDrawerFormatBytes(.nan) == "—", "A missing reading is a dash")
         require(menuDrawerFormatRate(15 * 1024) == "15 KB/s" && menuDrawerFormatRate(22.4 * 1024) == "22 KB/s", "Rates carry their unit")
         require(menuDrawerFormatRate(1.25 * 1024 * 1024) == "1.2 MB/s" || menuDrawerFormatRate(1.25 * 1024 * 1024) == "1.3 MB/s", "Megabytes per second keep one decimal")
@@ -122,6 +123,89 @@ struct MacOSDrawersLogicTests {
         require(ram?.rows.first?.count == 91 && ram?.rows.first?.bar == 100, "Rows carry a process count and a bar")
         require(ram?.rows.last?.count == nil && ram?.rows.last?.bar == nil, "Malformed counts and bars are dropped")
         require(ram.map { menuDrawerButtonCount($0) } == 0, "A drawer shows no counted buttons")
+
+        // How each item looks in the menu bar (Settings › Menu bar, owner request 2026-12-20).
+        let looks = Data("""
+        {"drawers":[
+          {"id":"cpu","bar":"CPU 91%","heading":"CPU","big":"","sub":"s","look":{"style":"graph","label":"CPU","icon":true,"color":"load","value":91,"text":"91%"}},
+          {"id":"ram","bar":"RAM 88%","heading":"Memory","big":"","sub":"s","look":{"style":"text","label":"RAM","icon":false,"color":"mono","value":88,"text":"88%"}},
+          {"id":"ssd","bar":"SSD 33%","heading":"Disk","big":"","sub":"s","look":{"style":"hologram","color":"mono","value":33,"text":"33%"}},
+          {"id":"net","bar":"n","heading":"Network","big":"","sub":"s","look":{"style":"mini","color":"accent","value":900,"text":"a b","lines":["a","b","c"]}},
+          {"id":"gpu","bar":"GPU 5%","heading":"GPU","big":"","sub":"s"}]}
+        """.utf8)
+        let looked = menuDrawerModels(fromJSON: looks) ?? []
+        require(looked.count == 5, "A bad look never drops the item")
+        require(looked[0].look == MenuBarLook(style: "graph", label: "CPU", icon: true, tone: "red", value: 91, text: "91%"), "A look parses, and By load is red past 85%")
+        require(looked[1].look == MenuBarLook(style: "text", label: "RAM", icon: false, tone: nil, value: 88, text: "88%"), "Monochrome follows the menu bar")
+        require(looked[1].look?.isPlainText == true && looked[0].look?.isPlainText == false, "Plain text stays a title")
+        require(looked[2].look == nil && looked[4].look == nil, "An unknown or missing style falls back to the plain text")
+        require(looked[3].look?.value == 100 && looked[3].look?.lines == ["a", "b"] && looked[3].look?.tone == "accent", "Values are clamped and at most two lines are kept")
+        require(menuBarLoadTone("cpu", 59) == "green" && menuBarLoadTone("cpu", 60) == "yellow" && menuBarLoadTone("cpu", 85) == "red", "Load colours change at 60 and 85")
+        require(menuBarLoadTone("battery", 10) == "red" && menuBarLoadTone("battery", 90) == "green", "A low battery is red")
+        require(menuBarLoadTone("sensors", 45) == "green" && menuBarLoadTone("sensors", 95) == "red", "Temperature is judged from 40 degrees up")
+
+        // The battery's face (owner request 2026-12-23): its mood sets the colour, and only the battery has one.
+        let face = "<svg class=\"pal\" width=\"26\" height=\"16\"><path stroke=\"currentColor\"/></svg>"
+        let faced = menuBarLook(id: "cpu", from: ["style": "pal", "value": 91, "text": "91%", "color": "load", "face": face])
+        require(faced?.face == face && faced?.tone == "red", "A face goes along with its look")
+        require(menuBarLook(id: "cpu", from: ["style": "text", "text": "9%", "face": face])?.face == nil, "Only Buddy draws a face")
+        for bad in ["", "hello", "<svg ><image href=\"file:///x\"/></svg>", "<svg ><use/></svg>", "<!DOCTYPE x><svg ></svg>", "<svg " + String(repeating: "x", count: 4000) + "</svg>"] {
+            require(menuBarFace(bad) == nil, "A picture that is not self-contained is left out")
+        }
+        require(String(decoding: menuBarFace(face, ink: (1, 0.5, 0)), as: UTF8.self).contains("stroke=\"#ff8000\""), "A face is drawn in the text's color")
+        func battery(_ look: [String: Any], id: String = "battery") -> MenuBarLook? {
+            menuBarLook(id: id, from: ["style": "batt", "color": "mono", "value": 41, "text": "41%"].merging(look) { $1 })
+        }
+        require(battery(["mood": "fast"])?.tone == "sky" && battery(["mood": "fast"])?.mood == "fast", "Fast charging is blue even in Monochrome")
+        require(battery(["mood": "battery"])?.tone == nil && battery(["mood": "battery", "color": "accent"])?.tone == "accent", "On battery keeps the chosen colour")
+        require(battery(["mood": "fast", "style": "text"])?.tone == nil, "Only the drawing takes the mood's colour")
+        require(battery(["mood": "angry"])?.mood == nil && battery(["mood": "fast"], id: "cpu")?.mood == nil, "An unknown mood, or one on another item, is left out")
+
+        // Order: a new item can only be added at the left, so any other change builds the row again.
+        require(!menuBarNeedsRebuild(shown: ["ram", "ssd"], wanted: ["cpu", "ram", "ssd"]), "A new first item is simply added")
+        require(!menuBarNeedsRebuild(shown: [], wanted: ["cpu", "ram"]) && !menuBarNeedsRebuild(shown: ["cpu"], wanted: ["cpu"]), "Nothing to move")
+        require(menuBarNeedsRebuild(shown: ["cpu", "ssd"], wanted: ["cpu", "ram", "ssd"]) && menuBarNeedsRebuild(shown: ["cpu", "ram"], wanted: ["ram", "cpu"]), "A middle item or a new order rebuilds")
+
+        let card = CGSize(width: 384, height: 720), laptop = CGRect(x: 0, y: 0, width: 1512, height: 982), wide = CGRect(x: -960, y: 982, width: 3440, height: 1440)
+        // `under` is what the menu bar (and a notch) takes from the top, `dock` what the Dock takes from the bottom.
+        let room = { (screen: CGRect, under: CGFloat, dock: CGFloat) in CGRect(x: screen.minX, y: screen.minY + dock, width: screen.width, height: screen.height - under - dock) }
+        let placeIn = { (screen: CGRect, visible: CGRect, pointer: CGPoint, icon: CGRect?, under: Bool) in
+            quickControlsFrame(size: card, screen: screen, visible: visible, pointer: pointer, icon: icon, menuBar: 24, underIcon: under)
+        }
+        let place = { (screen: CGRect, pointer: CGPoint, icon: CGRect?, under: Bool) in placeIn(screen, room(screen, 37, 0), pointer, icon, under) }
+        require(place(laptop, CGPoint(x: 1000, y: 970), CGRect(x: 990, y: 945, width: 30, height: 37), true) == CGRect(x: 813, y: 225, width: 384, height: 720), "Quick controls hangs from its icon")
+        require(place(laptop, CGPoint(x: 1500, y: 970), nil, true).maxX == 1512, "It stays inside the screen's edge, and hangs from the pointer when the icon's place is unknown")
+        require(wide.contains(place(wide, CGPoint(x: 2400, y: 2410), nil, true)), "It opens on the screen whose menu bar was pressed")
+        require(place(laptop, .zero, nil, false).midX == 756, "Opened from the launcher, it is in the middle")
+
+        // A short screen (review finding 2026-12-25): 1280 × 800 with a 24 pt menu bar and a 78 pt Dock has 698 pt.
+        let small = CGRect(x: 0, y: 0, width: 1280, height: 800), free = room(small, 24, 78), smallIcon = CGRect(x: 990, y: 776, width: 30, height: 24)
+        let hung = placeIn(small, free, CGPoint(x: 1000, y: 790), smallIcon, true)
+        require(free.contains(hung) && hung == CGRect(x: 813, y: 78, width: 384, height: 698), "On a short screen it ends above the Dock and is made shorter: \(hung)")
+        let middle = placeIn(small, free, .zero, nil, false)
+        require(free.contains(middle) && middle.midY == free.midY && middle.height == 698, "In the middle too: \(middle)")
+        // The Dock on the left, and the icon's place unknown.
+        let sideDock = CGRect(x: 70, y: 0, width: 1210, height: 776)
+        require(sideDock.contains(placeIn(small, sideDock, CGPoint(x: 80, y: 790), nil, true)), "It does not go under a Dock at the side")
+        require(placeIn(small, sideDock, CGPoint(x: 80, y: 790), nil, true).maxY == 776, "and still hangs from the menu bar")
+
+        // One panel under the menu bar at a time (review finding 2026-12-25): opening one closes the other.
+        let panels = MenuBarPanels()
+        var closedLog: [String] = []
+        let open = { (name: String) in panels.opening(name) { closedLog.append(name); panels.closed(name) } }
+        open("drawer")
+        require(closedLog.isEmpty && panels.names == ["drawer"], "The first panel opens with nothing to close")
+        open("desktops")
+        require(closedLog == ["drawer"] && panels.names == ["desktops"], "Opening Desktops closes the open drawer: \(closedLog), open \(panels.names)")
+        open("desktops")
+        require(closedLog == ["drawer"] && panels.names == ["desktops"], "A panel opening again (another drawer) closes itself its own way, not through here")
+        open("quick-controls")
+        require(closedLog == ["drawer", "desktops"] && panels.names == ["quick-controls"], "Quick controls closes Desktops: \(closedLog)")
+        panels.closed("desktops")
+        require(panels.names == ["quick-controls"], "A panel that reports its close late does not clear the one that is open")
+        panels.closed("quick-controls")
+        open("drawer")
+        require(closedLog == ["drawer", "desktops"] && panels.names == ["drawer"], "A panel that closed by itself is not closed again")
 
         print("\(passed) drawer logic checks passed")
     }

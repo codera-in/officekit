@@ -16,10 +16,10 @@
   // Readable size for a byte count (KB/MB like the mock, decimal places only where they help).
   function size(bytes) {
     if (!Number.isSafeInteger(bytes) || bytes < 0) return '';
-    if (bytes < 1024) return `${bytes.toLocaleString('en-US')} ${bytes === 1 ? 'byte' : 'bytes'}`;
-    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-    if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-    return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+    if (bytes < 1000) return `${bytes.toLocaleString('en-US')} ${bytes === 1 ? 'byte' : 'bytes'}`;
+    if (bytes < 1e6) return `${(bytes / 1000).toFixed(1)} KB`;
+    if (bytes < 1e9) return `${(bytes / 1e6).toFixed(1)} MB`;
+    return `${(bytes / 1e9).toFixed(2)} GB`;
   }
 
   // "18.2 MB → 6.1 MB, 66% smaller." The direction is named, never hidden: a larger output says so.

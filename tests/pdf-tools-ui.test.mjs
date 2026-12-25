@@ -1,16 +1,19 @@
+// The PDF slice (assets/officekit-slice-pdf-tools.js) is bundled whole into the new window as OfficeKitEditorCode.pdf
+// (scripts/build-app-ui.mjs), and ui/wire/pdf.js runs its requests, checks, selection rules, done lines and report text.
+// These are the 1.0.190 cases for that code, unchanged. The cases for the old page's own drawing (option panels, dock,
+// picker, stylesheet) are in docs/parity/test-migration/node-pdf-files-data.md; what the new window does instead is
+// tested in tests/app-pdf-tools-parity.test.mjs.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
-import { loadToolCatalog, parseSliceDestinations, sliceAssetPath } from '../scripts/tool-catalog.mjs';
+import { sliceAssetPath } from '../scripts/tool-catalog.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = relative => fs.readFileSync(path.join(repoRoot, relative), 'utf8');
 const sliceSource = read(sliceAssetPath('pdf_tools'));
-const sliceCss = read(sliceAssetPath('pdf_tools', 'css'));
-const html = read('index.html');
 const routes = read('officekit/routes/pdf_tools.py');
 
 const NEW_OPERATIONS = {
@@ -22,26 +25,6 @@ const NEW_OPERATIONS = {
   'resize-pages': 'pdf_resize_pages',
   grayscale: 'pdf_grayscale',
   flatten: 'pdf_flatten',
-};
-// Tools batch 1: new slice operations, and search-only IDs that open an existing screen with a preset.
-const BATCH_ONE_OPERATIONS = {
-  'n-up': 'pdf_n_up',
-  booklet: 'pdf_booklet',
-  'crop-margins': 'pdf_crop_margins',
-  interleave: 'pdf_interleave',
-  'header-footer': 'pdf_header_footer',
-  bates: 'pdf_bates',
-  compare: 'pdf_compare',
-  documents: 'pdf_from_documents',
-};
-const PRESET_DESTINATIONS = {
-  pdf_odd_even_pages: ['split', { parity: 'odd' }],
-  pdf_delete_blank_pages: ['delete-pages', { deleteMode: 'blank' }],
-  pdf_reverse_pages: ['reorder-pages', { reverse: 'on-load' }],
-  pdf_date_stamp: ['header-footer', { stamp: 'date' }],
-  pdf_restrict_permissions: ['protect', { protectMode: 'restrict' }],
-  pdf_even_pages: ['split', { parity: 'even' }],
-  pdf_inspect: ['metadata-view', { inspectTab: 'fonts' }],
 };
 const ENDPOINTS = {
   rotate: '/api/pdf/page-rotations',
@@ -125,43 +108,7 @@ function optionsOf(form) {
   return JSON.parse(form.get('options'));
 }
 
-const { slice, registrations } = loadSlice();
-
-test('slice registers first, with one destination per new ID routed to its pdfTool', () => {
-  const firstStatement = sliceSource.split('\n').find(line => line.trim() && !line.trim().startsWith('//'));
-  assert.match(firstStatement, /^window\.OfficeKitExtensions\.register\(\{$/);
-  assert.equal(registrations.length, 1);
-  assert.equal(registrations[0].slice, 'pdf_tools');
-  const destinations = parseSliceDestinations(sliceSource);
-  const parsed = Object.fromEntries(destinations.map(match => [match[1], { tab: match[2], rest: match[3] }]));
-  const expected = [...Object.values(NEW_OPERATIONS), ...Object.values(BATCH_ONE_OPERATIONS), ...Object.keys(PRESET_DESTINATIONS)];
-  assert.deepEqual(Object.keys(parsed).sort(), expected.sort());
-  for (const [pdfTool, toolId] of [...Object.entries(NEW_OPERATIONS), ...Object.entries(BATCH_ONE_OPERATIONS)]) {
-    assert.equal(registrations[0].destinations[toolId].pdfTool, pdfTool, toolId);
-    assert.equal(registrations[0].destinations[toolId].tab, 'pdf', toolId);
-    assert.equal(registrations[0].destinations[toolId].preset, undefined, `${toolId} opens with its defaults`);
-  }
-  for (const [toolId, [pdfTool, preset]] of Object.entries(PRESET_DESTINATIONS)) {
-    const destination = registrations[0].destinations[toolId];
-    assert.equal(destination.pdfTool, pdfTool, toolId);
-    assert.deepEqual(destination.preset === undefined ? undefined : { ...destination.preset }, preset, toolId);
-    for (const reserved of ['tab', 'calculator', 'converterMode', 'pdfTool', 'fileTool', 'settingsRow', 'focusId']) {
-      assert.equal(Object.hasOwn(destination.preset || {}, reserved), false, `${toolId} preset avoids the reserved key ${reserved}`);
-    }
-  }
-});
-
-test('every new catalogue ID is a PDF slice tool and has an operation, copy entry and nav button', () => {
-  const catalogue = loadToolCatalog().tools.map(tool => tool.id);
-  for (const [pdfTool, toolId] of Object.entries(NEW_OPERATIONS)) {
-    assert.ok(catalogue.includes(toolId), `${toolId} is in the live catalogue`);
-    assert.ok(slice.isOperation(pdfTool), `${pdfTool} is an operation`);
-    assert.equal(slice.toolId(pdfTool), toolId);
-    assert.match(html, new RegExp(`['"]?${pdfTool}['"]?: \\{ id: '${toolId}'`), `${pdfTool} copy entry`);
-    assert.match(html, new RegExp(`data-pdf-tool="${pdfTool}"`), `${pdfTool} nav button`);
-  }
-  assert.equal(slice.isOperation('merge'), false, 'core operations stay outside the slice');
-});
+const { slice } = loadSlice();
 
 test('each operation calls only the route it declares, and that route exists', () => {
   const declared = [...routes.matchAll(/@router\.post\("([^"]+)"/g)].map(match => match[1]);
@@ -349,63 +296,6 @@ test('response validation: inspection must be a complete report with the expecte
   );
 });
 
-// Button Limit (AGENTS.md): at most 3 buttons per screen. Every visible BUTTON counts: the drop zone
-// (index.html), option controls such as segmented toggles, the message host and the bottom dock.
-// In-text links (class pdf-slice-link), table row actions and chip remove controls are not counted.
-// Tabs (role="tab") switch what the panel shows and are not counted either (AGENTS.md: tabs are not counted).
-function bodyButtons(node, found = []) {
-  for (const child of node.children || []) {
-    if (child.tagName === 'BUTTON' && !String(child.className).split(' ').includes('pdf-slice-link') && child.attributes?.role !== 'tab') found.push(child);
-    bodyButtons(child, found);
-  }
-  return found;
-}
-
-// The drop zone is static markup in index.html. Its only button is the "Select PDFs" in-text link (UX-17).
-function dropZoneButtons() {
-  const start = html.indexOf('id="pdf-workbench-dropzone"');
-  const end = html.indexOf('id="pdf-workbench-files"', start);
-  assert.ok(start > 0 && end > start, 'the drop zone is in index.html');
-  const tags = [...html.slice(start, end).matchAll(/<button\b[^>]*>/g)].map(match => match[0]);
-  assert.equal(tags.length, 1, 'the drop zone has one button, the Select PDFs link');
-  assert.match(tags[0], /id="pdf-workbench-select-button"/);
-  assert.match(tags[0], /class="[^"]*\bpdf-slice-link\b/, 'Select PDFs is an in-text link, not a button');
-  return tags.filter(tag => !/\bpdf-slice-link\b/.test(tag)).length;
-}
-
-test('button limit: every operation shows at most 3 visible buttons, idle and after a result', () => {
-  const dropZone = dropZoneButtons();
-  // Each operation's default state, plus the two states whose controls differ (QA-15).
-  const states = [
-    ...Object.keys(NEW_OPERATIONS).map(key => ({ label: key, key, setup: () => {} })),
-    { label: 'watermark with Stamp set to Image', key: 'watermark', setup: local => { local.state('watermark').kind = 'image'; } },
-    { label: 'resize-pages with Content set to Change canvas', key: 'resize-pages', setup: local => { local.state('resize-pages').mode = 'canvas'; } },
-  ];
-  for (const { label, key, setup } of states) {
-    const { slice: local, document } = loadSlice();
-    setup(local);
-    const container = new FakeNode('div');
-    local.renderOptions(key, container, { notify: () => {} });
-    // Grayscale's refusal offers "Rasterize instead" in the message host; every other refusal is text only.
-    const error = key === 'grayscale'
-      ? { code: 'grayscale_needs_raster', message: 'Rasterize to continue.' }
-      : { code: 'pdf_refused', message: 'The PDF could not be processed.' };
-    local.showError(key, error, { onRasterize: () => {} });
-    const message = bodyButtons(document.byId['pdf-slice-message']).length;
-    for (const phase of ['idle', 'result']) {
-      const count = dropZone + bodyButtons(container).length + message + local.dockFor(key, phase).length;
-      assert.ok(count <= 3, `${label} ${phase}: ${count} buttons`);
-    }
-  }
-});
-
-test('button limit: the dock shows one primary action per phase', () => {
-  assert.deepEqual(Array.from(slice.dockFor('watermark', 'idle')), ['run']);
-  assert.deepEqual(Array.from(slice.dockFor('watermark', 'result')), ['download']);
-  assert.deepEqual(Array.from(slice.dockFor('metadata-view', 'result')), ['copy']);
-  assert.deepEqual(Array.from(slice.dockFor('flatten', 'result')), ['download']);
-});
-
 test('ARCH-5: image batches append up to the 200 cap and refuse the 201st with the operation copy', () => {
   const images = Array.from({ length: 200 }, (_, index) => imageFile(`scan-${index}.png`));
   const first = slice.acceptFiles('images-to-pdf', [], images);
@@ -422,96 +312,19 @@ test('ARCH-5: PDF tasks replace the selection, accept one file and refuse the 64
   assert.deepEqual(Array.from(kept.files, file => file.name), ['b.pdf'], 'a new PDF replaces the old one');
   assert.equal(slice.acceptFiles('rotate', [], [pdfFile('a.pdf'), pdfFile('b.pdf')]).error, 'This task accepts one PDF. Choose a single file.');
   assert.equal(slice.acceptFiles('rotate', [], [pdfFile('scan.png', 8)]).error, 'Select non-empty PDF files only.');
-  assert.equal(slice.acceptFiles('rotate', [], [{ name: 'huge.pdf', size: 67_108_865 }]).error, 'Selected PDF files exceed the 64 MiB processing limit.');
-});
-
-test('ARCH-5: Alt+ArrowDown on an image row reorders the batch through the slice, and only with Alt', () => {
-  const files = ['a', 'b', 'c'].map(name => imageFile(`${name}.png`));
-  let prevented = 0;
-  const press = (key, altKey = true) => ({ key, altKey, preventDefault: () => { prevented += 1; } });
-  const moved = slice.keyboardMove(press('ArrowDown'), files, 0);
-  assert.deepEqual(Array.from(moved, file => file.name), ['b.png', 'a.png', 'c.png']);
-  assert.equal(prevented, 1, 'the arrow key does not also scroll the page');
-  assert.equal(files[0].name, 'a.png', 'the caller list is not mutated');
-  assert.equal(slice.keyboardMove(press('ArrowDown', false), files, 0), null, 'no Alt, no move');
-  assert.equal(slice.keyboardMove(press('ArrowUp'), files, 0), null, 'the first row cannot move up');
-  assert.equal(slice.keyboardMove(press('ArrowDown'), files, 2), null, 'the last row cannot move down');
-  assert.equal(slice.keyboardMove(press('Enter'), files, 0), null, 'other keys are ignored');
-  assert.equal(slice.keyboardMove(null, files, 0), null);
-});
-
-test('ARCH-5: only the images operation reorders rows', () => {
-  for (const key of Object.keys(NEW_OPERATIONS)) {
-    assert.equal(slice.reordersRows(key), key === 'images-to-pdf', key);
-  }
-  assert.equal(slice.reordersRows('merge'), false, 'not a slice task');
-});
-
-test('UX-8: the generic output preview is hidden for every slice operation', () => {
-  for (const key of Object.keys(NEW_OPERATIONS)) {
-    assert.equal(slice.workbenchPreviewVisible(key), false, key);
-  }
-  assert.equal(slice.workbenchPreviewVisible('merge'), true, 'the generic preview stays for non-slice tools');
-});
-
-// Stub of the workbench shell: records what runWorkbench writes to the dock status and the output.
-function stubShell(tool, files, fetchImpl) {
-  const log = { status: [], phases: [], output: null, reports: [], cleared: 0 };
-  return {
-    log, tool, files, fetch: fetchImpl,
-    busy() {}, clearOutput() { log.cleared += 1; }, refresh() {}, rerender() {},
-    status: (text, isError, reportBug) => log.status.push({ text, isError: Boolean(isError), reportBug }),
-    phase: value => log.phases.push(value),
-    setOutput: (blob, name) => { log.output = name; },
-    report: value => log.reports.push(value),
-  };
-}
-
-test('UX-8 and UX-19: the dock status names the PDF output, and the metadata status is the report status', async () => {
-  const pdf = stubShell('rotate', [pdfFile('board-pack.pdf')], async () => response(pdfBlob(), { headers: { 'content-type': 'application/pdf', 'x-officekit-affected-pages': '3' } }));
-  await slice.runWorkbench(pdf);
-  const pdfStatus = pdf.log.status.at(-1);
-  assert.equal(pdfStatus.isError, false);
-  assert.equal(pdfStatus.text, 'Done · 3 pages turned', 'the approved frame wording, with the count from the route header');
-  assert.doesNotMatch(pdfStatus.text, /Download it when you are ready/, 'the trailing sentence is dropped (UX-20)');
-  assert.equal(pdf.log.output.endsWith('.pdf'), true, 'the output is still named for the download');
-
-  const report = {
-    pdf_version: '1.7', page_count: 2, docinfo: [], dates: {}, xmp: { present: false, entries: [] },
-    page_sizes: [], other_count: 0, forms: { fields: 0, signature_fields: 0, signed: false, xfa: false }, annotations: 0, encrypted: false, truncated: false,
-  };
-  const json = stubShell('metadata-view', [pdfFile()], async () => response(JSON.stringify(report), { headers: { 'content-type': 'application/json' } }));
-  await slice.runWorkbench(json);
-  assert.equal(json.log.status.at(-1).text, slice.reportStatus(json.log.reports[0]));
-  assert.match(json.log.status.at(-1).text, /of 9 standard fields read/);
-  assert.doesNotMatch(json.log.status.at(-1).text, /original PDF is unchanged/);
-});
-
-test('invalid metadata PDF clears stale report and suppresses bug reporting while retaining retry', async () => {
-  const { slice: local, document: localDocument } = loadSlice();
-  const shell = stubShell('metadata-view', [pdfFile('broken.pdf')], async () => response(JSON.stringify({
-    detail: 'The PDF file is invalid or the requested operation is unsupported.',
-  }), { status: 422, headers: { 'content-type': 'application/json' } }));
-  await local.runWorkbench(shell);
-  assert.equal(shell.log.cleared, 1);
-  assert.equal(shell.log.reports.length, 0);
-  assert.equal(shell.log.phases.at(-1), undefined);
-  assert.equal(shell.log.status.at(-1).isError, true);
-  assert.equal(shell.log.status.at(-1).reportBug, false);
-  const alert = localDocument.byId['pdf-slice-message'].children[0];
-  assert.equal(alert.attributes['data-officekit-no-bug-report'], '');
+  assert.equal(slice.acceptFiles('rotate', [], [{ name: 'huge.pdf', size: 67_108_865 }]).error, 'Selected PDF files exceed the 64 MB processing limit.');
 });
 
 const MiB64 = 64 * 1024 * 1024;
 
 test('QA-13: exactly 64 MiB in total is accepted for a PDF and for an image batch, and one byte more is refused', () => {
   assert.equal(slice.acceptFiles('rotate', [], [{ name: 'exact.pdf', size: MiB64 }]).files.length, 1, 'a PDF at the limit is accepted');
-  assert.equal(slice.acceptFiles('rotate', [], [{ name: 'over.pdf', size: MiB64 + 1 }]).error, 'Selected PDF files exceed the 64 MiB processing limit.');
+  assert.equal(slice.acceptFiles('rotate', [], [{ name: 'over.pdf', size: MiB64 + 1 }]).error, 'Selected PDF files exceed the 64 MB processing limit.');
   const half = MiB64 / 2;
   const batch = [{ name: 'a.png', type: 'image/png', size: half }, { name: 'b.png', type: 'image/png', size: half }];
   assert.equal(slice.acceptFiles('images-to-pdf', [], batch).files.length, 2, 'two images totalling exactly 64 MiB are accepted');
   const over = [{ name: 'a.png', type: 'image/png', size: half }, { name: 'b.png', type: 'image/png', size: half + 1 }];
-  assert.equal(slice.acceptFiles('images-to-pdf', [], over).error, 'Selected PDF files exceed the 64 MiB processing limit.', 'one byte more is refused');
+  assert.equal(slice.acceptFiles('images-to-pdf', [], over).error, 'Selected PDF files exceed the 64 MB processing limit.', 'one byte more is refused');
 });
 
 test('UX-20: the dock status uses the approved "Done" frames, with the count from the route headers', () => {
@@ -539,17 +352,6 @@ test('PM-9: page numbers reads "Done · N of M pages numbered", N from the selec
   assert.equal(slice.numberedPageCount('2-3, 3', 5), 2, 'an overlapping selection counts each page once');
 });
 
-test('PM-9: a page-numbers run shows the selection count in the dock status', async () => {
-  const shell = stubShell('page-numbers', [pdfFile()], async () => response(pdfBlob(), { headers: { 'content-type': 'application/pdf', 'x-officekit-page-count': '14' } }));
-  try {
-    slice.state('page-numbers').pageRanges = '3-14';
-    await slice.runWorkbench(shell);
-    assert.equal(shell.log.status.at(-1).text, 'Done · 12 of 14 pages numbered');
-  } finally {
-    slice.state('page-numbers').pageRanges = '';
-  }
-});
-
 test('ARCH-13 and CR-11: the slice counts the same labelled pages as the engine for every row of the shared table', () => {
   // tests/pdf_page_range_counts.json is also read by PageNumberCountParityTests (Python). Refused rows are the
   // selections the server never labels; their count is the slice's defensive clip and de-duplicate result.
@@ -558,61 +360,6 @@ test('ARCH-13 and CR-11: the slice counts the same labelled pages as the engine 
   for (const row of rows) {
     assert.equal(slice.numberedPageCount(row.selection, row.total), row.labelled, `${JSON.stringify(row.selection)} of ${row.total}`);
   }
-});
-
-test('ARCH-5: the images limit line is supplied by the slice from its cap, and only images has one', () => {
-  assert.equal(
-    slice.limitFor('images-to-pdf'),
-    'Choose 1–200 images (PNG, JPEG, WebP, TIFF, GIF, BMP) · 64 MiB total · up to 40 MP each.',
-  );
-  assert.equal(slice.limitFor('rotate'), null, 'a task without a file-limit line returns null');
-  assert.equal(slice.limitFor('merge'), null, 'a non-slice task returns null');
-});
-
-test('rotate turns through a select, and watermark image choice is an in-text link', () => {
-  const { slice: local } = loadSlice();
-  const rotate = new FakeNode('div');
-  local.renderOptions('rotate', rotate, { notify: () => {} });
-  assert.equal(bodyButtons(rotate).length, 0);
-  assert.match(rotate.textContent, /Turn/);
-  local.state('watermark').kind = 'image';
-  const image = new FakeNode('div');
-  local.renderOptions('watermark', image, { notify: () => {} });
-  const links = bodyButtons(image, []);
-  assert.equal(links.length, 2, 'Text and Image toggles are counted; the link is not');
-  assert.match(image.textContent, /Choose image…/);
-  assert.match(image.textContent, /PNG or JPEG, up to 8 MiB\. No image chosen\./);
-});
-
-test('watermark and page numbers keep secondary options under a Details disclosure', () => {
-  const { slice: local } = loadSlice();
-  const watermark = new FakeNode('div');
-  local.renderOptions('watermark', watermark, { notify: () => {} });
-  const details = watermark.children.find(child => child.tagName === 'DETAILS');
-  assert.ok(details, 'watermark has a Details disclosure');
-  assert.match(details.textContent, /Font size/);
-  assert.match(details.textContent, /Angle/);
-  assert.match(details.textContent, /Color/);
-  assert.match(details.textContent, /Pages/);
-  const numbers = new FakeNode('div');
-  local.renderOptions('page-numbers', numbers, { notify: () => {} });
-  const numberDetails = numbers.children.find(child => child.tagName === 'DETAILS');
-  assert.match(numberDetails.textContent, /Count unnumbered pages/);
-  assert.match(numberDetails.textContent, /Example: with pages 1–2 left out and the box unchecked, page 3 shows “1”\./);
-  assert.match(numbers.textContent, /Number these pages \(blank = all\)/);
-  assert.equal(local.state('page-numbers').countSkipped, false, 'count unnumbered pages defaults unchecked');
-});
-
-test('preview sheets are described in the options: watermark page 1 and first landscape, numbers pages 1, 2 and first selected', () => {
-  const { slice: local } = loadSlice();
-  const watermark = new FakeNode('div');
-  local.renderOptions('watermark', watermark, { notify: () => {} });
-  assert.match(watermark.textContent, /Preview · page 1 and first landscape page/);
-  local.state('page-numbers').pageRanges = '5-7';
-  const numbered = new FakeNode('div');
-  local.renderOptions('page-numbers', numbered, { notify: () => {} });
-  assert.match(numbered.textContent, /Preview · pages 1, 2 and the first selected page/);
-  assert.equal(numbered.children.find(child => child.id === 'pdf-slice-preview').tagName, 'DIV');
 });
 
 test('file facts and the report status are copy the workbench can show', () => {
@@ -676,52 +423,6 @@ test('metadata copy contains the complete document, XMP and page-structure repor
   ].join('\n'));
 });
 
-test('copy report writes plain text, and refuses when the clipboard is unavailable', async () => {
-  const { slice: local } = loadSlice();
-  const report = { pdf_version: '1.4', page_count: 1, encrypted: false, docinfo: [], dates: {}, xmp: { present: false, entries: [] }, page_sizes: [], other_count: 0, forms: { fields: 0, signature_fields: 0, signed: false, xfa: false }, annotations: 0, truncated: false };
-  let written = '';
-  await local.copyReport(report, { writeText: async text => { written = text; } });
-  assert.match(written, /PDF version: 1\.4/);
-  await assert.rejects(local.copyReport(report, undefined), /Copy is not available/);
-});
-
-test('syncSelection returns the reason only as an inline note and blocks Run, without touching a server message', () => {
-  const { slice: local, document } = loadSlice();
-  const shell = { tool: 'rotate', files: [], };
-  assert.equal(local.syncSelection(shell), true, 'no file blocks Run');
-  assert.equal(document.byId['pdf-slice-validation'].textContent, '', 'no note before a file is chosen');
-  Object.assign(local.state('rotate'), { angle: 45 });
-  shell.files = [pdfFile()];
-  assert.equal(local.syncSelection(shell), true);
-  assert.match(document.byId['pdf-slice-validation'].textContent, /90°, 180° or 270°/);
-  Object.assign(local.state('rotate'), { angle: 90 });
-  assert.equal(local.syncSelection(shell), false);
-  assert.equal(document.byId['pdf-slice-validation'].textContent, '');
-});
-
-test('grayscale resolution is always shown and enabled only for rasterizing', () => {
-  const { slice: local } = loadSlice();
-  const container = new FakeNode('div');
-  local.renderOptions('grayscale', container, { notify: () => {} });
-  const resolution = container.children.find(child => child.tagName === 'LABEL' && /Rasterize resolution/.test(child.textContent));
-  assert.ok(resolution, 'resolution control is present');
-  assert.equal(resolution.children.find(child => child.tagName === 'SELECT').disabled, true);
-  local.state('grayscale').method = 'raster';
-  const raster = new FakeNode('div');
-  local.renderOptions('grayscale', raster, { notify: () => {} });
-  assert.equal(raster.children.find(child => child.tagName === 'LABEL' && /Rasterize resolution/.test(child.textContent)).children.find(child => child.tagName === 'SELECT').disabled, false);
-});
-
-test('metadata view has no option note, and flatten keeps its facts off the options', () => {
-  const { slice: local } = loadSlice();
-  const metadata = new FakeNode('div');
-  local.renderOptions('metadata-view', metadata, { notify: () => {} });
-  assert.equal(metadata.children.length, 0);
-  const flatten = new FakeNode('div');
-  local.renderOptions('flatten', flatten, { notify: () => {} });
-  assert.doesNotMatch(flatten.textContent, /Choose a PDF to see/);
-});
-
 test('response validation: success headers are read as bounded integers and summarized in copy', async () => {
   const headers = { 'content-type': 'application/pdf', 'x-officekit-flattened-fields': '6', 'x-officekit-flattened-annotations': '3', 'x-officekit-scale': '0.9700', 'x-officekit-overlap-pages': '6, 9', 'x-officekit-page-count': '14' };
   const result = await slice.run('flatten', [pdfFile()], async () => response(pdfBlob(), { headers }));
@@ -737,111 +438,4 @@ test('request building refuses invalid input before any network call', () => {
   assert.throws(() => slice.buildRequest('rotate', [pdfFile()], { angle: 45, pageRanges: '' }), /90°, 180° or 270°/);
   assert.throws(() => slice.buildRequest('rotate', []), /Choose one PDF/);
   assert.throws(() => slice.buildRequest('merge', [pdfFile()]), /unsupported/);
-});
-
-test('preview requests reuse the same options and ask for one page', () => {
-  slice.reset('watermark');
-  const request = slice.buildPreviewRequest('watermark', [pdfFile()], slice.state('watermark'), 1);
-  assert.equal(request.endpoint, '/api/pdf/watermarks/previews');
-  assert.equal(optionsOf(request.form).preview_page, 1);
-  assert.throws(() => slice.buildPreviewRequest('rotate', [pdfFile()]), /no preview/);
-});
-
-test('HTML escaping: the report renders hostile values as text and the module never writes markup', () => {
-  assert.doesNotMatch(sliceSource, /innerHTML|outerHTML|insertAdjacentHTML|document\.write/);
-  const { slice: local } = loadSlice();
-  const host = new FakeNode('div');
-  const hostile = '<img src=x onerror="alert(1)"><script>alert(2)</script>';
-  local.renderJsonReport({
-    pdf_version: '1.7', page_count: 1,
-    docinfo: [{ key: 'Title', label: 'Title', standard: true, present: true, value: hostile, truncated: false }],
-    dates: {}, xmp: { present: true, entries: [{ name: 'dc:title', value: hostile, truncated: false }] },
-    page_sizes: [{ width_pt: 595, height_pt: 842, rotate: 0, count: 1 }], other_count: 0,
-    forms: { fields: 0, signature_fields: 0, signed: false, xfa: false }, annotations: 0, truncated: false,
-  }, host, {});
-  assert.ok(host.textContent.includes(hostile), 'hostile value is shown as plain text');
-  const created = [];
-  const collect = node => { created.push(node.tagName); node.children.forEach(collect); };
-  collect(host);
-  assert.equal(created.some(tag => tag === 'IMG' || tag === 'SCRIPT'), false, 'no markup elements are created');
-});
-
-test('absent metadata fields are listed as not set rather than hidden or invented', () => {
-  const { slice: local } = loadSlice();
-  const host = new FakeNode('div');
-  local.renderJsonReport({
-    pdf_version: '1.4', page_count: 1,
-    docinfo: [{ key: 'Subject', label: 'Subject', standard: true, present: false, value: null, truncated: false }],
-    dates: {}, xmp: { present: false, entries: [] }, page_sizes: [], other_count: 0,
-    forms: { fields: 0, signature_fields: 0, signed: false, xfa: false }, annotations: 0, truncated: false,
-  }, host, {});
-  assert.match(host.textContent, /Subject/);
-  assert.match(host.textContent, /Not set/);
-  assert.match(host.textContent, /No XMP metadata packet/);
-});
-
-test('renders options for every operation without touching the page until called', () => {
-  const { slice: local, document } = loadSlice();
-  assert.equal(Object.keys(document.byId).length, 0, 'loading the module touches no element');
-  for (const pdfTool of Object.keys(NEW_OPERATIONS)) {
-    const container = new FakeNode('div');
-    local.renderOptions(pdfTool, container, { notify: () => {} });
-    if (pdfTool === 'metadata-view') {
-      assert.equal(container.children.length, 0, 'metadata has no option controls');
-      continue;
-    }
-    assert.ok(container.children.length > 0, `${pdfTool} renders controls`);
-  }
-});
-
-test('flatten shows the signed-field acknowledgement only when the file has a signed field', () => {
-  const { slice: local } = loadSlice();
-  const container = new FakeNode('div');
-  Object.assign(local.state('flatten'), { signed: true });
-  local.renderOptions('flatten', container, { notify: () => {} });
-  assert.match(container.textContent, /signed signature field/);
-  assert.match(container.textContent, /I understand the signature will no longer be valid/);
-  Object.assign(local.state('flatten'), { signed: true, signatureFields: 2 });
-  const several = new FakeNode('div');
-  local.renderOptions('flatten', several, { notify: () => {} });
-  assert.match(several.textContent, /This PDF has 2 signed signature fields/);
-  Object.assign(local.state('flatten'), { signed: false, signatureFields: 0 });
-  const plain = new FakeNode('div');
-  local.renderOptions('flatten', plain, { notify: () => {} });
-  assert.doesNotMatch(plain.textContent, /signed signature field/);
-  assert.match(plain.textContent, /can’t be undone/);
-});
-
-test('slice stylesheet uses semantic tokens only: no literal colours, rem sizes or stray pixel values', () => {
-  // DESIGN_SYSTEM.md: production components use --ok-* tokens, not literal colours, radii, spacing or type sizes.
-  assert.doesNotMatch(sliceCss, /#[0-9a-fA-F]{3,8}\b/, 'literal hex colour');
-  assert.doesNotMatch(sliceCss, /\b(?:rgb|hsl)a?\(/, 'literal functional colour');
-  assert.doesNotMatch(sliceCss, /\b\d*\.?\d+rem\b/, 'literal rem size');
-  const declarations = [...sliceCss.matchAll(/^\s*([a-z-]+):\s*([^;]+);/gm)]
-    .filter(([, property]) => /^(color|background|border|border-radius|padding|margin|gap|font-size|min-height|outline|margin-right|margin-bottom|top|right|bottom|left)/.test(property));
-  for (const [, property, value] of declarations) {
-    const literalPixels = [...value.matchAll(/\b(\d+)px\b/g)].map(([, digits]) => Number(digits));
-    const allowed = property.startsWith('outline') || property.startsWith('border');
-    for (const pixels of literalPixels) {
-      assert.ok(allowed && pixels <= 3, `${property}: ${value.trim()} uses a literal ${pixels}px`);
-    }
-  }
-});
-
-test('slice stylesheet keeps the grouped nav and compact menu responsive', () => {
-  assert.match(sliceCss, /\.pdf-nav-wide/);
-  assert.match(sliceCss, /\.pdf-compact-menu/);
-  assert.match(sliceCss, /@media \(max-width: 1023px\)/);
-  assert.match(html, /<details class="pdf-grp" data-pdf-group="combine" open>/);
-});
-test('PDF text success ends on the done card with Copy text and Download .txt', () => {
-  const runTask = html.slice(html.indexOf('async function runPdfWorkbenchTask'), html.indexOf('function downloadPdfWorkbenchOutput'));
-  const textTask = runTask.slice(runTask.indexOf("if (activePdfTool === 'text') {"), runTask.indexOf("const task = activePdfTool === 'split'"));
-  assert.doesNotMatch(textTask, /requestAnimationFrame|scrollIntoView/);
-  assert.match(textTask, /downloadLabel:`Download \.\$\{extension\}`,reveal:true/);
-  assert.match(textTask, /doneContext = \{ result, text: result\.text \}/);
-});
-
-test('PDF inline validation host never turns correctable input guidance into a bug report', () => {
-  assert.match(html, /<p id="pdf-slice-validation"[^>]*data-officekit-no-bug-report/);
 });

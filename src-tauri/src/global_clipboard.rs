@@ -242,7 +242,7 @@ pub enum PanelEntry {
 /// The launcher row for the Finder selection (approved mock 2026-12-07).
 const FINDER_ROW_ID: &str = "finder-selection";
 /// How long the launcher waits for Finder's answer before leaving the row out.
-const FINDER_SELECTION_TIMEOUT: Duration = Duration::from_millis(500);
+const FINDER_SELECTION_TIMEOUT: Duration = Duration::from_millis(1500);
 /// Asks Finder which items are selected: the count, then up to 31 POSIX paths, one per line. Finder errors
 /// when nothing can be selected (no window, the sidebar has focus), which reads as nothing selected.
 /// Fixed text; nothing from the panel or the files is placed in it.
@@ -321,17 +321,21 @@ fn finder_selection_row(total: usize, items: &[FinderItem]) -> Value {
     })
 }
 
-/// Runs the fixed Finder script, waiting at most `FINDER_SELECTION_TIMEOUT`. A slow Finder, or the one-time
-/// macOS permission question, never holds the launcher up: the script is left to finish on its own.
 fn read_finder_selection() -> Option<String> {
+    run_osascript(FINDER_SELECTION_SCRIPT, FINDER_SELECTION_TIMEOUT)
+}
+
+/// Runs a fixed script, waiting at most `timeout`. A slow app, or the one-time macOS permission question, never holds
+/// the launcher up: the script is left to finish on its own.
+pub(crate) fn run_osascript(script: &str, timeout: Duration) -> Option<String> {
     let mut child = std::process::Command::new("/usr/bin/osascript")
         .arg("-e")
-        .arg(FINDER_SELECTION_SCRIPT)
+        .arg(script)
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::null())
         .spawn()
         .ok()?;
-    let deadline = std::time::Instant::now() + FINDER_SELECTION_TIMEOUT;
+    let deadline = std::time::Instant::now() + timeout;
     loop {
         match child.try_wait() {
             Ok(Some(status)) => {
@@ -381,11 +385,12 @@ fn drop_panel(
             }
             json!({
                 "id": id,
-                "title": choice.tool.label,
+                "title": launcher_tool_list()["tools"][&choice.tool.key]["name"].as_str().unwrap_or(&choice.tool.label),
                 "subtitle": choice.unmet.clone().unwrap_or_else(|| choice.tool.description.clone()),
                 "badge": choice.tool.group,
                 "kind": if choice.unmet.is_none() { "tool" } else { "tool-unavailable" },
                 "icon": tool_icon(Some(icon), category),
+                "art": tool_art(choice.tool.key.split(':').next().unwrap_or_default()),
             })
         })
         .collect();
@@ -642,6 +647,17 @@ pub fn clip_kind(content_type: &str) -> &'static str {
     }
 }
 
+/// Most of a text the panel's preview gets. 500 snippets of it stay well under the panel's 4 MB.
+const MAX_PANEL_TEXT_CHARS: usize = 1_500;
+
+/// The text with its line breaks for the preview; "…" says it goes on.
+fn panel_text(text: &str) -> String {
+    match text.char_indices().nth(MAX_PANEL_TEXT_CHARS) {
+        Some((end, _)) => format!("{}…", &text[..end]),
+        None => text.to_string(),
+    }
+}
+
 /// Most transcripts the panel lists, and the longest one it keeps, so the in-memory handoff stays small.
 const MAX_PANEL_DICTATIONS: usize = 50;
 const MAX_DICTATION_PANEL_CHARS: usize = 20_000;
@@ -715,6 +731,8 @@ pub fn add_dictations(
             "badge": age_label(now_seconds, dictation.created_at),
             "kind": "dictation",
             "pinned": false,
+            "full": panel_text(&dictation.text),
+            "count": dictation.text.chars().count(),
         }));
     }
     if let Some(chips) = panel["chips"].as_array_mut() {
@@ -761,9 +779,12 @@ pub fn clips_panel(history: &Value, now_seconds: f64) -> (Value, HashMap<String,
             "pinned": clip["pinned"].as_i64().unwrap_or(0) == 1,
             // The panel asks for the PNG of these rows one at a time (PANEL_ACTION_IMAGE) as they come into view.
             "preview": has_image,
+            "full": panel_text(clip["text_content"].as_str().unwrap_or("")),
+            "count": clip["text_content"].as_str().unwrap_or("").chars().count(),
         }));
     }
     let panel = json!({
+        "style": "clipboard",
         "title": "Clipboard history",
         "placeholder": "Search clipboard history",
         "chips": [
@@ -806,6 +827,8 @@ pub fn snippets_panel(snippets: &Value, folders: &Value) -> (Value, HashMap<Stri
             "badge": snippet["folder_name"].as_str().unwrap_or(""),
             "kind": snippet["folder_id"].as_str().unwrap_or("default"),
             "pinned": false,
+            "full": panel_text(snippet["content"].as_str().unwrap_or("")),
+            "count": snippet["content"].as_str().unwrap_or("").chars().count(),
         }));
     }
     let mut chips = vec![json!({"id": "all", "label": "All"})];
@@ -821,8 +844,9 @@ pub fn snippets_panel(snippets: &Value, folders: &Value) -> (Value, HashMap<Stri
         }
     }
     let panel = json!({
+        "style": "snippets",
         "title": "Snippets",
-        "placeholder": "Search snippets by name or keyword",
+        "placeholder": "Search names, keywords and text",
         "chips": chips,
         "items": items,
     });
@@ -949,6 +973,24 @@ fn desktop_row_subtitle(row: &crate::desktops::LauncherRow) -> String {
     }
 }
 
+/// Plain names, groups, other words people type and the drawings of the tools, written by
+/// scripts/build-launcher-tools.mjs from the window's own catalogue (ui/look).
+const LAUNCHER_TOOLS_SOURCE: &str = include_str!("../launcher-tools.json");
+
+pub(crate) fn launcher_tool_list() -> &'static Value {
+    static TOOLS: OnceLock<Value> = OnceLock::new();
+    TOOLS.get_or_init(|| serde_json::from_str(LAUNCHER_TOOLS_SOURCE).unwrap_or(Value::Null))
+}
+
+/// A tool's drawing as SVG text, or nothing for a tool the list does not know.
+fn tool_art(id: &str) -> &'static str {
+    let list = launcher_tool_list();
+    list["tools"][id]["art"]
+        .as_str()
+        .and_then(|key| list["art"][key].as_str())
+        .unwrap_or("")
+}
+
 /// Builds the launcher panel: installed applications and Mac tools (Finder commands) first, then
 /// OfficeKit tools, then snippets. Recently opened rows come before all of them, and the panel
 /// keeps that order for ties when it ranks matches, so a Mac app wins a tie with a tool.
@@ -963,6 +1005,23 @@ pub fn launcher_panel(
     let mut tool_items = Vec::new();
     let options = &sources.options;
     let tool_limit = if options.tools { 300 } else { 0 };
+    let listed = launcher_tool_list();
+    let words_of = |tool: &Value| {
+        let mut words = vec![clip_title(tool["desc"].as_str().unwrap_or(""), "text")];
+        let keywords = tool["keywords"].as_array().map(Vec::as_slice);
+        words.extend(
+            keywords
+                .unwrap_or(&[])
+                .iter()
+                .filter_map(Value::as_str)
+                .take(24)
+                .map(str::to_string),
+        );
+        for part in [&tool["name"], &tool["category"]] {
+            words.push(clip_title(part.as_str().unwrap_or(""), "text"));
+        }
+        words.join(" ")
+    };
     for tool in tools["tools"]
         .as_array()
         .map(Vec::as_slice)
@@ -974,35 +1033,37 @@ pub fn launcher_panel(
             continue;
         };
         let name = tool["name"].as_str().unwrap_or("");
-        if name.is_empty() {
+        // A second name for a page that is listed anyway only lends that page its search words.
+        if name.is_empty() || listed["same"][id].is_string() {
             continue;
         }
         // Tool, application and snippet ids share one lookup table, so tools get their own prefix.
         let key = format!("tool-{id}");
         entries.insert(key.clone(), PanelEntry::Tool { id: id.to_string() });
         let category = tool["category"].as_str().unwrap_or("");
-        let description = clip_title(tool["desc"].as_str().unwrap_or(""), "text");
-        // Search aliases ("compress image") stay hidden but make the tool findable.
-        let keywords = tool["keywords"]
-            .as_array()
-            .map(|words| {
-                words
-                    .iter()
-                    .filter_map(Value::as_str)
-                    .take(24)
-                    .collect::<Vec<_>>()
-                    .join(" ")
-            })
-            .unwrap_or_default();
-        let searchable = format!("{description} {keywords}").trim().to_string();
+        let known = &listed["tools"][id];
+        // Everything the tool is called or is for stays findable, but none of it is shown.
+        let mut searchable = vec![words_of(tool)];
+        searchable.extend(known["words"].as_str().map(str::to_string));
+        for other in tools["tools"].as_array().into_iter().flatten() {
+            if other["id"]
+                .as_str()
+                .is_some_and(|other| listed["same"][other] == id)
+            {
+                searchable.push(words_of(other));
+            }
+        }
         tool_items.push(json!({
             "id": key,
-            "title": clip_title(name, "text"),
-            "subtitle": if category.is_empty() { description.as_str() } else { category },
-            // Not shown in the launcher, but searchable.
-            "badge": searchable,
+            "title": clip_title(known["name"].as_str().unwrap_or(name), "text"),
+            // On a tile the group is under the name, so the short name is enough.
+            "short": known["short"].as_str().unwrap_or(""),
+            "subtitle": known["group"].as_str().unwrap_or(category),
+            "badge": searchable.join(" "),
             "kind": "tool",
             "icon": tool_icon(tool["icon"].as_str(), category),
+            "art": tool_art(id),
+            "part": known["part"] == true,
             "pinned": false,
         }));
     }
@@ -1076,6 +1137,16 @@ pub fn launcher_panel(
         item["badge"] = json!("");
         item["kind"] = json!("snippet");
         item["icon"] = json!("snippet");
+        if let Some(PanelEntry::Snippet { content }) =
+            item["id"].as_str().and_then(|id| snippet_entries.get(id))
+        {
+            item["detail"] = json!(clip_title(content, "text"));
+        }
+        // The launcher has no preview: the first line beside the name is enough.
+        if let Some(row) = item.as_object_mut() {
+            row.remove("full");
+            row.remove("count");
+        }
         items.push(item);
     }
     // OfficeKit settings are listed with the tools: Enter opens Settings at the row.
@@ -1197,17 +1268,19 @@ pub fn launcher_panel(
             .unwrap_or(usize::MAX)
     };
     items.sort_by_key(rank);
-    // Say why a row is up here.
     for item in items.iter_mut() {
         if rank(item) != usize::MAX {
-            let subtitle = item["subtitle"].as_str().unwrap_or("").to_string();
-            item["subtitle"] = json!(if subtitle.is_empty() {
-                "Recent".to_string()
-            } else {
-                format!("Recent · {subtitle}")
-            });
+            item["recent"] = json!(true);
         }
     }
+    let start: Vec<String> = listed["start"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(|id| format!("tool-{id}"))
+        .filter(|key| entries.contains_key(key))
+        .collect();
     let chip = |id: &str, label: &str| {
         let mut chip = json!({"id": id, "label": label});
         if let Some(shortcut) = sources.filters.get(id) {
@@ -1230,8 +1303,10 @@ pub fn launcher_panel(
     let panel = json!({
         "style": "launcher",
         "title": "Launcher",
-        "placeholder": "Search apps, tools and snippets",
+        "placeholder": "What do you want to do?",
         "chips": chips,
+        // Shown while nothing was opened yet.
+        "start": start,
         // The native panel computes these rows itself, so only their switches cross the boundary.
         "quickResults": {
             "calculator": options.calculator,
@@ -1550,6 +1625,27 @@ fn history_is_on(settings: &Value) -> bool {
         && !settings["capture_paused"].as_bool().unwrap_or(false)
 }
 
+/// The newest clips for the launcher's widget, or nothing while history is off.
+pub fn newest_clips(app: &AppHandle) -> Option<Value> {
+    let store = ClipboardClient::for_app(app);
+    let settings = store
+        .ok("GET", "/api/clipboard/global-settings", None)
+        .ok()?;
+    if !settings["settings"]["capture_enabled"]
+        .as_bool()
+        .unwrap_or(true)
+    {
+        return None;
+    }
+    store
+        .ok(
+            "GET",
+            "/api/clipboard/history?limit=100&include_images=false",
+            None,
+        )
+        .ok()
+}
+
 /// Clipboard history as Quick controls shows it; unavailable reads as off.
 pub fn history_enabled(app: &AppHandle) -> bool {
     ClipboardClient::for_app(app)
@@ -1579,9 +1675,21 @@ pub(crate) unsafe fn slice_from<'a>(bytes: *const u8, length: u64) -> &'a [u8] {
     }
 }
 
+/// The launcher's widgets: press one, put one in or take it out, read them again, and the city Weather is for.
+const PANEL_ACTION_WIDGET: i32 = 6;
+const PANEL_ACTION_WIDGET_TOGGLE: i32 = 7;
+const PANEL_ACTION_WIDGETS_READ: i32 = 8;
+const PANEL_ACTION_CITY: i32 = 9;
+
 extern "C" fn on_panel_event(bytes: *const u8, length: u64, action: i32) {
     let id = unsafe { slice_from(bytes, length) };
-    if id.len() <= 128 {
+    if id.len()
+        <= if action == PANEL_ACTION_CITY {
+            1024
+        } else {
+            128
+        }
+    {
         if let Ok(id) = std::str::from_utf8(id) {
             send(Event::Panel {
                 id: id.to_string(),
@@ -1873,7 +1981,7 @@ impl Worker {
         if code == 1 {
             self.notice(
                 "accessibility",
-                "Allow Accessibility access so snippet keywords can expand in other apps.",
+                "Allow App control so snippet keywords can expand in other apps.",
             );
         }
     }
@@ -1958,11 +2066,18 @@ impl Worker {
             return;
         };
         match built {
-            Ok((panel, entries)) => {
+            Ok((mut panel, entries)) => {
+                let widgets = (self.mode == PanelMode::Launcher).then(|| self.widgets());
+                if let Some(chosen) = &widgets {
+                    panel["widgets"] = crate::launcher_widgets::panel(chosen);
+                }
                 self.entries = entries;
                 self.launcher_opens += 1;
                 if let Ok(bytes) = serde_json::to_vec(&panel) {
                     let shown = native::panel_show(&bytes);
+                    if let (true, Some(chosen)) = (shown, widgets) {
+                        crate::launcher_widgets::refresh(&self.app, chosen.shown, chosen.city);
+                    }
                     // Over Finder, ask it in the background which files are selected (approved mock 2026-12-07).
                     // Finder is never asked when the launcher opens over another app.
                     if shown && self.mode == PanelMode::Launcher && native::panel_target_is_finder()
@@ -2038,7 +2153,126 @@ impl Worker {
         }
     }
 
+    fn widgets_folder(&self) -> Option<std::path::PathBuf> {
+        self.app.path().app_data_dir().ok()
+    }
+
+    fn widgets(&self) -> crate::launcher_widgets::Chosen {
+        self.widgets_folder()
+            .map(|folder| crate::launcher_widgets::load(&folder))
+            .unwrap_or_default()
+    }
+
+    fn save_widgets(&self, chosen: &crate::launcher_widgets::Chosen) {
+        let saved = self
+            .widgets_folder()
+            .is_some_and(|folder| crate::launcher_widgets::save(&folder, chosen).is_ok());
+        if !saved {
+            self.notice(
+                "widgets-not-saved",
+                "The launcher’s widgets could not be saved.",
+            );
+        }
+    }
+
+    fn handle_widgets(&mut self, id: &str, action: i32) {
+        use crate::launcher_widgets as widgets;
+        if self.mode != PanelMode::Launcher {
+            return;
+        }
+        let mut chosen = self.widgets();
+        match action {
+            PANEL_ACTION_WIDGETS_READ => {
+                let ids = if id == "all" {
+                    widgets::WIDGETS
+                        .iter()
+                        .map(|(id, _)| (*id).to_string())
+                        .collect()
+                } else {
+                    chosen.shown.clone()
+                };
+                widgets::refresh(&self.app, ids, chosen.city);
+            }
+            PANEL_ACTION_WIDGET_TOGGLE if widgets::is_widget(id) => {
+                chosen.toggle(id);
+                self.save_widgets(&chosen);
+            }
+            PANEL_ACTION_CITY => {
+                let Some(city) = serde_json::from_str::<widgets::City>(id)
+                    .ok()
+                    .and_then(widgets::City::checked)
+                else {
+                    return;
+                };
+                if !chosen.shown.iter().any(|shown| shown == "weather") {
+                    chosen.toggle("weather");
+                }
+                chosen.city = Some(city);
+                self.save_widgets(&chosen);
+                widgets::refresh(&self.app, vec!["weather".into()], chosen.city);
+            }
+            PANEL_ACTION_WIDGET if widgets::is_widget(id) => self.press_widget(id, chosen),
+            _ => {}
+        }
+    }
+
+    /// What a press on a card does. It acts on what the card showed: the link, clip or player it was made from.
+    fn press_widget(&mut self, id: &str, chosen: crate::launcher_widgets::Chosen) {
+        use crate::launcher_widgets as widgets;
+        let card = widgets::last(id);
+        let action = card["action"].as_str().unwrap_or("");
+        let link = card["ref"].as_str();
+        let open = |arguments: &[&str]| {
+            let _ = std::process::Command::new("/usr/bin/open")
+                .args(arguments)
+                .spawn();
+        };
+        match id {
+            "mac" | "memory" => self.open_tool("system_stats"),
+            "disk" => self.open_tool("storage_analyzer"),
+            "next" => match (action, link) {
+                ("Allow", _) => crate::meeting_calendar::request_permission(),
+                ("Open", _) => open(&[crate::ergonomics::CALENDAR_PRIVACY]),
+                (_, Some(link)) => {
+                    if let Err(message) = crate::ergonomics::open_meeting_link(link) {
+                        self.notice("meeting-link", &message);
+                    }
+                }
+                _ => {
+                    let _ = crate::ergonomics::open_calendar();
+                }
+            },
+            "play" => match link {
+                Some("settings") => open(&[
+                    "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation",
+                ]),
+                Some(player) => {
+                    // "Allow" only asks the app what it plays, which is what brings up the question of macOS.
+                    let (app, player, toggle) =
+                        (self.app.clone(), player.to_string(), action != "Allow");
+                    std::thread::spawn(move || {
+                        widgets::run_player(&player, toggle);
+                        widgets::refresh(&app, vec!["play".into()], None);
+                    });
+                }
+                None => open(&["-b", "com.apple.Music"]),
+            },
+            "clip" => match link.filter(|clip| valid_id(clip)) {
+                Some(clip) => {
+                    self.paste_clip(clip, card["image"] == true, native::panel_target_pid())
+                }
+                None => self.open_setting("clipboard.history"),
+            },
+            "break" => self.open_setting("ergonomics.breaks"),
+            "record" => self.run_native(MEETING_RECORDING_ACTION),
+            _ => widgets::refresh(&self.app, vec![id.to_string()], chosen.city),
+        }
+    }
+
     fn handle_panel(&mut self, id: &str, action: i32) {
+        if (PANEL_ACTION_WIDGET..=PANEL_ACTION_CITY).contains(&action) {
+            return self.handle_widgets(id, action);
+        }
         if !valid_id(id) {
             return;
         }
@@ -2299,7 +2533,7 @@ impl Worker {
             0 => {}
             1 => self.notice(
                 "accessibility",
-                "Allow Accessibility access so OfficeKit can paste into other apps. The item is on your clipboard.",
+                "Allow App control so OfficeKit can paste into other apps. The item is on your clipboard.",
             ),
             4 => self.notice("paste-target", "Nothing here accepts a paste. The item is on your clipboard."),
             _ => self.notice("paste-failed", "OfficeKit could not paste. Try copying the item again."),
@@ -2399,7 +2633,7 @@ impl Worker {
         if native::expand(trigger, &rendered) == 1 {
             self.notice(
                 "accessibility",
-                "Allow Accessibility access so snippet keywords can expand in other apps.",
+                "Allow App control so snippet keywords can expand in other apps.",
             );
         }
     }
@@ -2579,7 +2813,7 @@ mod tests {
     fn a_licence_change_tells_the_clipboard_worker() {
         let source = include_str!("lib.rs");
         let hook = source.split(".on_change(move |state| {").nth(1).unwrap();
-        let hook = hook.split("});").next().unwrap();
+        let hook = hook.split("\n        });").next().unwrap();
         assert!(hook.contains("global_clipboard::request_refresh();"));
     }
 
@@ -2999,9 +3233,10 @@ mod tests {
                 key: "pdf_merge".into()
             })
         );
+        assert!(items[0]["art"].as_str().unwrap().starts_with("<svg "));
         let compress = items
             .iter()
-            .find(|item| item["title"] == "Compress PDF")
+            .find(|item| item["title"] == "Compress a PDF")
             .unwrap();
         assert_eq!(compress["kind"], "tool-unavailable");
         assert_eq!(
@@ -3244,11 +3479,20 @@ mod tests {
         assert_eq!(items[2]["title"], "Empty Trash");
         assert_eq!(items[3]["id"], "tool-pdf_merge");
         assert_eq!(items[3]["kind"], "tool");
-        assert_eq!(items[3]["subtitle"], "PDF & Documents");
+        assert_eq!(items[3]["title"], "Merge PDFs");
+        assert_eq!(items[3]["short"], "Merge", "a tile sits over its group");
         assert_eq!(
-            items[3]["badge"], "Combine PDFs join pdf combine pdf",
+            items[3]["subtitle"], "PDF",
+            "the window's group, not the catalogue's"
+        );
+        assert!(items[3]["art"].as_str().unwrap().starts_with("<svg "));
+        let words = items[3]["badge"].as_str().unwrap();
+        assert!(
+            words.starts_with("Combine PDFs join pdf combine pdf"),
             "description and aliases stay searchable"
         );
+        assert!(words.contains("PDF & Documents") && words.contains("together"));
+        assert_eq!(items[4]["detail"], "Best", "a snippet row shows its text");
         assert_eq!(items[3]["icon"], "tool");
         assert_eq!(
             entries["command-empty-trash"],
@@ -3374,15 +3618,55 @@ mod tests {
                 "pdf_merge"
             ]
         );
-        let subtitles: Vec<&str> = panel["items"]
-            .as_array()
-            .unwrap()
+        let recent: Vec<bool> = panel["items"].as_array().unwrap()[..3]
             .iter()
-            .map(|item| item["subtitle"].as_str().unwrap())
+            .map(|item| item["recent"] == true)
             .collect();
-        assert!(subtitles[0].starts_with("Recent"));
-        assert!(subtitles[1].starts_with("Recent · "));
-        assert!(!subtitles[2].starts_with("Recent"));
+        assert_eq!(recent, [true, true, false]);
+        // A Mac with nothing opened yet starts on the common tasks.
+        assert_eq!(
+            panel["start"],
+            json!(["tool-pdf_merge"]),
+            "only listed tools"
+        );
+    }
+
+    #[test]
+    fn the_launcher_shows_one_row_for_two_names_of_the_same_page() {
+        let filters = crate::global_desktop::default_launcher_filters();
+        let tools = json!({"tools": [
+            {"id": "system_info", "name": "System Information", "category": "System", "desc": "Model and chip", "keywords": ["computer specs"]},
+            {"id": "system_resources", "name": "CPU & Memory Overview", "category": "System", "desc": "Live CPU"},
+            {"id": "pdf_even_pages", "name": "Even Pages", "category": "PDF & Documents", "desc": ""},
+            {"id": "brand_new", "name": "Brand New", "category": "System", "desc": "Not drawn yet", "icon": "fa-key"},
+        ]});
+        let sources = LauncherSources {
+            apps: &[],
+            recent: &[],
+            filters: &filters,
+            desktops: &[],
+            options: LauncherOptions::default(),
+        };
+        let (panel, entries) = launcher_panel(&tools, &Value::Null, &sources);
+        let items = panel["items"].as_array().unwrap();
+        let find = |id: &str| items.iter().find(|item| item["id"] == id);
+        assert!(find("tool-system_info").is_none());
+        let mac = find("tool-system_resources").unwrap();
+        assert_eq!(mac["title"], "About this Mac");
+        assert!(mac["badge"].as_str().unwrap().contains("computer specs"));
+        assert!(entries.contains_key("tool-system_resources"));
+        // A name that opens part of a page says so, so the full list can leave it out.
+        assert_eq!(find("tool-pdf_even_pages").unwrap()["part"], true);
+        assert_eq!(
+            find("tool-pdf_even_pages").unwrap()["title"],
+            "Keep even pages"
+        );
+        // A tool the drawings do not know yet still has its catalogue name, category and symbol.
+        let new = find("tool-brand_new").unwrap();
+        assert_eq!(new["title"], "Brand New");
+        assert_eq!(new["subtitle"], "System");
+        assert_eq!(new["icon"], "tool|fa-key|System");
+        assert_eq!(new["art"], "");
     }
 
     #[test]
@@ -3634,7 +3918,7 @@ mod tests {
         );
         assert_eq!(
             subtitle("Notes"),
-            "Accessibility off · Return opens Accessibility settings"
+            "App control is off · Return opens System Settings"
         );
         assert_eq!(
             subtitle("Ideas"),

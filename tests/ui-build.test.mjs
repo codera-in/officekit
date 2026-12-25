@@ -4,27 +4,13 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import vm from 'node:vm';
 import { buildUi } from '../scripts/build-ui.mjs';
 
-test('source and packaged inline scripts parse before a desktop build', async () => {
-  for (const file of ['index.html', 'dist-ui/index.html']) {
-    const html = await fs.readFile(file, 'utf8');
-    const inlineScripts = [...html.matchAll(/<script([^>]*)>([\s\S]*?)<\/script>/gi)]
-      .filter(([, attributes]) => !/\bsrc\s*=/i.test(attributes));
-    assert.ok(inlineScripts.length > 0, `${file} contains inline application scripts`);
-    inlineScripts.forEach(([, , source], index) => {
-      assert.doesNotThrow(
-        () => new vm.Script(source, { filename: `${file}:inline-script-${index + 1}` }),
-        `${file} inline script ${index + 1} must parse before Tauri packages it`,
-      );
-    });
-  }
-});
-
+// scripts/build-ui.mjs still packages index.html and quick-controls.html and writes the CSP's script-src (npm run
+// build:ui). The pages no longer carry inline scripts, so the case that parsed them is now in
+// tests/app-csp-parity.test.mjs; Font Awesome left the build (tests/app-shell.test.mjs).
 test('generated font assets preserve the upstream font files and Quick Controls script', async () => {
   const pairs = [
-    ['node_modules/@fortawesome/fontawesome-free/webfonts/fa-solid-900.woff2', 'dist-ui/assets/fontawesome/webfonts/fa-solid-900.woff2'],
     ['node_modules/@fontsource-variable/plus-jakarta-sans/files/plus-jakarta-sans-latin-wght-normal.woff2', 'dist-ui/assets/fonts/plus-jakarta-sans-latin-wght-normal.woff2'],
     ['node_modules/@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2', 'dist-ui/assets/fonts/jetbrains-mono-latin-wght-normal.woff2'],
     ['assets/quick-controls.js', 'dist-ui/assets/quick-controls.js'],

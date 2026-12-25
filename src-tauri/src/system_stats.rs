@@ -132,15 +132,14 @@ fn graphics_model() -> Option<Value> {
 // ---------------------------------------------------------------------------
 
 impl Memory {
-    /// In use the way monitors show it: everything except free and file-backed (cache) pages.
+    /// App, wired and compressed: Activity Monitor's "Memory Used". The percentage and the split both come from here.
+    fn used(&self) -> u64 {
+        (self.anonymous.saturating_sub(self.purgeable) + self.wired + self.compressed)
+            .min(self.total)
+    }
+
     fn in_use_percent(&self) -> Option<f64> {
-        let free = self.free.saturating_sub(self.speculative);
-        share(
-            self.total
-                .saturating_sub(free)
-                .saturating_sub(self.file_backed),
-            self.total,
-        )
+        share(self.used(), self.total)
     }
 
     /// What a new program could take without swapping.
@@ -151,7 +150,7 @@ impl Memory {
     /// The split Activity Monitor shows.
     fn breakdown(&self) -> Value {
         let app = self.anonymous.saturating_sub(self.purgeable);
-        let used = (app + self.wired + self.compressed).min(self.total);
+        let used = self.used();
         json!({
             "total_bytes": self.total,
             "used_bytes": used,
@@ -362,6 +361,28 @@ const BATTERY_KEYS: &[&str] = &[
     "Temperature",
 ];
 
+/// How the charge is going, for the battery's face: from how fast it fills (`rate` is a share of a full battery an hour,
+/// so a weak charger and a busy Mac both read as slow) or from how little is left.
+fn battery_mood(state: &str, percent: Option<u64>, rate: Option<f64>) -> Option<&'static str> {
+    let left = percent.unwrap_or(100);
+    match state {
+        "charging" => Some(match rate {
+            Some(rate) if rate >= 0.7 => "fast",
+            // The last fifth always fills slowly, whatever the charger.
+            Some(rate) if rate <= 0.2 && left < 80 => "slow",
+            _ => "charging",
+        }),
+        "discharging" => Some(match left {
+            0..=10 => "empty",
+            11..=20 => "low",
+            _ => "battery",
+        }),
+        "charged" => Some("full"),
+        "holding" => Some("holding"),
+        _ => None,
+    }
+}
+
 /// Charge and health of the internal battery, from its registry entry and `pmset -g batt`.
 fn battery(
     record: &Value,
@@ -391,13 +412,16 @@ fn battery(
     if percent.is_none() && source.is_none() {
         return None;
     }
-    let charging = record["IsCharging"].as_bool().or_else(|| {
-        if NOT_CHARGING.is_match(&power) {
-            Some(false)
-        } else {
-            CHARGING.is_match(&power).then_some(true)
-        }
-    });
+    // The registry entry can be a minute old; `pmset` knows at once when the cable goes in or out.
+    let charging = if NOT_CHARGING.is_match(&power) {
+        Some(false)
+    } else if CHARGING.is_match(&power) {
+        Some(true)
+    } else if source == Some("battery") {
+        Some(false)
+    } else {
+        record["IsCharging"].as_bool()
+    };
 
     // On Apple silicon the outer MaxCapacity is a percentage; no real battery holds 100 mAh or less.
     let capacity = |keys: &[&str]| {
@@ -431,13 +455,16 @@ fn battery(
         });
     let remaining = REMAINING.captures(&power).and_then(|found| {
         Some(found[1].parse::<u64>().ok()? * 3600 + found[2].parse::<u64>().ok()? * 60)
+            .filter(|seconds| *seconds > 0)
     });
     let state = if charging == Some(true) {
         "charging"
     } else if source == Some("battery") {
         "discharging"
-    } else if power.contains("charged") {
+    } else if power.contains("charged") || (source == Some("ac") && percent == Some(100)) {
         "charged"
+    } else if source == Some("ac") && charging == Some(false) {
+        "holding" // plugged in, and macOS keeps the charge where it is
     } else {
         "unknown"
     };
@@ -447,12 +474,24 @@ fn battery(
     let amperage = amperage
         .as_i64()
         .or_else(|| amperage.as_u64().map(|value| value as i64));
-    let milliamps = within(amperage.map(|value| value as f64), -20_000.0, 20_000.0, 0);
+    let milliamps = within(amperage.map(|value| value as f64), -20_000.0, 20_000.0, 0)
+        // For a while after the cable goes in or out macOS still gives 0, or the current from before: no reading yet.
+        .filter(|current| match state {
+            "charging" => *current > 0.0,
+            "discharging" => *current < 0.0,
+            _ => *current != 0.0,
+        });
+    let mood = battery_mood(
+        state,
+        percent,
+        milliamps.zip(full).map(|(now, full)| now / full as f64),
+    );
     let temperature = record["Temperature"].as_f64().map(|value| value / 100.0);
     Some(json!({
         "percent": percent,
         "power_source": source,
         "state": state,
+        "mood": mood,
         "time_remaining_seconds": remaining,
         "cycle_count": record["CycleCount"].as_u64(),
         "designed_capacity_mah": designed,
@@ -574,8 +613,7 @@ fn read_metrics(before: Option<Previous>) -> (Value, Previous) {
     let memory = native::memory();
     let memory_percent = memory.and_then(|memory| memory.in_use_percent());
     let storage = native::volume(data_volume());
-    let storage_percent =
-        storage.and_then(|volume| share(volume.used, volume.used + volume.available));
+    let storage_percent = storage.and_then(|volume| share(volume.used, volume.total));
     for (field, missing, reason) in [
         (
             "cpu_percent",

@@ -1,7 +1,7 @@
 import Foundation
 
 // Pure rules for the compact menu-bar drawers (UI item 10, approved 2026-12-04), so the Swift test runner can
-// check them without AppKit. Every drawer is 300 pt wide and at most about 420 pt tall; the header carries the
+// check them without AppKit. Every drawer is 300 pt wide and at most about 540 pt tall (prototype); the header carries the
 // headline number; one row of up to three small labelled meters replaces the rings; lists are 26 pt rows with
 // Quit only on the hovered or focused row; actions are footer links; rows that only say "Unavailable" are hidden.
 
@@ -9,7 +9,7 @@ let menuDrawerWidth = 300.0
 let menuDrawerInset = 12.0
 let menuDrawerContentWidthValue = menuDrawerWidth - 2 * menuDrawerInset
 /// Taller content scrolls inside the drawer instead of growing past this.
-let menuDrawerMaxHeight = 420.0
+let menuDrawerMaxHeight = 540.0 // prototype .drawer max-height (Phase I; was 420)
 let menuDrawerRowHeight = 26.0
 let menuDrawerStripHeight = 34.0
 let menuDrawerMaxMeters = 3
@@ -43,14 +43,14 @@ private func shortNumber(_ amount: Double) -> String {
 private func scaled(_ value: Double, units: [String]) -> (Double, String) {
     var amount = max(0, value)
     var index = 0
-    while amount >= 1024, index < units.count - 1 {
+    while amount >= 999.5, index < units.count - 1 {
         amount /= 1024
         index += 1
     }
     return (amount, units[index])
 }
 
-/// A byte count in the unit that keeps it short: "512 B", "9.8 KB", "590 MB", "2.1 GB". Ten and above drop the decimal.
+/// A byte count in the unit that keeps it short: "512 B", "9.8 KB", "590 MB", "2.1 GB". Ten and above drop the decimal. Never four digits: 1017 B is "1.0 KB".
 func menuDrawerFormatBytes(_ bytes: Double) -> String {
     guard bytes.isFinite else { return "—" }
     let (amount, unit) = scaled(bytes, units: ["B", "KB", "MB", "GB", "TB"])
@@ -255,4 +255,124 @@ func menuDrawerLinkTitle(_ link: MenuDrawerLink) -> String {
     case .storage: return "Storage analyser ↗"
     case .activityMonitor: return "Activity Monitor ↗"
     }
+}
+
+// MARK: How an item looks in the menu bar (Settings › Menu bar)
+
+let menuBarStyles: Set<String> = ["pal", "text", "mini", "graph", "bars", "ring", "batt"]
+let menuBarMaxText = 24
+
+/// One item's look. `tone` is nil for Monochrome, which follows the menu bar's own ink.
+struct MenuBarLook: Equatable {
+    let style: String
+    var label: String? = nil
+    var icon = false
+    var tone: String? = nil
+    var value = 0.0
+    var text = ""
+    /// Two short lines for Network's compact style.
+    var lines: [String] = []
+    /// How the charge is going: a key of `menuBarMoods`, for the battery's face.
+    var mood: String? = nil
+    /// The item's face for the "pal" style (`menuBarFace`).
+    var face: String? = nil
+
+    /// Text without an icon stays a normal menu-bar title.
+    var isPlainText: Bool { style == "text" && !icon }
+}
+
+/// An item's face, drawn once by the window (`face` in ui/data/menubar.js) as a small SVG picture. Only a short,
+/// self-contained picture is taken: nothing that could point to another file or address.
+func menuBarFace(_ value: Any?) -> String? {
+    guard let face = value as? String, face.count <= 4000, face.hasPrefix("<svg "), face.hasSuffix("</svg>") else { return nil }
+    let lower = face.lowercased()
+    return ["href", "<image", "<!", "<style", "<script", "<use", "&"].contains(where: lower.contains) ? nil : face
+}
+
+/// The picture's `currentColor` is the text's color where it is drawn.
+func menuBarFace(_ face: String, ink: (red: Double, green: Double, blue: Double)) -> Data {
+    func byte(_ part: Double) -> Int { Int((min(1, max(0, part)) * 255).rounded()) }
+    let color = String(format: "#%02x%02x%02x", byte(ink.red), byte(ink.green), byte(ink.blue))
+    return Data(face.replacingOccurrences(of: "currentColor", with: color).utf8)
+}
+
+/// The battery's moods (`battery_mood` in system_stats.rs) and their colours. On battery it keeps the chosen colour.
+let menuBarMoods: [String: String?] = ["battery": nil, "charging": "green", "fast": "sky", "slow": "orange", "holding": "purple",
+                                       "full": "green", "low": "orange", "empty": "red"]
+
+/// Green, then yellow from 60, red from 85. Battery and Bluetooth count what is missing; a temperature counts from 40°.
+func menuBarLoadTone(_ id: String, _ value: Double) -> String {
+    let load: Double
+    switch id {
+    case "battery", "bluetooth": load = 100 - value
+    case "sensors": load = (value - 40) * 1.6
+    default: load = value
+    }
+    return load >= 85 ? "red" : load >= 60 ? "yellow" : "green"
+}
+
+/// Nil when the style is unknown, so the item falls back to its plain text.
+func menuBarLook(id: String, from value: Any?) -> MenuBarLook? {
+    guard let look = value as? [String: Any], let style = look["style"] as? String, menuBarStyles.contains(style) else { return nil }
+    func text(_ value: Any?) -> String? {
+        guard let value = value as? String, !value.isEmpty, value.count <= menuBarMaxText,
+              !value.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }) else { return nil }
+        return value
+    }
+    let number = (look["value"] as? NSNumber)?.doubleValue ?? 0
+    let amount = number.isFinite ? menuDrawerClampPercent(number) : 0
+    var tone: String?
+    switch look["color"] as? String {
+    case "accent": tone = "accent"
+    case "load": tone = menuBarLoadTone(id, amount)
+    default: tone = nil
+    }
+    let mood = id == "battery" ? (look["mood"] as? String).flatMap { menuBarMoods[$0] == nil ? nil : $0 } : nil
+    // The battery drawing always shows its mood's colour, or a charging one would look like any other.
+    if style == "batt", let mood, let own = menuBarMoods[mood] ?? nil { tone = own }
+    return MenuBarLook(style: style, label: text(look["label"]), icon: look["icon"] as? Bool ?? false, tone: tone, value: amount,
+                       text: text(look["text"]) ?? "", lines: Array((look["lines"] as? [Any] ?? []).compactMap(text).prefix(2)), mood: mood,
+                       face: style == "pal" ? menuBarFace(look["face"]) : nil)
+}
+
+/// macOS adds a new item at the left of ours. True when the wanted order cannot be reached that way.
+func menuBarNeedsRebuild(shown: [String], wanted: [String]) -> Bool {
+    Array(wanted.suffix(shown.count)) != shown
+}
+
+/// Where Quick controls goes: hanging from its menu bar icon (`icon`, or the pointer when the icon's place is unknown)
+/// or in the middle of the screen when it was not opened from the icon. Either way inside `visible`, the part of that
+/// screen without the menu bar and the Dock. Bottom-up points.
+func quickControlsFrame(size: CGSize, screen: CGRect, visible: CGRect, pointer: CGPoint, icon: CGRect?, menuBar: CGFloat, underIcon: Bool) -> CGRect {
+    let width = min(size.width, visible.width)
+    guard underIcon else {
+        let height = min(size.height, visible.height)
+        return CGRect(x: (visible.midX - width / 2).rounded(), y: (visible.midY - height / 2).rounded(), width: width, height: height)
+    }
+    let x = min(max((icon?.midX ?? pointer.x) - width / 2, visible.minX), visible.maxX - width)
+    // It ends above the Dock: on a short screen the panel is made shorter and its page scrolls.
+    let top = min(icon?.minY ?? screen.maxY - menuBar, visible.maxY)
+    let height = min(size.height, top - visible.minY)
+    return CGRect(x: x.rounded(), y: top - height, width: width, height: height)
+}
+
+/// Only one panel hangs from the menu bar at a time (a stats drawer, Desktops, Quick controls). Each says when it
+/// opens, with how to close it, and when it has closed.
+final class MenuBarPanels {
+    static let shared = MenuBarPanels()
+    private var open: [(name: String, close: () -> Void)] = []
+
+    /// The panels that are open, by name.
+    var names: [String] { open.map(\.name) }
+
+    /// `name` is about to open: every other open panel is closed first. The list is set before they are told, so a
+    /// panel that reports its close from inside `close` finds itself already gone.
+    func opening(_ name: String, close: @escaping () -> Void) {
+        let others = open.filter { $0.name != name }
+        open = [(name, close)]
+        others.forEach { $0.close() }
+    }
+
+    /// `name` has closed, by whatever means.
+    func closed(_ name: String) { open.removeAll { $0.name == name } }
 }

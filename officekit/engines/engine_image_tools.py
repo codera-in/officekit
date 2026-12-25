@@ -72,6 +72,10 @@ JPEG_SOI = b"\xff\xd8"
 JPEG_SOS = 0xDA
 JPEG_APP0 = 0xE0
 JPEG_APP1 = 0xE1
+JPEG_APP2 = 0xE2
+JPEG_APP14 = 0xEE
+JPEG_COM = 0xFE
+JPEG_EOI = 0xD9
 EXIF_HEADER = b"Exif\x00\x00"
 EXIF_ORIENTATION = 0x0112
 EXIF_X_RESOLUTION = 0x011A
@@ -88,7 +92,7 @@ PUBLIC_MESSAGES = {
     "CANVAS_TOO_LARGE": "The requested layout is larger than the supported canvas.",
     "MIME_MISMATCH": "The file contents do not match its image type.",
     "INVALID_DATA_URI": "The data URI is not a valid base64 image.",
-    "TOO_LARGE_BINARY": "The image exceeds the supported 8 MiB binary limit.",
+    "TOO_LARGE_BINARY": "The image exceeds the supported 8 MB binary limit.",
 }
 
 
@@ -471,7 +475,9 @@ def _encode_frames(loaded: _Frames, frames, target: str, quality, density, borde
         if quality is None and loaded.image_format == "JPEG" and loaded.quantization:
             save_kwargs["qtables"] = loaded.quantization
             save_kwargs["subsampling"] = loaded.sampling
-        save_kwargs["quality"] = quality if quality is not None else 90
+        else:
+            # Never beside qtables: Pillow would scale the source's own tables by it and nearly double the file.
+            save_kwargs["quality"] = quality if quality is not None else 90
     elif target == "WEBP":
         save_kwargs["quality"] = quality if quality is not None else 90
     if len(prepared) > 1:
@@ -544,6 +550,93 @@ def _rewrite_jpeg_density(content: bytes, x: int, y: int, unit_code: int, exif: 
     if len(body) > FileConverterEngine.MAX_RESIZE_OUTPUT_BYTES:
         raise ImageOutputLimitError("Density output exceeds the supported limit.")
     return bytes(body)
+
+
+def _jpeg_picture_end(content: bytes) -> int:
+    """Offset just after EOI. Phones append more pictures there (depth, motion), each with its own details."""
+    position = _sos_offset(content)
+    while position + 2 <= len(content):
+        if content[position] != 0xFF:
+            position += 1
+            continue
+        marker = content[position + 1]
+        if marker == JPEG_EOI:
+            return position + 2
+        if marker == 0xFF:
+            position += 1
+        elif marker == 0x00 or marker == 0x01 or 0xD0 <= marker <= 0xD7:
+            position += 2
+        else:
+            position += 2 + int.from_bytes(content[position + 2:position + 4], "big")
+    return len(content)
+
+
+def _strip_jpeg(content: bytes, orientation: int) -> bytes:
+    body = bytearray(JPEG_SOI)
+    if orientation != 1:
+        # The one kept tag: without it a turned photo would show on its side.
+        exif = Image.Exif()
+        exif[EXIF_ORIENTATION] = orientation
+        payload = exif.tobytes()
+        payload = payload if payload.startswith(EXIF_HEADER) else EXIF_HEADER + payload
+        body += bytes([0xFF, JPEG_APP1]) + (len(payload) + 2).to_bytes(2, "big") + payload
+    for marker, payload in _jpeg_segments(content):
+        keep = (
+            (marker == JPEG_APP0 and payload.startswith(b"JFIF\x00"))
+            or (marker == JPEG_APP2 and payload.startswith(b"ICC_PROFILE\x00"))
+            or (marker == JPEG_APP14 and payload.startswith(b"Adobe"))
+            or not (JPEG_APP0 <= marker <= 0xEF or marker == JPEG_COM)
+        )
+        if keep:
+            body += bytes([0xFF, marker]) + (len(payload) + 2).to_bytes(2, "big") + payload
+    return bytes(body + content[_sos_offset(content):_jpeg_picture_end(content)])
+
+
+def _strip_png(content: bytes) -> bytes:
+    body, position = bytearray(content[:8]), 8
+    while position + 12 <= len(content):
+        end = position + 12 + int.from_bytes(content[position:position + 4], "big")
+        kind = content[position + 4:position + 8]
+        if kind not in {b"tEXt", b"zTXt", b"iTXt", b"eXIf", b"tIME"}:
+            body += content[position:end]
+        position = end
+        if kind == b"IEND":
+            break
+    return bytes(body)
+
+
+def _strip_webp(content: bytes) -> bytes:
+    body, position = bytearray(b"WEBP"), 12
+    end_of_file = min(len(content), 8 + int.from_bytes(content[4:8], "little"))
+    while position + 8 <= end_of_file:
+        size = int.from_bytes(content[position + 4:position + 8], "little")
+        end = position + 8 + size + size % 2
+        kind = content[position:position + 4]
+        if kind == b"VP8X":
+            # Bits 0x08 and 0x04 announce the EXIF and XMP chunks dropped below.
+            body += content[position:position + 8] + bytes([content[position + 8] & ~0x0C]) + content[position + 9:end]
+        elif kind in {b"VP8 ", b"VP8L", b"ALPH", b"ANIM", b"ANMF", b"ICCP"}:
+            body += content[position:end]
+        position = end
+    return b"RIFF" + len(body).to_bytes(4, "little") + bytes(body)
+
+
+def _unencoded_copy(content: bytes, image_format: str, exif_raw: bytes | None, strip_metadata: bool) -> bytes | None:
+    """The source without a new encode: as it is, or with only its hidden details taken out. None when that needs one."""
+    orientation = _exif_from_bytes(exif_raw).get(EXIF_ORIENTATION, 1)
+    if image_format == "JPEG":
+        if not strip_metadata:
+            return content
+        return _strip_jpeg(content, orientation if orientation in range(1, 9) else 1)
+    if orientation != 1:
+        return None  # These encode without loss, so the turn goes into the pixels as before.
+    if not strip_metadata:
+        return content
+    return {"PNG": _strip_png, "WEBP": _strip_webp}.get(image_format, lambda _content: None)(content)
+
+
+def _changes_pixels(op: RenditionOp, size: tuple[int, int]) -> bool:
+    return not _is_noop(op) and not (op.kind == "resize" and max(size) <= op.width)
 
 
 METADATA_FIELDS = (
@@ -776,7 +869,7 @@ class ImageToolsEngine:
             draft_size = (preview_max_edge, preview_max_edge) if preview_max_edge is not None else None
             loaded = _load_frames(source, draft_size=draft_size)
 
-            if not any(not _is_noop(op) for op in pixel_ops) and density_op is not None and target == "JPEG" and loaded.image_format == "JPEG" and not strip_metadata:
+            if not any(_changes_pixels(op, loaded.original_size) for op in pixel_ops) and density_op is not None and target == "JPEG" and loaded.image_format == "JPEG" and not strip_metadata:
                 exif = _exif_from_bytes(loaded.exif_raw)
                 encoded = _rewrite_jpeg_density(
                     content, density_op.x, density_op.y, 1 if density_op.unit == "inch" else 2, exif,
@@ -790,14 +883,30 @@ class ImageToolsEngine:
             if not any(not _is_noop(op) for op in pixel_ops):
                 for frame in loaded.frames:
                     _reserve(budget, frame.width * frame.height)
+            copy = None
+            if (
+                preview_max_edge is None and density_op is None and target == loaded.image_format
+                and not any(_changes_pixels(op, loaded.original_size) for op in pixel_ops)
+            ):
+                copy = _unencoded_copy(content, loaded.image_format, loaded.exif_raw, strip_metadata)
             frames, border_fill = _render_pixels(loaded, pixel_ops, preview_max_edge, budget)
             warnings = list(loaded.warnings)
             density = _density_tuple(density_op) if density_op is not None else None
-            encoded = _encode_frames(loaded, frames, target, quality, density, border_fill, warnings, strip_metadata)
+            encoded = copy if copy is not None and quality is None else _encode_frames(
+                loaded, frames, target, quality, density, border_fill, warnings, strip_metadata,
+            )
+            if copy is not None and len(copy) < len(encoded):
+                encoded = copy  # Encoding the same picture again only made it bigger.
             width, height = frames[0].size
             return Rendition(
                 encoded, OUTPUT_EXTENSIONS[target], MEDIA_TYPES[target], width, height, density, tuple(warnings),
             )
+
+    @staticmethod
+    def without_details(content: bytes) -> bytes | None:
+        """The same picture without its hidden details and without a new encode, or None when that is not possible."""
+        with _open_source(content) as source:
+            return _unencoded_copy(content, (source.format or "").upper(), source.info.get("exif"), True)
 
     @staticmethod
     def render_rendition_batch(

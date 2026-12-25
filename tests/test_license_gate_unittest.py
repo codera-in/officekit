@@ -234,6 +234,8 @@ def test_exempt_list_is_exactly_the_documented_set():
 
 
 FREE_CALCULATOR_ROUTES = {
+    # Download… of any calculator's answer (owner decision 2026-12-20).
+    ("POST", "/api/export/result"),
     ("POST", "/api/calculator/break-even"),
     ("POST", "/api/calculator/compound-interest"),
     ("POST", "/api/calculator/depreciation"),
@@ -335,7 +337,6 @@ CLIPBOARD_ROUTES = {
 # these stay gated until the owner decides; see the S3 notes in the LLD.
 SHARED_WITH_PAID_ROUTES = {
     ("POST", "/api/crypto/hashes"),
-    ("POST", "/api/export/result"),
     # The Markdown view's PDF download shares the paid PDF tools' document route.
     ("POST", "/api/pdf/document-pdfs"),
     ("POST", "/api/pdf/document-pdfs/previews"),
@@ -346,7 +347,7 @@ SHARED_WITH_PAID_ROUTES = {
 # with every route gated. A new tool in a free category fails the coverage test until it is added.
 FREE_CATEGORIES = {"Calculators", "Unit Converters", "Developer & network"}
 TOOL_ROUTES = {
-    "loan_emi": {("POST", "/api/calculator/loan-emi")},
+    "loan_emi": {("POST", "/api/calculator/loan-emi"), ("POST", "/api/export/result")},
     "compound_interest": {("POST", "/api/calculator/compound-interest")},
     "vat_salestax": {("POST", "/api/calculator/vat-sales-tax")},
     "freelance_rate": {("POST", "/api/calculator/freelance-rate")},
@@ -451,10 +452,18 @@ FREE_OUTSIDE_FREE_CATEGORY = {"qr_generator"}
 # Catalog metadata (names and categories only) that every locked screen needs to render.
 FREE_CATALOG_ROUTES = {("GET", "/api/tools/search")}
 
+# Start's This Mac readings: looking is free, acting (Quit, scans, cleanup) is paid. Owner decision 2026-12-19.
+FREE_READING_ROUTES = {
+    ("GET", "/api/system/metrics"),
+    ("GET", "/api/system/info"),
+    ("GET", "/api/system/processes"),
+    ("GET", "/api/storage-scans/latest"),
+}
+
 
 def test_free_list_is_exactly_the_documented_set():
     assert gate.FREE_ROUTES == frozenset(
-        FREE_CALCULATOR_ROUTES | FREE_CONVERTER_ROUTES | FREE_DEVELOPER_ROUTES | FREE_CATALOG_ROUTES
+        FREE_CALCULATOR_ROUTES | FREE_CONVERTER_ROUTES | FREE_DEVELOPER_ROUTES | FREE_CATALOG_ROUTES | FREE_READING_ROUTES
     )
 
 
@@ -470,13 +479,28 @@ def test_every_free_category_tool_is_tied_to_its_backend_routes():
         else:
             assert routes <= gate.FREE_ROUTES, tool_id
     free_tool_routes = set().union(*(r for t, r in TOOL_ROUTES.items() if t not in PAID_DESPITE_FREE_CATEGORY))
-    assert gate.FREE_ROUTES - free_tool_routes == FREE_CATALOG_ROUTES
+    assert gate.FREE_ROUTES - free_tool_routes == FREE_CATALOG_ROUTES | FREE_READING_ROUTES
 
 
 def test_clipboard_routes_are_gated_not_free():
     assert CLIPBOARD_ROUTES.isdisjoint(gate.FREE_ROUTES)
     assert CLIPBOARD_ROUTES <= set(gate.ROUTE_FEATURES)
     assert not any(route[1].startswith("/api/clipboard/") for route in gate.FREE_ROUTES)
+
+
+def test_start_readings_are_free_and_acting_on_them_stays_paid():
+    for method, path in FREE_READING_ROUTES:
+        assert gate.is_free_route(path, method), path
+        assert (method, path) not in gate.ROUTE_FEATURES, path
+    for method, path in [
+        ("POST", "/api/system/processes/terminate"),
+        ("POST", "/api/storage-scans"),
+        ("GET", "/api/storage-scans/s1"),
+        ("POST", "/api/storage-cleanup-plans"),
+        ("GET", "/api/system/resources"),
+    ]:
+        assert not gate.is_free_route(path, method), path
+        assert gate.match_route(gate.ROUTE_FEATURES, method, path) is not gate.NO_MATCH, path
 
 
 def test_free_routes_exclude_every_route_shared_with_a_paid_tool():
@@ -640,7 +664,7 @@ def test_locked_app_returns_license_required_for_paid_routes(client, locked):
 
 
 def test_locked_app_gates_every_method_and_unknown_api_paths(client, locked):
-    assert client.get("/api/system/info").status_code == 403
+    assert client.get("/api/system/resources").status_code == 403
     assert client.delete("/api/workspaces/abc").status_code == 403
     assert client.get("/api/not-a-route").json()["error"]["code"] == "license_required"
 
@@ -690,7 +714,7 @@ def test_free_routes_stay_free_when_the_entitlement_has_expired(client, locked):
     locked.install("paid", [], 60)
     clock.now += 61
     assert client.get("/api/units/catalog").status_code == 200
-    assert client.get("/api/system/info").json()["error"]["code"] == "license_required"
+    assert client.get("/api/system/resources").json()["error"]["code"] == "license_required"
 
 
 def test_free_classification_is_per_method_and_exact_path(client, locked):
@@ -702,7 +726,12 @@ def test_free_classification_is_per_method_and_exact_path(client, locked):
 
 def test_routes_shared_with_paid_tools_stay_gated(client, locked):
     assert client.post("/api/crypto/hashes", json={"text": "a"}).json()["error"]["code"] == "license_required"
-    assert client.post("/api/export/result", json={}).json()["error"]["code"] == "license_required"
+
+
+def test_a_free_calculator_result_downloads_without_a_licence(client, locked):
+    # Owner decision 2026-12-20: every part of a free tool works without a key. The export route only
+    # renders calculator results, and every calculator is free. 422 is the route's own validation.
+    assert client.post("/api/export/result", json={}).status_code == 422
 
 
 def test_tool_catalog_listing_is_free_so_a_locked_app_can_render_free_and_locked_tools(client, locked):
@@ -723,13 +752,13 @@ def test_options_preflight_is_not_gated(client, locked):
 def test_head_on_a_gated_route_is_403_because_the_gate_runs_before_routing(client, locked):
     # Intentional: the gate classifies by (method, path) before Starlette routing, so an unlisted
     # method such as HEAD is gated (fail closed) instead of answering 405, even on a free route.
-    for path in ("/api/system/info", "/api/units/catalog"):
+    for path in ("/api/system/resources", "/api/units/catalog"):
         response = client.head(path)
         assert response.status_code == 403
     assert client.get("/api/units/catalog").status_code == 200
 
 
-@pytest.mark.parametrize("path", ["/api/pdf/merge", "/api/system/info"])
+@pytest.mark.parametrize("path", ["/api/pdf/merge", "/api/system/resources"])
 def test_gate_rejection_carries_cors_headers_for_a_trusted_origin(client, locked, path):
     # The webview is cross-origin to the loopback sidecar; without Access-Control-Allow-Origin on
     # the 403 the browser hides the body and the licence prompt never fires.
@@ -740,16 +769,16 @@ def test_gate_rejection_carries_cors_headers_for_a_trusted_origin(client, locked
 
 
 def test_feature_rejection_carries_cors_headers_for_a_trusted_origin(client, locked, monkeypatch):
-    monkeypatch.setitem(gate.ROUTE_FEATURES, ("GET", "/api/system/info"), "units.secret")
+    monkeypatch.setitem(gate.ROUTE_FEATURES, ("GET", "/api/system/resources"), "units.secret")
     locked.install("paid", ["other"], 60)
-    response = client.get("/api/system/info", headers={"origin": "http://tauri.localhost"})
+    response = client.get("/api/system/resources", headers={"origin": "http://tauri.localhost"})
     assert response.json()["error"]["code"] == "feature_not_licensed"
     assert response.headers["access-control-allow-origin"] == "http://tauri.localhost"
 
 
 def test_authentication_rejection_carries_cors_headers_for_a_trusted_origin(client, locked, monkeypatch):
     monkeypatch.setattr(api, "API_AUTH_TOKEN", API_TOKEN)
-    response = client.get("/api/system/info", headers={"origin": "tauri://localhost"})
+    response = client.get("/api/system/resources", headers={"origin": "tauri://localhost"})
     assert response.status_code == 401
     assert response.headers["access-control-allow-origin"] == "tauri://localhost"
 
@@ -771,34 +800,34 @@ def test_cors_is_the_outermost_middleware():
 
 def test_a_live_entitlement_opens_paid_routes(client, locked):
     locked.install("paid", [], 60)
-    assert client.get("/api/system/info").status_code == 200
+    assert client.get("/api/system/resources").status_code == 200
 
 
 def test_dev_unlock_opens_paid_routes_without_an_entitlement(client, locked, monkeypatch):
-    assert client.get("/api/system/info").status_code == 403
+    assert client.get("/api/system/resources").status_code == 403
     monkeypatch.setattr(api, "DEV_UNLOCK", True)
-    assert client.get("/api/system/info").status_code == 200
+    assert client.get("/api/system/resources").status_code == 200
 
 
 def test_dev_unlock_does_not_skip_authentication(client, locked, monkeypatch):
     monkeypatch.setattr(api, "DEV_UNLOCK", True)
     monkeypatch.setattr(api, "API_AUTH_TOKEN", API_TOKEN)
-    assert client.get("/api/system/info").status_code == 401
+    assert client.get("/api/system/resources").status_code == 401
 
 
 def test_an_expired_entitlement_closes_the_gate_again(client, locked):
     clock = FakeClock()
     locked._clock = clock
     locked.install("paid", [], 60)
-    assert client.get("/api/system/info").status_code == 200
+    assert client.get("/api/system/resources").status_code == 200
     clock.now += 61
-    assert client.get("/api/system/info").json()["error"]["code"] == "license_required"
+    assert client.get("/api/system/resources").json()["error"]["code"] == "license_required"
 
 
 def test_feature_bound_route_without_the_feature_is_forbidden_without_detail(client, locked, monkeypatch):
-    monkeypatch.setitem(gate.ROUTE_FEATURES, ("GET", "/api/system/info"), "units.secret")
+    monkeypatch.setitem(gate.ROUTE_FEATURES, ("GET", "/api/system/resources"), "units.secret")
     locked.install("paid", ["other"], 60)
-    response = client.get("/api/system/info")
+    response = client.get("/api/system/resources")
     assert response.status_code == 403
     assert response.json() == {"error": {
         "code": "feature_not_licensed",
@@ -806,20 +835,20 @@ def test_feature_bound_route_without_the_feature_is_forbidden_without_detail(cli
     }}
     assert "units.secret" not in response.text
     locked.install("paid", ["units.secret"], 60)
-    assert client.get("/api/system/info").status_code == 200
+    assert client.get("/api/system/resources").status_code == 200
 
 
 def test_gate_runs_after_authentication(client, locked, monkeypatch):
     monkeypatch.setattr(api, "API_AUTH_TOKEN", API_TOKEN)
-    assert client.get("/api/system/info").status_code == 401
+    assert client.get("/api/system/resources").status_code == 401
     bearer = {"authorization": f"Bearer {API_TOKEN}"}
-    assert client.get("/api/system/info", headers=bearer).json()["error"]["code"] == "license_required"
+    assert client.get("/api/system/resources", headers=bearer).json()["error"]["code"] == "license_required"
 
 
 def test_gate_cannot_be_disabled_by_environment_or_headers(client, locked, monkeypatch):
     for name in ("OFFICEKIT_LICENSE_GATE", "OFFICEKIT_DISABLE_LICENSE_GATE", "OFFICEKIT_DEV", "OFFICEKIT_RELEASE_PROFILE"):
         monkeypatch.setenv(name, "off")
-    response = client.get("/api/system/info", headers={"x-officekit-license-gate": "off"})
+    response = client.get("/api/system/resources", headers={"x-officekit-license-gate": "off"})
     assert response.status_code == 403
 
 
@@ -904,7 +933,7 @@ def test_status_never_contains_the_grant_token(client, locked):
 def test_put_installs_the_entitlement_and_status_reflects_it(client, locked):
     assert put(client, body()).status_code == 204
     assert client.get("/api/license/status").json()["features"] == ["image.convert", "pdf.merge"]
-    assert client.get("/api/system/info").status_code == 200
+    assert client.get("/api/system/resources").status_code == 200
 
 
 def test_put_replaces_the_previous_entitlement(client, locked):
@@ -918,7 +947,7 @@ def test_delete_clears_the_entitlement_and_is_idempotent(client, locked):
     headers = {gate.NATIVE_GRANT_HEADER: GRANT}
     assert client.delete("/api/license/entitlement", headers=headers).status_code == 204
     assert client.delete("/api/license/entitlement", headers=headers).status_code == 204
-    assert client.get("/api/system/info").json()["error"]["code"] == "license_required"
+    assert client.get("/api/system/resources").json()["error"]["code"] == "license_required"
 
 
 @pytest.mark.parametrize("token", [None, "", "wrong" * 10, "g" * 41])

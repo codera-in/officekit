@@ -1,0 +1,31 @@
+/* Invoices (Phase D6b): 1.0.190's workbench keeps its own stylesheet (assets/officekit-slice-invoices.css). Here its
+   --ok-* tokens and the shared classes it relied on in the old page (btn-primary, input, select, textarea, modal, the
+   action dock) are mapped onto the prototype's tokens, so it reads as the prototype in light and dark. */
+.ok-invoices{
+  --ok-text:var(--ink);--ok-muted:var(--ink-2);--ok-line:var(--line);--ok-hairline:var(--line);--ok-control-line:var(--line-2);
+  --ok-accent:var(--accent-ink);--ok-accent-wash:var(--accent-soft);--ok-on-accent:var(--primary-fg);
+  --ok-error:var(--bad);--ok-error-wash:var(--bad-soft);--ok-warning:var(--warn);--ok-warning-wash:var(--warn-soft);
+  --ok-success:var(--ok);--ok-success-wash:var(--ok-soft);
+  --ok-surface:var(--raised);--ok-surface-opaque:var(--card);--ok-surface-raised:var(--card);--ok-canvas:var(--page);
+  --ok-shadow:var(--shadow);--ok-radius-control:8px;
+  --ok-space-1:4px;--ok-space-2:8px;--ok-space-3:12px;--ok-space-4:16px;--ok-space-5:20px;--ok-space-6:24px;
+  --ok-text-xs:11.5px;--ok-text-sm:13px;--ok-text-base:14px;--ok-text-lg:17px;
+  font-family:var(--font);
+}
+.ok-invoices.hidden{display:none}
+.ok-invoices h1.ok-inv-title,.ok-invoices h1.ok-inv-card-title{font-family:var(--display)}
+.ok-invoices :is(input.input,select.select,textarea.textarea){height:34px;padding:0 10px;border-radius:8px;border:0;background:var(--card);color:var(--ink);font-size:13.5px;box-shadow:inset 0 0 0 1px var(--line-2);outline:0}
+.ok-invoices textarea.textarea{height:auto;padding:8px 10px;resize:vertical}
+.ok-invoices :is(input.input,select.select,textarea.textarea):focus{box-shadow:inset 0 0 0 1px var(--accent),0 0 0 3px var(--accent-soft)}
+.ok-invoices input[type=checkbox]{accent-color:var(--accent)}
+.ok-invoices .btn-primary{background:var(--primary-bg);color:var(--primary-fg);box-shadow:inset 0 1px 0 oklch(100% 0 0 / .16),0 1px 2px oklch(30% .15 277 / .3)}
+.ok-invoices .btn-primary:hover{background:color-mix(in oklch,var(--primary-bg),#000 8%)}
+.ok-invoices .btn:disabled{opacity:.45;pointer-events:none}
+.ok-invoices .ok-text-link{color:var(--accent-ink);text-decoration-color:var(--accent-soft)}
+.ok-invoices .mono{font-family:inherit}
+/* The workbench's bar is the page's bottom bar (the prototype's own bar is hidden on this page). */
+.ok-invoices .ok-invoice-actions:not(.ok-inv-card .ok-invoice-actions){position:sticky;bottom:0;z-index:5;display:flex;align-items:center;justify-content:flex-end;gap:10px;margin-top:16px;padding:10px 4px;border-top:1px solid var(--line);background:var(--bg)}
+.ok-invoices .ok-action-dock__status{flex:1;min-width:0;color:var(--ink-2);font-size:13px;line-height:18px}
+.ok-invoices .ok-action-dock__status[data-tone=error]{color:var(--bad)}
+.ok-invoices dialog.modal{margin:auto;border:0;padding:0;border-radius:14px;background:var(--popup);color:var(--ink);box-shadow:var(--shadow-pop)}
+.ok-invoices dialog.modal::backdrop{background:var(--scrim)}

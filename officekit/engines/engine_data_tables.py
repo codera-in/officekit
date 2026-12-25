@@ -686,17 +686,18 @@ def _apply_change_type(frame: Table, step: ChangeType) -> tuple[Table, int, int]
     return result, changed, failures
 
 
-def _dedupe_positions(frame: Table, keys: Sequence[str] | None) -> list[int]:
-    """Positions of rows that repeat an earlier row on ``keys`` (every column when ``None``)."""
+def _duplicate_groups(frame: Table, keys: Sequence[str] | None) -> list[list[int]]:
+    """Positions of rows that are the same on ``keys`` (every column when ``None``), one list per group, first row first."""
     positions = [frame.index(key) for key in keys] if keys else list(range(len(frame.columns)))
-    seen, repeats = set(), []
+    groups: dict[tuple, list[int]] = {}
     for i, row in enumerate(frame.rows):
-        key = tuple("" if is_blank(row[p]) else row[p] for p in positions)
-        if key in seen:
-            repeats.append(i)
-        else:
-            seen.add(key)
-    return repeats
+        groups.setdefault(tuple("" if is_blank(row[p]) else row[p] for p in positions), []).append(i)
+    return [group for group in groups.values() if len(group) > 1]
+
+
+def _dedupe_positions(frame: Table, keys: Sequence[str] | None) -> list[int]:
+    """Positions of rows that repeat an earlier row on ``keys``: the ones a dedupe step removes."""
+    return sorted(i for group in _duplicate_groups(frame, keys) for i in group[1:])
 
 
 def _keep(frame: Table, keep: Sequence[int]) -> Table:
@@ -988,20 +989,25 @@ def view(
     duplicates = applied.duplicates(duplicate_keys)
     blanks = applied.blanks()
     rule_failing = applied.rule_failures(rules)[1] if rules else None
-    marked = {"duplicates": duplicates, "blanks": blanks, "rule_failures": rule_failing}.get(highlight)
+    marked = {"blanks": blanks, "rule_failures": rule_failing}.get(highlight)
 
     def shown_rows() -> Table:
-        shown = _keep(frame, sorted(marked)) if marked is not None else frame
+        if highlight == "duplicates":  # whole groups, so the row that stays is seen beside the ones that go
+            shown = _keep(frame, [i for group in _duplicate_groups(frame, duplicate_keys) for i in group])
+        else:
+            shown = _keep(frame, sorted(marked)) if marked is not None else frame
         shown = filter_rows(shown, filter)
         return sort_rows(shown, sort[0], sort[1]) if sort is not None else shown
 
     view_key = (highlight, tuple(duplicate_keys or ()), tuple(rules or ()), tuple(filter or ()), sort)
     shown = applied.shown(view_key, shown_rows)
     page = slice(offset, offset + limit)
+    repeats = {frame.row_ids[i] for i in duplicates} if highlight == "duplicates" else set()
     return {
         "columns": applied.column_stats(),
         "rows": [list(row) for row in shown.rows[page]],
         "row_numbers": shown.row_ids[page],
+        "duplicate_rows": [number for number in shown.row_ids[page] if number in repeats],
         "total_rows": len(frame.rows),
         "matching_rows": len(shown.rows),
         "offset": offset,
@@ -1088,8 +1094,8 @@ def chart(
 
     ranked = sorted(groups.items(), key=lambda item: total(item[1]), reverse=True)
     kept, rest = ranked[:CHART_MAX_BARS], ranked[CHART_MAX_BARS:]
-    if kind == "line":
-        label_type = column_type(Table(("label",), [(label,) for label, _ in kept], list(range(len(kept)))), 0)
+    label_type = column_type(Table(("label",), [(label,) for label, _ in kept], list(range(len(kept)))), 0)
+    if kind == "line" or label_type == "date":  # days read in order, whatever their size
         key = _typed_key(label_type)
         kept.sort(key=lambda item: (item[0] == BLANK_LABEL, key(item[0]) if item[0] != BLANK_LABEL else 0))
     other = None

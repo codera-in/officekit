@@ -1,6 +1,8 @@
 # Screenshot Editor refresh — LLD
 
-Version: 1.0.1 · Matches the build after review round 1 (text line rule, WebP size error, rotate `quarter_turns`, picker re-parented), 2026-11-29. Earlier: 1.0.0 · 2026-11-29 · Build plan for `docs/hld/screenshot-editor-refresh.md` (HLD), acceptance SE-1 … SE-12.
+Version: 1.0.2 · Note on test files of the 1.0.190 window named here, 2026-12-25. Earlier: 1.0.1 · Matches the build after review round 1 (text line rule, WebP size error, rotate `quarter_turns`, picker re-parented), 2026-11-29. Earlier: 1.0.0 · 2026-11-29 · Build plan for `docs/hld/screenshot-editor-refresh.md` (HLD), acceptance SE-1 … SE-12.
+
+Test files (2026-12-25): tests named here that are no longer in the tree were the 1.0.190 window's. They were migrated to the redesigned window and deleted; `docs/parity/test-migration/README.md` lists each one with the test files that hold its cases now.
 
 Line numbers refer to `feat/screenshot-editor-refresh` at d96af196. Each slice is one checkpoint commit and must leave `npm test` green.
 

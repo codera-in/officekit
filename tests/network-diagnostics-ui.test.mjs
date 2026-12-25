@@ -5,43 +5,25 @@ import test from 'node:test';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 
+// Network diagnostics. The 1.0.190 network client (request and answer checks, the DNS explanations) moved unchanged
+// from the old page into ui/data/developer.js; these are the old page's tests, run on the file the app ships. What the
+// page draws is in tests/app-system-parity.test.mjs.
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 const registry = fs.readFileSync(path.join(root, 'officekit/engines/engine_comms.py'), 'utf8');
 const mock = fs.readFileSync(path.join(root, 'design/mocks/network-diagnostics-workbench.html'), 'utf8');
-const slice = fs.readFileSync(path.join(root, 'assets/officekit-slice-developer.js'), 'utf8');
-const networkPage = slice.slice(slice.indexOf('(function networkDiagnosticsPage(win)'));
+const apiSource = fs.readFileSync(path.join(root, 'ui/data/api.js'), 'utf8');
+const source = fs.readFileSync(path.join(root, 'ui/data/developer.js'), 'utf8');
 
-function extract(source, pattern, name) {
-  const match = source.match(pattern);
-  assert.ok(match?.[0], `${name} is present`);
-  return match[0];
-}
-
-const statuses = extract(html, /const OFFICEKIT_NETWORK_STATUSES = Object\.freeze\(\{[\s\S]*?\n        \}\);/, 'network status catalogue');
-const dnsTypes = extract(html, /const OFFICEKIT_DNS_RECORD_TYPES = Object\.freeze\(\[[\s\S]*?\]\);/, 'supported DNS record types');
-const selectableTypes = extract(html, /const OFFICEKIT_DNS_SELECTABLE_TYPES = Object\.freeze\(\[[\s\S]*?\]\);/, 'selectable DNS record types');
-const dkimSelector = extract(html, /const OFFICEKIT_DKIM_SELECTOR = .*;/, 'DKIM selector pattern');
-const explain = extract(html, /function officekitDnsExplain\([\s\S]*?\n        \}\n/, 'SPF and DKIM explanations');
-const exact = extract(html, /function officekitNetworkExactKeys\([\s\S]*?\n        \}/, 'strict response key validator');
-const finite = extract(html, /function officekitNetworkFinite\([\s\S]*?\n        \}/, 'finite number validator');
-const validIp = extract(html, /function officekitNetworkValidIp\([\s\S]*?\n        \}/, 'IP address validator');
-const addressFamily = extract(html, /function officekitNetworkAddressMatchesFamily\([\s\S]*?\n        \}/, 'IP family validator');
-const validRequest = extract(html, /function officekitNetworkValidRequest\([\s\S]*?\n        \}/, 'network request validator');
-const validate = extract(html, /function officekitValidateNetworkResponse\([\s\S]*?\n        \}/, 'network response validator');
-const apiUrl = extract(html, /function officekitApiUrl\(path, currentLocation = window\.location\) \{[\s\S]*?\n        \}/, 'API URL helper');
-const request = extract(html, /async function officekitNetworkRequest\([\s\S]*?\n        \}/, 'typed network client');
-const queryDns = extract(html, /async function officekitNetworkQueryDns\([\s\S]*?\n        \}/, 'DNS all-types query helper');
-
+// The client as the app loads it: ui/data/api.js (the address of the local API), then ui/data/developer.js.
 function client(fetch = async () => ({ ok: true, json: async () => ({}) })) {
-  const reader = async response => {
-    if (response.ok) return response.json();
-    const payload = await response.json();
-    throw new Error(typeof payload.detail === 'string' ? payload.detail : `OfficeKit request failed (${response.status})`);
-  };
-  const context = { Object, Number, Array, Set, URL, Error, JSON, window: { location: { protocol: 'tauri:', hostname: 'localhost' } }, fetch };
-  vm.runInNewContext(`${dnsTypes}\n${selectableTypes}\n${dkimSelector}\n${explain}\n${statuses}\n${apiUrl}\n${exact}\n${finite}\n${validIp}\n${addressFamily}\n${validRequest}\nconst officekitReadApiResponse = ${reader.toString()};\n${validate}\n${request}\n${queryDns}\nglobalThis.validate = officekitValidateNetworkResponse; globalThis.call = officekitNetworkRequest; globalThis.queryDns = officekitNetworkQueryDns; globalThis.validRequest = officekitNetworkValidRequest; globalThis.explain = officekitDnsExplain;`, context);
-  return context;
+  const window = { location: { protocol: 'tauri:', hostname: 'localhost', href: 'tauri://localhost/' }, fetch };
+  const context = { window, URL, Headers, Request, TextEncoder, Object, JSON, Error, Number, Array, Set, Map, Promise, globalThis: {} };
+  vm.runInNewContext(apiSource, context);
+  // Inside the app every request carries the shell's token (tests/test_api_origin_policy_unittest.py); here the request
+  // itself is what is read, so the client is handed the test's fetch as the old page's tests handed it theirs.
+  vm.runInNewContext(source, context);
+  const D = window.OfficeKitDeveloper;
+  return { validate: D.validResponse, call: (kind, payload) => D.request(kind, payload, fetch), queryDns: D.queryDns, validRequest: D.validRequest, explain: D.explain, types: D.RECORD_TYPES };
 }
 
 const dns = (status, records = []) => ({ hostname: 'example.com', record_type: 'A', status, records, truncated: false, nameserver: null, duration_ms: 18 });
@@ -57,26 +39,11 @@ test('network mock contrasts API-only state and a responsive user-triggered work
   assert.match(mock, /@media\(max-width:620px\)/);
 });
 
-test('DNS, ping and interface tools are catalogued and route to the one Network diagnostics page', () => {
-  const destinations = extract(html, /const OFFICEKIT_TOOL_DESTINATIONS = Object\.freeze\(\{[\s\S]*?\n        \}\);/, 'stable tool destinations');
-  const expected = {
-    network_dns: "network_dns: { tab: 'network', focusId: 'network-host-input' }",
-    network_ping: "network_ping: { tab: 'network', focusId: 'network-host-input' }",
-    network_interfaces: "network_interfaces: { tab: 'network', focusId: 'network-tab-mac' }",
-  };
-  for (const [id, route] of Object.entries(expected)) {
+test('DNS, ping and interface tools are catalogued with their search words', () => {
+  for (const id of ['network_dns', 'network_ping', 'network_interfaces']) {
     assert.ok(registry.includes(`"id": "${id}"`));
     assert.match(registry, new RegExp(`"${id}":[^\\n]+\\[(?:[^\\]]+)\\]`));
-    assert.ok(destinations.includes(route));
   }
-  // One host field, two sections and one counted button: the old three forms and their Run buttons are gone.
-  for (const id of ['network-host-form', 'network-host-input', 'network-tab-host', 'network-tab-mac', 'network-panel-host', 'network-panel-mac', 'network-copy']) assert.match(html, new RegExp(`id="${id}"`));
-  for (const id of ['network-dns-form', 'network-ping-form', 'network-interfaces-run', 'network-dns-run', 'network-ping-run', 'network-interfaces-show-addresses']) assert.doesNotMatch(html, new RegExp(`id="${id}"`));
-  const pageStart = html.indexOf('<section id="tab-network"');
-  const page = html.slice(pageStart, html.indexOf('</footer>', pageStart));
-  assert.equal([...page.matchAll(/<button\b[^>]*class="btn\b/g)].length, 1, 'only Copy report is a counted button');
-  assert.match(slice, /win\.officekitSelectNetworkSection = selectSection;/);
-  assert.match(slice, /win\.officekitNetworkSectionFor = sectionFor;/);
 });
 
 test('network client uses only declared POST routes and validates responses before returning', async () => {
@@ -125,7 +92,6 @@ test('DNS accepts CNAME and NS target names as plain strings', () => {
     assert.equal(c.validate('dns', { ...dns('success', ['ns1.example.com']), record_type: type }, request), true, type);
     assert.equal(c.validate('dns', { ...dns('success', [{ preference: 1, exchange: 'x' }]), record_type: type }, request), false, type);
   }
-  assert.match(html, /<option value="CNAME">CNAME · alias<\/option><option value="NS">NS · name servers<\/option>/);
 });
 
 test('DKIM needs a valid selector and SPF does not take one', async () => {
@@ -140,8 +106,6 @@ test('DKIM needs a valid selector and SPF does not take one', async () => {
   await c.queryDns({ hostname: 'example.com', recordType: 'DKIM', selector: ' Google ', timeoutSeconds: 3 }, async (kind, payload) => { calls.push(payload); return {}; });
   assert.equal(calls[0].selector, 'google');
   await assert.rejects(c.queryDns({ hostname: 'example.com', recordType: 'DKIM', selector: '', timeoutSeconds: 3 }), /selector/);
-  assert.match(html, /<option value="SPF">SPF · who may send email<\/option><option value="DKIM">DKIM · email signing key<\/option>/);
-  assert.match(networkPage, /dnsType\.value !== 'DKIM'/);
 });
 
 test('SPF and DKIM results are explained in plain language', () => {
@@ -195,14 +159,6 @@ test('TXT records are parsed one by one and MX priorities are explained', () => 
   assert.match(c.explain('CNAME', { records: ['edge.example.com'] }).intro, /alias/);
 });
 
-test('the DNS server presets are Cloudflare, Google and OpenDNS and only fill the IP box', () => {
-  for (const ip of ['1.1.1.1', '8.8.8.8', '208.67.222.222']) {
-    assert.match(html, new RegExp(`<option value="${ip.replaceAll('.', '\\.')}">`));
-  }
-  assert.match(html, /id="network-dns-resolver-preset"/);
-  assert.match(networkPage, /preset\.value !== 'custom'\) server\.value = preset\.value/);
-});
-
 test('All DNS type option issues six validated requests and preserves partial failures', async () => {
   const c = client();
   const calls = [];
@@ -212,10 +168,10 @@ test('All DNS type option issues six validated requests and preserves partial fa
     return { record_type: payload.record_type, hostname: payload.hostname };
   });
   assert.deepEqual(calls.map(call => call.payload.record_type), ['A', 'AAAA', 'CNAME', 'NS', 'MX', 'TXT']);
+  assert.deepEqual([...c.types], ['A', 'AAAA', 'CNAME', 'NS', 'MX', 'TXT']);
   assert.ok(calls.every(call => call.kind === 'dns' && call.payload.nameserver === '1.1.1.1' && call.payload.timeout_seconds === 2));
   assert.deepEqual(JSON.parse(JSON.stringify(outcomes.map(outcome => outcome.status))), ['fulfilled', 'rejected', 'fulfilled', 'fulfilled', 'fulfilled', 'fulfilled']);
   await assert.rejects(c.queryDns({ hostname: 'example.com', recordType: 'ANY', timeoutSeconds: 2 }), /inputs are invalid/);
-  assert.match(html, /<option value="ALL">All record types<\/option>/);
 });
 
 test('ping validates every terminal status and reconciles packet counts, loss and latency', () => {
@@ -265,9 +221,4 @@ test('the active connection is validated: exact keys, real IPs, and nothing extr
   const hidden = { ...interfaceResult(false), active: { ...good } };
   assert.equal(c.validate('interfaces', hidden, { include_addresses: false }), false, 'router and DNS servers need the opt-in');
   assert.equal(c.validate('interfaces', { ...hidden, active: { ...good, router: null, dns_servers: [] } }, { include_addresses: false }), true);
-});
-
-test('network page renders untrusted host and record text as text, never markup', () => {
-  assert.doesNotMatch(networkPage, /innerHTML|insertAdjacentHTML|outerHTML/);
-  assert.match(networkPage, /node\.textContent = value/);
 });

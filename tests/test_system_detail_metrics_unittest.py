@@ -118,7 +118,7 @@ def make_service(clock, cpu_times, disk_io, **providers):
     defaults.update(providers)
     return SystemMetricsService(
         resource_service=resource,
-        disk_provider=Mock(return_value=SimpleNamespace(percent=50, used=500, total=1000)),
+        disk_provider=Mock(return_value=SimpleNamespace(used=300, free=500, total=1000)),
         monotonic_clock=clock,
         wall_clock=lambda: 1_000_000.0,
         cpu_times_provider=cpu_times,
@@ -273,8 +273,8 @@ def test_gpu_info_and_bluetooth_and_battery_extras_are_parsed_and_bounded(monkey
     assert macos_gpu_info(lambda *a, **k: SimpleNamespace(stdout="nothing")) is None
     devices = [{"Product": "Trackpad", "BatteryPercent": 92}, {"Product": "Bad", "BatteryPercent": 400}, {"BatteryPercent": 5}]
     assert macos_bluetooth_batteries(lambda *a, **k: SimpleNamespace(stdout=plistlib.dumps(devices))) == [{"name": "Trackpad", "percent": 92}]
-    record = {"IsCharging": True, "Voltage": 12000, "Amperage": 2**64 - 1500, "Temperature": 3050, "AdapterDetails": {"Watts": 96}, "CycleCount": 3}
+    record = {"IsCharging": False, "Voltage": 12000, "Amperage": 2**64 - 1500, "Temperature": 3050, "AdapterDetails": {"Watts": 96}, "CycleCount": 3}
     def run(command, **_kwargs):
-        return SimpleNamespace(stdout=plistlib.dumps([record]) if command[0].endswith("ioreg") else "Now drawing from AC Power" + chr(10) + "-InternalBattery-0 80%; charging; 1:00 remaining" + chr(10))
+        return SimpleNamespace(stdout=plistlib.dumps([record]) if command[0].endswith("ioreg") else "Now drawing from Battery Power" + chr(10) + "-InternalBattery-0 80%; discharging; 1:00 remaining" + chr(10))
     battery = macos_battery_metrics(run)
     assert (battery["adapter_watts"], battery["voltage_v"], battery["current_a"], battery["power_w"], battery["temperature_c"]) == (96, 12.0, -1.5, -18.0, 30.5)

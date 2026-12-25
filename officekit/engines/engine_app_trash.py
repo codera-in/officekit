@@ -7,6 +7,7 @@ times); folders are checked by device and inode only, because apps keep writing 
 import bisect
 import ctypes
 import datetime
+import errno
 import os
 import stat
 import subprocess
@@ -19,6 +20,10 @@ LSOF_ENV = {'PATH': '/usr/bin:/bin:/usr/sbin:/sbin', 'LANG': 'C'}
 LSOF_TIMEOUT_SECONDS = 30
 # APFS and HFS+ allow 255 bytes per name; the Trash name adds a 37-byte unique prefix.
 NAME_MAX_BYTES = 255
+
+
+class ItemOpenError(ValueError):
+    """Some process has the item, or a file inside it, open."""
 
 
 class OpenFiles:
@@ -72,7 +77,9 @@ def lsof_snapshot(executable=LSOF, runner=subprocess.run):
     if not os.path.isfile(executable):
         raise ValueError('In-use file detection is unavailable')
     try:
-        result = runner([executable, '-Fn', '-w', '-u', str(os.getuid())], stdout=subprocess.PIPE,
+        # -n -P: no host or port name lookups. Without them one run waits on DNS for every open connection (5-10 s
+        # measured on a busy Mac against 0.1 s), and the cleanup asks before each folder.
+        result = runner([executable, '-n', '-P', '-Fn', '-w', '-u', str(os.getuid())], stdout=subprocess.PIPE,
                         stderr=subprocess.PIPE, shell=False, timeout=LSOF_TIMEOUT_SECONDS, check=False, env=LSOF_ENV)
     except (OSError, subprocess.TimeoutExpired) as error:
         raise ValueError('In-use detection was inconclusive') from error
@@ -126,22 +133,39 @@ def move_to_trash(path, expected, *, home, ledger, open_files, size, rename=_ren
         if os.fstat(trash_fd).st_dev != value.st_dev or os.fstat(trash_fd).st_uid != os.getuid():
             raise ValueError('Trash is not on the same owned volume')
         if open_files.holds(os.path.realpath(path)):
-            raise ValueError('File is open')
+            raise ItemOpenError('File is open')
         quarantine = '.officekit-trash-' + str(uuid.uuid4())
         exclusive_rename(name, quarantine, parent_fd)
         try:
             moved = os.stat(quarantine, dir_fd=parent_fd, follow_symlinks=False)
             if identity(moved)[:2] != identity(value)[:2]:
                 raise FileExistsError('Candidate replaced during cleanup')
-            destination = _trash_name(name)
             # The move and its record share one critical section. Once the move has happened, a record failure must
             # not roll it back: the item is in the Trash either way, and the caller reports it as not restorable.
             with ledger.lock:
-                rename(quarantine, destination, parent_fd, trash_fd)
+                for destination in _trash_names(name):
+                    try:
+                        rename(quarantine, destination, parent_fd, trash_fd)
+                        break
+                    except FileExistsError:
+                        continue  # Something with that name is in the Trash already: the next name.
+                else:
+                    raise OSError(errno.EEXIST, 'No free name in the Trash')
                 return remember(path, name, destination, parent_fd, trash_fd, size)
         except Exception:
             exclusive_rename(quarantine, name, parent_fd)
             raise
+
+
+def _trash_names(name):
+    """Names to try in the Trash: its own, then "Budget 2.pdf", "Budget 3.pdf"…, then one that is always free."""
+    yield name
+    stem, suffix = os.path.splitext(name)
+    for number in range(2, 20):
+        numbered = f'{stem} {number}{suffix}'
+        if len(os.fsencode(numbered)) <= NAME_MAX_BYTES:
+            yield numbered
+    yield _trash_name(name)
 
 
 def _trash_name(name):

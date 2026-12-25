@@ -168,46 +168,26 @@ pub struct Volume {
     pub available: u64,
 }
 
-/// The space used on the volume holding `path`. APFS volumes share one pool, so the used part is asked for by
-/// name; free space subtracted from the total would count the other volumes too.
+/// The space on the volume holding `path`. APFS volumes share one pool, so everything that is not free is in use,
+/// macOS itself included: one volume's own part would promise free space that is not there.
 pub fn volume(path: &str) -> Option<Volume> {
-    #[repr(C, packed(4))]
-    struct Answer {
-        length: u32,
-        used: u64,
-    }
     let path = CString::new(path).ok()?;
-    // SAFETY: both structs are zeroed plain data, the path is a C string and the sizes are the structs' own.
-    unsafe {
+    // SAFETY: the struct is zeroed plain data and the path is a C string.
+    let stats = unsafe {
         let mut stats: libc::statfs = zeroed();
         if libc::statfs(path.as_ptr(), &mut stats) != 0 {
             return None;
         }
-        let block = u64::from(stats.f_bsize);
-        let total = stats.f_blocks.checked_mul(block)?;
-        let mut wanted: libc::attrlist = zeroed();
-        wanted.bitmapcount = libc::ATTR_BIT_MAP_COUNT;
-        wanted.volattr = libc::ATTR_VOL_INFO | libc::ATTR_VOL_SPACEUSED;
-        let mut answer: Answer = zeroed();
-        let status = libc::getattrlist(
-            path.as_ptr(),
-            (&raw mut wanted).cast(),
-            (&raw mut answer).cast(),
-            size_of::<Answer>(),
-            0,
-        );
-        let complete = status == 0 && answer.length as usize == size_of::<Answer>();
-        let used = if complete {
-            answer.used
-        } else {
-            total.checked_sub(stats.f_bfree.checked_mul(block)?)?
-        };
-        Some(Volume {
-            used,
-            total,
-            available: stats.f_bavail.checked_mul(block)?,
-        })
-    }
+        stats
+    };
+    let block = u64::from(stats.f_bsize);
+    let total = stats.f_blocks.checked_mul(block)?;
+    let available = stats.f_bavail.checked_mul(block)?;
+    Some(Volume {
+        used: total.checked_sub(available)?,
+        total,
+        available,
+    })
 }
 
 /// Mount points of volumes on a real device.
@@ -523,6 +503,7 @@ mod tests {
             .or_else(|| volume("/"))
             .unwrap();
         assert!(data.used > 0 && data.used < data.total, "{data:?}");
+        assert_eq!(data.used + data.available, data.total);
         assert!(mount_points().contains(&"/".to_owned()));
         assert!(interfaces().unwrap().contains_key("lo0"));
         assert_eq!(ipv4_addresses()["lo0"], "127.0.0.1");

@@ -26,7 +26,7 @@ function fixture(version) {
   fs.writeFileSync(path.join(root, 'src-tauri', 'tauri.conf.json'), JSON.stringify({ productName: 'OfficeKit', version }, null, 2) + '\n');
   fs.writeFileSync(path.join(root, 'src-tauri', 'Cargo.toml'), `[package]\nname = "officekit"\nversion = "${version}"\n\n[dependencies]\nserde = { version = "1.0.0" }\n`);
   fs.writeFileSync(path.join(root, 'src-tauri', 'Cargo.lock'), `[[package]]\nname = "serde"\nversion = "1.0.0"\n\n[[package]]\nname = "officekit"\nversion = "${version}"\n`);
-  const page = `<span id="app-build-version" class="x">Version ${version}</span>`;
+  const page = `<meta name="officekit-version" content="${version}">`;
   fs.writeFileSync(path.join(root, 'index.html'), page);
   fs.writeFileSync(path.join(root, 'dist-ui', 'index.html'), page);
   return root;
@@ -46,8 +46,8 @@ test('bumpProject updates every version carrier and nothing else', () => {
   assert.match(read('src-tauri/Cargo.toml'), /serde = \{ version = "1\.0\.0" \}/);
   assert.match(read('src-tauri/Cargo.lock'), /name = "serde"\nversion = "1\.0\.0"/);
   assert.match(read('src-tauri/Cargo.lock'), /name = "officekit"\nversion = "1\.0\.1"/);
-  assert.match(read('index.html'), /Version 1\.0\.1</);
-  assert.match(read('dist-ui/index.html'), /Version 1\.0\.1</);
+  assert.match(read('index.html'), /<meta name="officekit-version" content="1\.0\.1">/);
+  assert.match(read('dist-ui/index.html'), /<meta name="officekit-version" content="1\.0\.1">/);
 });
 
 test('bumpProject refuses to run when the version files disagree', () => {

@@ -315,6 +315,7 @@ class ApiContractTests(unittest.TestCase):
             "/api/screenshot/edit",
             "/api/privacy/pii/scan",
             "/api/privacy/pii/redact",
+            "/api/privacy/pii/review",
             "/api/convert/data",
             "/api/convert/data/sheets",
             "/api/pdf/unlock",

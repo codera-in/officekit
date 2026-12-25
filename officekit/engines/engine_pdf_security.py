@@ -12,11 +12,12 @@ import io
 from typing import Literal, Tuple, Optional
 import pikepdf
 from pydantic import TypeAdapter, ValidationError
+from officekit.engines import engine_work
 from officekit.engines.engine_pdf_validation import is_valid_pdf_password
 
 PDF_PROCESSING_ERROR = "The PDF could not be processed. Verify that it is valid and try again."
 PDF_PASSWORD_ERROR = "Password must be non-empty and within the supported size limit."
-PDF_OUTPUT_LIMIT_ERROR = "The processed PDF exceeds the supported 64 MiB output limit."
+PDF_OUTPUT_LIMIT_ERROR = "The processed PDF exceeds the supported 64 MB output limit."
 PERMISSION_NAMES = ("print", "copy", "edit", "annotate")
 # A JSON list of permission names; anything else (objects, numbers, NaN, unknown names) fails validation.
 _PERMISSION_LIST = TypeAdapter(list[Literal[PERMISSION_NAMES]])
@@ -40,9 +41,16 @@ class BoundedPdfBuffer(io.BytesIO):
         self.max_bytes = max_bytes
 
     def write(self, data):
+        engine_work.check()
         if self.tell() + len(data) > self.max_bytes:
             raise PdfOutputLimitError()
         return super().write(data)
+
+
+def save_pdf(pdf, output, step: str = "Writing the new PDF", **options) -> None:
+    """``Pdf.save`` that reports qpdf's percentage and stops on Cancel."""
+    pdf.save(output, progress=engine_work.saving(step), **options)
+
 
 class PdfSecurityEngine:
     MAX_OUTPUT_BYTES = 64 * 1024 * 1024
@@ -59,7 +67,7 @@ class PdfSecurityEngine:
             # Attempt to open with provided password (or empty string for restriction-only passwords)
             with pikepdf.open(io.BytesIO(pdf_bytes), password=password) as pdf:
                 out = BoundedPdfBuffer(PdfSecurityEngine.MAX_OUTPUT_BYTES)
-                pdf.save(out)
+                save_pdf(pdf, out, "Removing the password")
                 return out.getvalue(), True, "PDF successfully unlocked and password removed."
         except pikepdf.PasswordError:
             return b"", False, "Incorrect password. Please enter the valid password provided by your bank or institution."
@@ -172,7 +180,7 @@ class PdfSecurityEngine:
                     R=6,  # AES-256 bit encryption
                     allow=permissions,
                 )
-                pdf.save(out, encryption=encryption)
+                save_pdf(pdf, out, "Adding the password", encryption=encryption)
                 return out.getvalue(), True, "PDF successfully password protected."
         except PdfOutputLimitError:
             return b"", False, PDF_OUTPUT_LIMIT_ERROR

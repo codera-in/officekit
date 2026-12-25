@@ -61,17 +61,17 @@ test('sizes read like the mock and reject what is not a byte count', () => {
   const { api } = load();
   assert.equal(api.size(0), '0 bytes');
   assert.equal(api.size(1), '1 byte');
-  assert.equal(api.size(1023), '1,023 bytes');
-  assert.equal(api.size(1024), '1.0 KB');
-  assert.equal(api.size(18.2 * 1024 * 1024 | 0), '18.2 MB');
-  assert.equal(api.size(3 * 1024 ** 3), '3.00 GB');
+  assert.equal(api.size(999), '999 bytes');
+  assert.equal(api.size(1000), '1.0 KB');
+  assert.equal(api.size(18.2e6), '18.2 MB');
+  assert.equal(api.size(3e9), '3.00 GB');
   for (const bad of [-1, 1.5, NaN, '12', null, undefined]) assert.equal(api.size(bad), '', String(bad));
 });
 
 test('the saving names its direction and never divides by zero', () => {
   const { api } = load();
-  assert.equal(api.saving(100 * 1024 * 1024, 34 * 1024 * 1024), '100.0 MB → 34.0 MB, 66% smaller.');
-  assert.equal(api.saving(1000, 1500), '1,000 bytes → 1.5 KB, 50% larger.');
+  assert.equal(api.saving(100e6, 34e6), '100.0 MB → 34.0 MB, 66% smaller.');
+  assert.equal(api.saving(1000, 1500), '1.0 KB → 1.5 KB, 50% larger.');
   assert.equal(api.saving(2048, 2048), '2.0 KB → 2.0 KB, about the same size.');
   assert.equal(api.saving(0, 10), '');
   assert.equal(api.saving(10, -1), '');

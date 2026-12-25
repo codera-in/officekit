@@ -53,7 +53,7 @@ def test_a_ledger_failure_keeps_the_file_in_trash_and_reports_not_restorable(hom
     monkeypatch.setattr(service.ledger, 'add', unavailable)
     assert service._trash(str(source), identity(os.stat(source)), 4) is False
     assert not source.exists()
-    moved = [name for name in os.listdir(home / '.Trash') if name.endswith('-keep.txt')]
+    moved = [name for name in os.listdir(home / '.Trash') if name == 'keep.txt']
     assert len(moved) == 1
     assert (home / '.Trash' / moved[0]).read_bytes() == b'keep'
     assert not os.path.exists(service.ledger.path)
@@ -80,3 +80,34 @@ def test_a_record_failure_after_the_move_is_not_rolled_back(home, monkeypatch):
     monkeypatch.setattr(service, '_remember', lambda *args: False)
     assert service._trash(str(source), identity(os.stat(source)), 1) is False
     assert not source.exists()
+
+
+@pytest.mark.skipif(not hasattr(os, 'O_SEARCH'), reason='macOS only')
+def test_the_trash_is_opened_without_asking_to_list_it(home, monkeypatch):
+    # macOS refuses to list ~/.Trash to every app without Full Disk Access, but moving in and out by name works.
+    from officekit.engines import engine_trash_restore
+    source = home / 'Documents' / 'Budget.pdf'
+    source.write_bytes(b'x')
+    real = os.open
+
+    def guarded(name, flags, *args, **kwargs):
+        if os.path.basename(os.fspath(name)) == '.Trash' and not flags & os.O_SEARCH & ~os.O_DIRECTORY:
+            raise PermissionError(1, 'Operation not permitted')
+        return real(name, flags, *args, **kwargs)
+    monkeypatch.setattr(os, 'open', guarded)
+    service = StorageCleaner(home=str(home), platform='darwin')
+    assert service._trash(str(source), identity(os.stat(source)), 1) is True
+    assert not source.exists()
+    os.close(engine_trash_restore._open_directory(str(home / '.Trash')))
+
+
+def test_a_file_keeps_its_name_in_the_trash_and_a_second_one_is_numbered(home):
+    service = StorageCleaner(home=str(home), platform='darwin')
+    for content in (b'one', b'two'):
+        source = home / 'Documents' / 'Budget.pdf'
+        source.write_bytes(content)
+        assert service._trash(str(source), identity(os.stat(source))) is True
+    assert (home / '.Trash' / 'Budget.pdf').read_bytes() == b'one'
+    assert (home / '.Trash' / 'Budget 2.pdf').read_bytes() == b'two'
+    records = {record['trash_name']: record['original_name'] for record in service.ledger.page(0, 10)['records']}
+    assert records == {'Budget.pdf': 'Budget.pdf', 'Budget 2.pdf': 'Budget.pdf'}

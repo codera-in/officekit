@@ -458,3 +458,15 @@ def test_nothing_is_logged(world, capsys, caplog):
     captured = capsys.readouterr()
     assert 'quiet-name' not in captured.out + captured.err
     assert 'quiet-name' not in caplog.text
+
+
+@pytest.mark.parametrize('uid,gid,mode,own', [
+    (os.getuid(), -1, 0o755, True),                    # this user's folder
+    (0, os.getgroups()[0], 0o775, True),               # /Applications: root's, shared with administrators
+    (0, os.getgroups()[0], 0o755, False),              # root's, not shared
+    (0, -1, 0o775, False),                             # shared with a group this user is not in
+    (os.getuid() + 1, os.getgroups()[0], 0o775, False)])  # another person's
+def test_an_app_can_go_back_to_the_applications_folder(uid, gid, mode, own):
+    from types import SimpleNamespace
+    from officekit.engines.engine_trash_restore import _own_folder
+    assert _own_folder(SimpleNamespace(st_uid=uid, st_gid=gid, st_mode=0o040000 | mode)) is own

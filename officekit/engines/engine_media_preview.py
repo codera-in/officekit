@@ -3,11 +3,11 @@
 import base64
 import io
 import os
-import threading
 
 from PIL import Image, ImageOps
 
 from .engine_conversion_errors import ConversionInputError
+from .engine_work import PDF_LOCK
 
 MAX_PREVIEW_SOURCE_BYTES = 64 * 1024 * 1024
 MAX_PREVIEW_SOURCE_PIXELS = 100_000_000
@@ -21,7 +21,7 @@ PDF_EXTENSIONS = {".pdf"}
 # Kept for callers that only draw pictures.
 PREVIEW_EXTENSIONS = IMAGE_EXTENSIONS
 # pdfium is not thread safe; the API runs routes in a thread pool.
-_PDFIUM_LOCK = threading.Lock()
+_PDFIUM_LOCK = PDF_LOCK
 
 
 class MediaPreviewUnavailableError(Exception):

@@ -55,6 +55,12 @@ GATE_EXEMPT_ROUTES = frozenset({
 # is never confused with "needed to operate or activate the app". A route shared with a paid tool
 # is NOT listed here (it stays in ROUTE_FEATURES).
 FREE_ROUTES = frozenset({
+    # Start's This Mac readings: looking is free, acting on them (Quit, scans, cleanup) is paid.
+    # Owner decision 2026-12-19.
+    ("GET", "/api/system/metrics"),
+    ("GET", "/api/system/info"),
+    ("GET", "/api/system/processes"),
+    ("GET", "/api/storage-scans/latest"),
     # Catalog listing: tool names and categories only, no file content. The gallery, search and
     # recents load every tool from it, so a locked app needs it to render the free tools and the
     # Locked chips on the rest.
@@ -91,6 +97,9 @@ FREE_ROUTES = frozenset({
     ("POST", "/api/calculator/gcd-lcm"),
     ("POST", "/api/calculator/statistics"),
     ("POST", "/api/calculator/geometry"),
+    # Download… of a calculator's answer (and of one saved in History). It renders only calculator
+    # results, and every calculator is free. Owner decision 2026-12-20.
+    ("POST", "/api/export/result"),
     # Developer & network tools added with the developer slice: JSON Compare, Text Diff, Text Case,
     # Text Metrics, Timestamp Converter, UUID Generator, QR Generator.
     ("POST", "/api/developer/json-diffs"),
@@ -165,7 +174,6 @@ ROUTE_FEATURES: dict[tuple[str, str], str | None] = {
     ("POST", "/api/dictate/format-notes"): None,
     ("POST", "/api/export/csv"): None,
     ("POST", "/api/export/excel"): None,
-    ("POST", "/api/export/result"): None,
     ("POST", "/api/export/xls"): None,
     ("POST", "/api/extract/statement"): None,
     ("POST", "/api/file-jobs"): None,
@@ -292,6 +300,7 @@ ROUTE_FEATURES: dict[tuple[str, str], str | None] = {
     ("POST", "/api/pdf/unlock"): None,
     ("POST", "/api/pdf/password-checks"): None,
     ("POST", "/api/privacy/pii/redact"): None,
+    ("POST", "/api/privacy/pii/review"): None,
     ("POST", "/api/privacy/pii/scan"): None,
     ("POST", "/api/screenshot/edit"): None,
     ("POST", "/api/storage-cleanup-plans"): None,
@@ -299,8 +308,8 @@ ROUTE_FEATURES: dict[tuple[str, str], str | None] = {
     ("POST", "/api/storage-scans"): None,
     ("DELETE", "/api/storage-scans/{scan_id}"): None,
     ("GET", "/api/storage-scans/{scan_id}"): None,
-    # The storage analyser opens on the last result, its summary, Show in Finder and photo thumbnails.
-    ("GET", "/api/storage-scans/latest"): None,
+    # The storage analyser opens on the last result (free, in FREE_ROUTES), its summary, Show in Finder
+    # and photo thumbnails.
     ("GET", "/api/storage-scans/{scan_id}/summary"): None,
     ("POST", "/api/storage-scans/{scan_id}/reveals"): None,
     ("GET", "/api/storage-scans/{scan_id}/thumbnails/{candidate_id}"): None,
@@ -315,9 +324,6 @@ ROUTE_FEATURES: dict[tuple[str, str], str | None] = {
     ("POST", "/api/startup-item-changes"): None,
     ("GET", "/api/security-status"): None,
     ("GET", "/api/system/check-update"): None,
-    ("GET", "/api/system/info"): None,
-    ("GET", "/api/system/metrics"): None,
-    ("GET", "/api/system/processes"): None,
     ("POST", "/api/system/processes/terminate"): None,
     ("GET", "/api/system/resources"): None,
     ("POST", "/api/workspaces"): None,
@@ -380,7 +386,11 @@ ROUTE_FEATURES: dict[tuple[str, str], str | None] = {
     ("GET", "/api/invoice-libraries/{library_id}/reports"): None,
     ("GET", "/api/invoice-libraries/{library_id}/reports.csv"): None,
     ("GET", "/api/storage-cleanup-plans/{plan_id}/execution"): None,
+    ("GET", "/api/application-removal-plans/{plan_id}/execution"): None,
     ("DELETE", "/api/storage-cleanup-plans/{plan_id}/execution"): None,
+    ("DELETE", "/api/application-removal-plans/{plan_id}/execution"): None,
+    ("GET", "/api/running-work/{work_id}"): None,
+    ("POST", "/api/running-work/{work_id}/cancellations"): None,
     ("GET", "/api/file-selections/{selection_id}/image-summary"): None,
     ("POST", "/api/clipboard/clips/{clip_id}/use"): None,
 }

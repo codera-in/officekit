@@ -6,7 +6,6 @@ import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 const script = fs.readFileSync(path.join(root, 'assets/officekit-agents.js'), 'utf8');
 const skill = fs.readFileSync(path.join(root, 'assets/agent-skill/SKILL.md'), 'utf8');
 
@@ -16,42 +15,9 @@ function loadAgents() {
   return window.OfficeKitAgents;
 }
 
-test('Settings is a top bar destination beside the ? menu, with no sidebar or disk footprint', () => {
-  const settingsAt = html.indexOf('data-sidebar-tab="settings"');
-  const helpAt = html.indexOf('id="officekit-help-button"');
-  assert.ok(settingsAt > 0 && settingsAt < helpAt, 'the Settings button sits before the ? button');
-  assert.doesNotMatch(html, /class="ok-sidebar-footprint/);
-  assert.match(html, /data-officekit-click="switchTab\('settings'\)"/);
-  assert.match(html, /fa-gear/);
-});
-
-test('switchTab and the release profile know the settings tab', () => {
-  assert.match(html, /const shellTabs = \[[^\]]*'activity', 'settings', 'workspace'/, 'settings is a shell tab');
-  assert.match(html, /'activity', 'settings'\];/, 'settings keeps its sidebar item selected');
-  assert.match(html, /'history', 'activity', 'settings'\]\.includes\(tab\)\) return true;/, 'settings is allowed in every release profile');
-  assert.match(html, /if \(tab === 'settings' && typeof officekitMountAgents === 'function'\) officekitMountAgents\(\);/);
-  assert.match(html, /<script src="\.\/assets\/officekit-agents\.js"><\/script>/);
-});
-
-test('Settings is a browsing destination: no action bar, and no sidebar to collapse', () => {
-  const actions = fs.readFileSync(path.join(root, 'assets/officekit-tool-actions.js'), 'utf8');
-  assert.match(actions, /const browsing = new Set\(\[[^\]]*'tab-settings'/);
-  assert.doesNotMatch(html, /officekitSetSidebarCollapsed/);
-});
-
-test('the skill panel comes before MCP and the privacy note names what is never shared', () => {
-  // Settings › AI agents (its own category since the Settings regroup, 2026-12-04).
-  const start = html.indexOf('data-settings-pane="agents"');
-  const section = html.slice(start, html.indexOf('data-settings-pane=', start + 1));
-  assert.ok(section.indexOf('Agent skill') < section.indexOf('Connect through MCP'));
-  assert.match(section, /Recommended/);
-  for (const id of ['pdf', 'image', 'calc', 'privacy', 'dev', 'system']) assert.match(section, new RegExp(`data-agent-group="${id}"`));
-  assert.match(section, /Clipboard history, snippets, dictation and transcripts are never shared with agents/);
-  assert.doesNotMatch(section, /password generator|passphrase/i);
-  assert.equal((section.match(/role="tab"/g) || []).length, 4);
-  assert.match(section, /role="status" aria-live="polite"/);
-});
-
+// assets/officekit-agents.js is in the app bundle (scripts/build-app-ui.mjs settingsCodeSource) and writes what
+// Settings › AI agents shows; the skill template is what the native installer copies. The Settings page itself is in
+// tests/app-settings-parity.test.mjs.
 test('client configs launch the bundled helper with --agent-mcp', () => {
   const agents = loadAgents();
   const helper = '/Applications/OfficeKit.app/Contents/Resources/binaries/officekit-media';

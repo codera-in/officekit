@@ -235,16 +235,17 @@ def measure_unit(path, now, fresh_seconds=FRESH_SECONDS, limit=UNIT_ENTRY_LIMIT,
 
 
 def purge_unit(path, expected, *, now, open_files, uid=None, fresh_seconds=FRESH_SECONDS, limit=UNIT_ENTRY_LIMIT,
-               stopped=None):
+               stopped=None, report=None):
     """Delete what a unit holds, keeping the unit folder. expected is the unit's (device, inode).
 
     Returns {'freed', 'removed', 'keptFresh', 'keptOpen', 'failed', 'truncated'}. At most limit entries are looked at,
-    and stopped() is asked before each one: past either, truncated is True and the rest stays for another run. Raises
+    and stopped() is asked before each one: past either, truncated is True and the rest stays for another run. report(freed)
+    is told the bytes freed so far after each file, so a large folder shows it is moving. Raises
     FileExistsError when the folder at path is no longer the unit that was checked."""
     checked_path(path)
     uid = os.getuid() if uid is None else uid
     tally = {'freed': 0, 'removed': 0, 'keptFresh': 0, 'keptOpen': 0, 'failed': 0, 'truncated': False,
-             'budget': limit, 'stopped': stopped}
+             'budget': limit, 'stopped': stopped, 'report': report}
     flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
     with open_parent(path) as parent_fd:
         try:
@@ -258,7 +259,7 @@ def purge_unit(path, expected, *, now, open_files, uid=None, fresh_seconds=FRESH
             _purge_folder(descriptor, path, value.st_dev, now - fresh_seconds, open_files, uid, tally, 0)
         finally:
             os.close(descriptor)
-    del tally['budget'], tally['stopped']
+    del tally['budget'], tally['stopped'], tally['report']
     return tally
 
 
@@ -357,3 +358,5 @@ def _purge_folder(descriptor, display, device, cutoff, open_files, uid, tally, d
         tally['removed'] += 1
         if value.st_nlink == 1:
             tally['freed'] += getattr(value, 'st_blocks', (value.st_size + 511) // 512) * 512
+            if tally['report'] is not None:
+                tally['report'](tally['freed'])

@@ -1,0 +1,31 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import test from 'node:test';
+import { sideWindowCssSource } from '../scripts/build-app-ui.mjs';
+
+// Side windows (plan 2026-12-20-redesign-phase-h-side-windows, H1): Quick controls, the Live Workspace, the meeting card
+// and the reminder share one stylesheet, officekit-side.css: the prototype's color tokens, fonts and primitives cut
+// from ui/proto/base.css, then ui/side-windows.css. A moved block stops the build by name.
+const read = file => fs.readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
+const base = read('ui/proto/base.css');
+const side = read('ui/side-windows.css');
+const named = /build-app-ui: the side-window stylesheet could not be built from ui\/proto\/base\.css/;
+
+test('the side-window stylesheet carries the prototype tokens, fonts and primitives, then the side-window rules', () => {
+  const css = sideWindowCssSource(base, side);
+  for (const token of ['--accent:#4f46e5', '--accent:#635bf0', '--glass:', '--ink-3:']) assert.ok(css.includes(token), token);
+  assert.match(css, /--font:-apple-system,/);
+  // The dark tokens follow the window's data-theme, or the system when a window sets none (the Live Workspace).
+  assert.match(css, /\[data-theme=dark\]\{/);
+  assert.match(css, /@media \(prefers-color-scheme:dark\)\{:root:not\(\[data-theme\]\)\{[^}]*--card:#26262a/);
+  for (const rule of ['svg.i{', '.btn{', '.btn.primary{', '.link{', '.sw{', '.sw::after{']) assert.ok(css.includes(`\n${rule}`), rule);
+  assert.ok(css.endsWith(side));
+  assert.doesNotMatch(css, /fontawesome|fa-solid|https?:\/\//);
+});
+
+test('the build stops by name when a token block or primitive moves', () => {
+  assert.throws(() => sideWindowCssSource(base.replace(':root{', ':root {'), side), named);
+  assert.throws(() => sideWindowCssSource(base.replace('[data-theme=dark]{', '[data-theme="dark"]{'), side), named);
+  assert.throws(() => sideWindowCssSource(base.replace('\n.btn.primary{', '\n.btn.primary {'), side), named);
+  assert.throws(() => sideWindowCssSource(base, ''), named);
+});

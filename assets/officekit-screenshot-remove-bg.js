@@ -133,7 +133,7 @@
     say('Finding subjects…');
     try {
       const blob = await currentImage();
-      if (blob.size < 1 || blob.size > MAX_IMAGE_BYTES) throw new Error('Choose an image up to 64 MiB.');
+      if (blob.size < 1 || blob.size > MAX_IMAGE_BYTES) throw new Error('Choose an image up to 64 MB.');
       const analysis = await invoke()('remove_background_analyze', { image: await toBase64(blob) });
       if (token !== state.token || !state.active) return;
       const labels = fromBase64(analysis.labels, 'application/octet-stream');

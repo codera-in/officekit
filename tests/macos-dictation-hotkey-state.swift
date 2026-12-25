@@ -101,6 +101,7 @@ struct MacOSDictationHotkeyStateTests {
         require(!screenshotShortcutMatches(keyCode: 22, flags: [.command, .shift, .option], isRepeat: false, choice: 1), "Extra modifiers must not capture")
         require(!screenshotShortcutMatches(keyCode: 22, flags: [.command, .shift], isRepeat: true, choice: 1), "Held shortcut must not repeat capture")
         require(!screenshotShortcutMatches(keyCode: 22, flags: [.command, .shift], isRepeat: false, choice: 0), "Disabled shortcut must not capture")
+        officekitDictationCoachOverlayConfigure(0, 0) // built, never shown: the tests must not cover the screen
         let first = officekitDictationOverlayBegin()
         require(officekitDictationOverlayValid(first) == 1, "New recording must be active")
         officekitDictationOverlayCancel()
@@ -122,11 +123,11 @@ struct MacOSDictationHotkeyStateTests {
         let ticksBefore = dictationOverlayReadyTickCount()
         let starting = officekitDictationOverlayBegin()
         require(dictationOverlayShownText() == "Getting mic ready…", "Key down shows the warming pill, not Listening")
-        require(dictationOverlayShowsWarmingPill(shownText: dictationOverlayShownText(), dictationVisible: true, coachEnabled: false), "Key down shows the small warming pill")
+        require(dictationCapsuleStage(shownText: dictationOverlayShownText(), processing: false) == .warming, "Key down shows the small warming capsule")
         require(dictationOverlayShownText() != dictationOverlayListeningText, "The overlay never shows ready before the first signal")
         dictationOverlayMicrophoneLive()
         require(dictationOverlayShownText() == "Listening — speak now", "The first real sound switches the overlay to ready")
-        require(!dictationOverlayShowsWarmingPill(shownText: dictationOverlayShownText(), dictationVisible: true, coachEnabled: false), "The ready state is the full panel")
+        require(dictationCapsuleStage(shownText: dictationOverlayShownText(), processing: false) == .listening, "The ready state is the live bars")
         require(dictationOverlayReadyTickCount() == ticksBefore, "The ready sound is off by default")
         officekitDictationOverlayTranscriptText("partial words", starting)
         dictationOverlayMicrophoneLive()
@@ -189,7 +190,7 @@ struct MacOSDictationHotkeyStateTests {
             _ = officekitDictationOverlayBegin()
             require(officekitDictationStartCapture() == 0, "A press reuses the warm microphone")
             require(dictationOverlayShownText() == dictationOverlayListeningText, "A press while the microphone is warm opens ready at once (sound \(soundOn))")
-            require(!dictationOverlayShowsWarmingPill(shownText: dictationOverlayShownText(), dictationVisible: true, coachEnabled: false), "A warm press never shows the warming pill")
+            require(dictationCapsuleStage(shownText: dictationOverlayShownText(), processing: false) == .listening, "A warm press opens straight into the bars")
             require(dictationOverlayReadyTickCount() == warmTicks + Int(soundOn), "A warm press ticks once only with Ready sound on (sound \(soundOn))")
             let pressed = dictationCaptureStateForTesting()
             require(pressed.dictationActive && !pressed.warmIdle && pressed.holdsEngine, "The warm engine now records the dictation")
@@ -236,40 +237,7 @@ struct MacOSDictationHotkeyStateTests {
         require(dictationCaptureCountsAsHeard(hasSignal: true, atUptime: 50.2), "Real sound outside the guard counts")
         require(!dictationCaptureCountsAsHeard(hasSignal: false, atUptime: 50.2), "Exact zeros never count")
         require(!dictationCaptureCountsAsHeard(hasSignal: false, atUptime: 50.1), "Exact zeros within the guard never count")
-        // UX-2: Reduce motion turns off the pill's fade, scale, pulse and shimmer and the ready spring.
-        require(dictationOverlayMotion(reduceMotion: true, animated: true) == DictationOverlayMotion(pillEntrance: false, pillLoops: false, readySpring: false), "Reduce motion: nothing fades, scales, loops or springs")
-        require(dictationOverlayMotion(reduceMotion: false, animated: true) == DictationOverlayMotion(pillEntrance: true, pillLoops: true, readySpring: true), "Without Reduce motion the pill animates as approved")
-        require(dictationOverlayMotion(reduceMotion: false, animated: false) == DictationOverlayMotion(pillEntrance: false, pillLoops: true, readySpring: false), "A re-show without animation still pulses")
-        for reduce in [true, false] {
-            dictationOverlaySetReduceMotionForTesting(reduce)
-            _ = officekitDictationOverlayBegin()
-            drainMainQueue()
-            let warming = dictationOverlayStageForTesting()
-            require(warming.pillShown, "The warming pill shows (reduce motion \(reduce))")
-            if reduce {
-                require(warming.animationKeys.isEmpty, "Reduce motion: the pill runs no animation, got \(warming.animationKeys)")
-                require(!warming.shimmerShown, "Reduce motion: steady amber dot and text, no shimmer bar")
-            } else {
-                require(["officekit-pill-in", "officekit-pill-ring", "officekit-pill-shimmer"].allSatisfy(warming.animationKeys.contains), "The pill fades in, pulses and shimmers, got \(warming.animationKeys)")
-                require(warming.shimmerShown, "The shimmer bar shows")
-            }
-            dictationOverlayMicrophoneLive()
-            drainMainQueue()
-            let ready = dictationOverlayStageForTesting()
-            require(!ready.pillShown, "Ready replaces the pill (reduce motion \(reduce))")
-            if reduce {
-                require(ready.animationKeys.isEmpty, "Reduce motion: ready appears in place with no spring, got \(ready.animationKeys)")
-            } else {
-                require(ready.animationKeys.contains("officekit-ready-spring"), "Ready springs in, got \(ready.animationKeys)")
-            }
-            officekitDictationOverlayCancel()
-            drainMainQueue()
-        }
-        dictationOverlaySetReduceMotionForTesting(nil)
-        require(dictationOverlayShowsWarmingPill(shownText: dictationOverlayStartingText, dictationVisible: true, coachEnabled: false), "Warming shows the pill")
-        require(!dictationOverlayShowsWarmingPill(shownText: dictationOverlayStartingText, dictationVisible: true, coachEnabled: true), "With Speech Coach on, the full HUD stays")
-        require(!dictationOverlayShowsWarmingPill(shownText: "⚠︎ No sound", dictationVisible: true, coachEnabled: false), "A failure shows the full panel")
-        require(!dictationOverlayShowsWarmingPill(shownText: dictationOverlayStartingText, dictationVisible: false, coachEnabled: false), "No dictation, no pill")
+        checkCapsule()
         require(dictationCanReuseEngine(engineRunning: true, meetingMode: false, coachActive: false, warmIdle: true, dictationActive: false), "A key press within the warm period starts at once")
         require(dictationCanReuseEngine(engineRunning: true, meetingMode: false, coachActive: true, warmIdle: false, dictationActive: false), "A key press joins Listen In's running engine")
         require(!dictationCanReuseEngine(engineRunning: true, meetingMode: false, coachActive: false, warmIdle: false, dictationActive: false), "An engine nobody owns or keeps warm is not reused")
@@ -344,13 +312,13 @@ struct MacOSDictationHotkeyStateTests {
         require(quiet[2] >= 4 && quiet[2] < talking[2], "Quiet speech still moves the bars, less than normal speech")
         require(dictationCoachLevelBarHeights(rms: .nan) == [2, 2, 2, 2, 2] && dictationCoachLevelBarHeights(rms: -1) == [2, 2, 2, 2, 2], "Invalid levels keep the bars flat")
         let coachOnly = dictationOverlayChrome(coachEnabled: true, dictationVisible: false)
-        require(coachOnly.levelBars && !coachOnly.legacyMeter && !coachOnly.legacyEscHint && !coachOnly.legacyMicrophone, "Coach-only mode hides the dictation controls that overlap the coach rows and shows no Esc hint (Esc cannot stop the coach)")
+        require(coachOnly.levelBars && !coachOnly.escHint, "Coach-only mode hides the dictation controls that overlap the coach rows and shows no Esc hint (Esc cannot stop the coach)")
         let both = dictationOverlayChrome(coachEnabled: true, dictationVisible: true)
         require(coachOnly.closeButton, "The Listen In panel has a close button")
         require(!both.closeButton && !dictationOverlayChrome(coachEnabled: false, dictationVisible: true).closeButton && !dictationOverlayChrome(coachEnabled: false, dictationVisible: false).closeButton, "Dictation, dictation with coaching and a hidden panel never show the coach close button")
         require(dictationCoachLevelBarsOriginX(closeButtonVisible: true) < dictationCoachLevelBarsOriginX(closeButtonVisible: false), "The level bars move left to make room for the close button")
         require(dictationCoachLevelBarsOriginX(closeButtonVisible: true) + 24 + 4 <= 328, "The level bars end before the close button starts")
-        require(!both.levelBars && !both.legacyMeter && both.legacyEscHint && !both.legacyMicrophone && both.cancelInCorner, "Dictation with coaching drops the meter and microphone that sat on the pace row, and moves Stop and Esc to the corner")
+        require(!both.levelBars && both.escHint && both.cancelInCorner, "Dictation with coaching moves Stop and Esc to the corner")
         require(!coachOnly.cancelInCorner && !dictationOverlayChrome(coachEnabled: false, dictationVisible: true).cancelInCorner, "Only dictation with coaching uses the corner")
         let screen = CGRect(x: 0, y: 0, width: 1440, height: 875)
         let preset = CGPoint(x: 540, y: 24)
@@ -380,8 +348,6 @@ struct MacOSDictationHotkeyStateTests {
         require(!corner.cancel.intersects(coachRows) && !corner.escHint.intersects(coachRows), "Stop and Esc in the corner stay clear of the pitch, pace and WPM rows")
         require(!corner.cancel.intersects(corner.escHint) && corner.escHint.maxX <= corner.cancel.minX && 16 + corner.titleWidth <= corner.escHint.minX, "Stop, Esc and the title text do not overlap each other")
         require(corner.cancel.maxX <= 360 && corner.cancel.maxY <= 116, "The corner Stop button stays inside the 360 x 116 panel")
-        let dictationOnly = dictationOverlayChrome(coachEnabled: false, dictationVisible: true)
-        require(!dictationOnly.levelBars && dictationOnly.legacyMeter, "Plain dictation is unchanged")
         require(dictationModifierKeyIsDown(keyCode: 60, flags: 131332), "Recorded Right Shift down event must start recording even when CGEventSource reports false")
         require(!dictationModifierKeyIsDown(keyCode: 60, flags: 256), "Recorded Right Shift release must stop recording")
         require(!dictationModifierKeyIsDown(keyCode: 60, flags: 0x20002), "Left Shift must not activate Right Shift")
@@ -423,6 +389,164 @@ struct MacOSDictationHotkeyStateTests {
         require(!state.isPressed, "Reset must clear held-key state")
         meetingAudioIsAligned()
         print("macOS dictation, screenshot shortcut, cancellation and audio exception, mic-ready cue and warm hold state: all checks passed")
+    }
+
+    /// The capsule from key down to gone, stepped by hand: nothing is put on the screen.
+    private static func checkCapsule() {
+        require(dictationCapsuleStage(shownText: "⚠︎ No sound", processing: true) == .failed, "A failure wins over writing")
+        require(dictationCapsuleStage(shownText: "hello", processing: true) == .transcribing, "The final words show while they are being pasted")
+        require(dictationCapsuleStage(shownText: "hello", processing: false) == .listening, "Live words keep the bars")
+        let long = (1...60).map { "word\($0)" }.joined(separator: " ")
+        require(dictationOverlayWords(long).hasPrefix("…word") && dictationOverlayWords(long).hasSuffix("word59 word60") && dictationOverlayWords(long).count <= 109, "The newest words stay, cut at a word")
+        require(dictationOverlayWords(" one \n two ") == "one two" && dictationOverlayWords(String(repeating: "x", count: 300)).count == 109, "Spaces fold and one endless word still fits")
+        require(dictationCapsuleNewWords(from: "one two", to: "one two three") == " three", "Only added words fade in")
+        require(dictationCapsuleNewWords(from: "one two", to: "One, too") == "One, too", "Rewritten words fade in whole")
+        let before = dictationOverlayWords(long), after = dictationOverlayWords(long + " more")
+        require(dictationCapsuleNewWords(from: before, to: after) == " more", "A line cut at its start still knows what is new")
+        require(dictationCapsuleLoudness(.nan) == 0 && dictationCapsuleLoudness(0) == 0 && dictationCapsuleLoudness(-1) == 0 && dictationCapsuleLoudness(4) == 1, "Bad levels keep the bars flat")
+        require(dictationCapsuleLoudness(0.0009) == 0 && dictationCapsuleLoudness(0.008) > 0.45, "Room noise is still; a quiet laptop microphone moves the bars")
+        for index in 0..<dictationCapsuleBarCount {
+            require((3...24).contains(dictationCapsuleBarHeight(index, loudness: 9, time: 1.7)) && dictationCapsuleBarHeight(index, loudness: 0, time: 3) == 3, "Bars stay between 3 and 24 pt")
+        }
+        var spring = DictationSpring(0, response: 0.3, damping: 0.8)
+        spring.target = 100
+        for _ in 0..<12 { spring.step(1.0 / 60) }
+        let (speed, value) = (spring.speed, spring.value)
+        spring.target = 0
+        require(spring.speed == speed && spring.value == value, "Turning round keeps the speed: no jump")
+        spring.step(5)
+        for _ in 0..<120 { spring.step(1.0 / 60) }
+        require(spring.value == 0 && spring.speed == 0, "A spring comes to rest, also after a very slow frame")
+        for screen in [CGRect(x: 0, y: 0, width: 3440, height: 1415), CGRect(x: -1512, y: 200, width: 1512, height: 944)] {
+            for size in [CGSize(width: 170, height: 44), CGSize(width: 520, height: 44), CGSize(width: 460, height: 60)] {
+                for part in [CGPoint(x: 0, y: 0), CGPoint(x: 0.5, y: 0.02), CGPoint(x: 1, y: 1)] {
+                    let box = CGPoint(x: screen.minX + part.x * (screen.width - 360), y: screen.minY + part.y * (screen.height - 116))
+                    let spot = CGRect(origin: dictationCapsuleOrigin(box: box, size: size, screen: screen), size: size)
+                    require(screen.insetBy(dx: -0.01, dy: -0.01).contains(spot), "Every size stays on the screen, got \(spot) in \(screen)")
+                    let back = dictationCapsuleBox(capsule: spot, screen: screen)
+                    require(abs(back.x - box.x) < 0.5 && abs(back.y - box.y) < 0.5, "A dropped capsule comes back where it was dropped")
+                }
+            }
+        }
+
+        for reduce in [true, false] {
+            dictationOverlaySetReduceMotionForTesting(reduce)
+            let session = officekitDictationOverlayBegin()
+            drainMainQueue()
+            guard let capsule = dictationOverlayCapsuleForTesting() else { fatalError("No capsule") }
+            func run(_ seconds: Double) { for _ in 0..<Int(seconds * 60) { capsule.step(1.0 / 60) } }
+            require(capsule.stage == .warming && !capsule.moving, "Key down: the small capsule; nothing runs while it is off the screen")
+            require(reduce == (capsule.body.frame.width == capsule.restingSize.width), "Reduce motion: in place at once (\(reduce))")
+            run(0.6)
+            let small = capsule.body.frame.width
+            dictationOverlayMicrophoneLive()
+            drainMainQueue()
+            require(capsule.stage == .listening && capsule.restingSize.width > small + 100, "The first sound widens it for the bars")
+            require(reduce == (capsule.body.frame.width == capsule.restingSize.width), "It grows there, or is there at once with Reduce motion (\(reduce))")
+            run(0.6)
+            officekitDictationOverlayTranscriptText("Remind the team the review moved", session)
+            drainMainQueue()
+            run(0.6)
+            let wide = capsule.restingSize.width
+            officekitDictationOverlayTranscriptText("Remind", session)
+            drainMainQueue()
+            require(capsule.restingSize.width == wide, "A correction does not make it twitch")
+            officekitDictationOverlayProcessing(session)
+            drainMainQueue()
+            require(capsule.stage == .transcribing, "Letting go: the wave")
+            officekitDictationOverlayTranscriptText("Remind the team.", session)
+            drainMainQueue()
+            require(capsule.stage == .transcribing, "The final words keep the wave until they are pasted")
+            officekitDictationOverlayFinish(session)
+            drainMainQueue()
+            require(capsule.stage == .hidden, "Finished without a paste: it leaves")
+            let failed = officekitDictationOverlayBegin()
+            officekitDictationOverlayFailText("No sound from “MacBook Pro Microphone” · check System Settings › Sound › Input, then hold the key again", failed)
+            drainMainQueue()
+            require(capsule.stage == .failed && capsule.restingSize.height > 44 && capsule.restingSize.width <= 460, "A long reason wraps instead of being cut")
+            officekitDictationOverlayCancel()
+            drainMainQueue()
+            require(capsule.stage == .hidden, "Esc takes it away")
+        }
+        dictationOverlaySetReduceMotionForTesting(nil)
+        if CommandLine.arguments.count > 1 { drawCapsule(into: CommandLine.arguments[1]) }
+    }
+
+    /// Pictures of every state and of the frames between them, drawn off the screen.
+    private static func drawCapsule(into folder: String) {
+        officekitGlassSetLevel(2) // the live material cannot be drawn into a picture
+        drainMainQueue()
+        for (name, look) in [("dark", NSAppearance.Name.darkAqua), ("light", .aqua)] {
+            let size = NSSize(width: 580, height: 116)
+            let backdrop = NSView(frame: NSRect(origin: .zero, size: size))
+            backdrop.appearance = NSAppearance(named: look)
+            backdrop.wantsLayer = true
+            let wall = CAGradientLayer()
+            wall.frame = backdrop.bounds
+            wall.colors = name == "dark"
+                ? [NSColor(srgbRed: 0.20, green: 0.22, blue: 0.30, alpha: 1).cgColor, NSColor(srgbRed: 0.33, green: 0.25, blue: 0.36, alpha: 1).cgColor]
+                : [NSColor(srgbRed: 0.80, green: 0.85, blue: 0.93, alpha: 1).cgColor, NSColor(srgbRed: 0.93, green: 0.86, blue: 0.84, alpha: 1).cgColor]
+            wall.endPoint = CGPoint(x: 1, y: 0)
+            backdrop.layer?.addSublayer(wall)
+            // A window that is never ordered in: views get their layers, nothing shows.
+            let window = NSWindow(contentRect: backdrop.frame, styleMask: .borderless, backing: .buffered, defer: true)
+            window.isReleasedWhenClosed = false
+            window.appearance = backdrop.appearance
+            window.contentView = backdrop
+            let capsule = DictationCapsuleView(frame: backdrop.bounds)
+            capsule.place = { CGPoint(x: (size.width - $0.width) / 2, y: (size.height - $0.height) / 2) }
+            capsule.onFrame = { [weak capsule] in capsule?.alphaValue = $0 }
+            backdrop.addSubview(capsule)
+            capsule.steppedByHand = true
+            var frame = 0
+            func shot(_ label: String) {
+                let scale = 2
+                backdrop.layoutSubtreeIfNeeded()
+                backdrop.displayIfNeeded()
+                CATransaction.flush()
+                guard let context = CGContext(data: nil, width: Int(size.width) * scale, height: Int(size.height) * scale, bitsPerComponent: 8,
+                                              bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return }
+                context.scaleBy(x: CGFloat(scale), y: CGFloat(scale))
+                backdrop.layer?.render(in: context)
+                guard let image = context.makeImage(), let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else { return }
+                try? png.write(to: URL(fileURLWithPath: folder).appendingPathComponent(String(format: "%@-%02d-%@.png", name, frame, label)))
+                frame += 1
+            }
+            func run(_ seconds: Double, level: Float? = nil) {
+                for tick in 0..<Int(seconds * 60) {
+                    if let level, tick % 5 == 0 { capsule.level(level * (0.6 + 0.4 * Float(sin(Double(tick) * 0.5)))) }
+                    capsule.step(1.0 / 60)
+                }
+            }
+            func frames(_ label: String, _ times: [Double], level: Float? = nil) { for time in times { run(time, level: level); shot(label) } }
+            capsule.show(.warming, title: dictationOverlayStartingText)
+            frames("appear", [0.034, 0.067, 0.1])
+            run(0.7); shot("warming")
+            capsule.show(.listening, title: dictationOverlayListeningText)
+            frames("widen", [0.05, 0.05, 0.08, 0.1], level: 0.03)
+            run(0.8, level: 0.03); shot("listening")
+            run(1.2); shot("silence")
+            capsule.show(.listening, title: dictationOverlayListeningText, words: "Remind the team")
+            frames("first-words", [0.05, 0.08, 0.12], level: 0.02)
+            run(0.6, level: 0.02)
+            let more = "Remind the team the review moved to Thursday at two, and ask Priya to bring the new numbers"
+            capsule.show(.listening, title: dictationOverlayListeningText, words: more)
+            frames("more-words", [0.05, 0.1, 0.15], level: 0.05)
+            run(0.8, level: 0.05); shot("words")
+            capsule.show(.transcribing, title: dictationOverlayTranscribingText, words: more + ".")
+            frames("to-wave", [0.05, 0.1, 0.15])
+            run(0.6); shot("transcribing")
+            capsule.show(.done, title: "Pasted", hold: 0.8)
+            frames("to-done", [0.05, 0.08, 0.1, 0.1])
+            run(0.3); shot("done")
+            run(0.25); frames("leave", [0.05, 0.05, 0.05])
+            run(1)
+            capsule.show(.listening, title: dictationOverlayListeningText)
+            run(0.6, level: 0.02)
+            capsule.show(.failed, title: "No sound from “MacBook Pro Microphone” · check System Settings › Sound › Input, then hold the key again")
+            frames("to-failed", [0.05, 0.1])
+            run(0.7); shot("failed")
+        }
     }
 
     private static func drainCapture() -> MeetingAudio {

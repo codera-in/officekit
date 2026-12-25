@@ -135,8 +135,8 @@
     const bubble = root.querySelector('.ergonomics-bubble'), close = el('close');
     const box = bubble.getBoundingClientRect();
     if (!box.width) return;
-    close.style.top = `${box.top+12}px`;
-    close.style.left = `${box.right-12-close.offsetWidth}px`;
+    close.style.top = `${box.top+8}px`;
+    close.style.left = `${box.right-8-close.offsetWidth}px`;
     close.style.right = 'auto';
   }
   // The window passes clicks through everywhere except these rectangles (CSS px from the window's corner), so

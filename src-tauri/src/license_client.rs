@@ -656,7 +656,19 @@ impl MacKeychainLicenseStore {
         Ok(options)
     }
 
+    /// A source build is signed afresh on every rebuild, so macOS asks for the login password each
+    /// time it reads the licence. Under the dev unlock there is nothing to read: stay out of the
+    /// Keychain. Always `false` in release builds (see `dev_unlock_enabled`).
+    fn keychain_off() -> bool {
+        crate::license_gate::dev_unlock_enabled(
+            std::env::var("OFFICEKIT_DEV_UNLOCK").ok().as_deref(),
+        )
+    }
+
     fn read_item(account: &str) -> Result<Option<Vec<u8>>, LicenseClientError> {
+        if Self::keychain_off() {
+            return Ok(None);
+        }
         use security_framework::passwords::{generic_password, PasswordOptions};
         let mut options = PasswordOptions::new_generic_password(LICENSE_KEYCHAIN_SERVICE, account);
         options.set_access_synchronized(Some(false));
@@ -668,6 +680,9 @@ impl MacKeychainLicenseStore {
     }
 
     fn write_item(account: &str, value: &[u8]) -> Result<(), LicenseClientError> {
+        if Self::keychain_off() {
+            return Err(LicenseClientError::SecureStorage);
+        }
         security_framework::passwords::set_generic_password_options(
             value,
             Self::keychain_options(account)?,
@@ -751,6 +766,9 @@ impl ReceiptStore for MacKeychainLicenseStore {
 #[cfg(target_os = "macos")]
 impl MacKeychainLicenseStore {
     fn delete_item(account: &str) -> Result<(), LicenseClientError> {
+        if Self::keychain_off() {
+            return Err(LicenseClientError::SecureStorage);
+        }
         use security_framework::passwords::{delete_generic_password_options, PasswordOptions};
         let mut options = PasswordOptions::new_generic_password(LICENSE_KEYCHAIN_SERVICE, account);
         options.set_access_synchronized(Some(false));
@@ -982,6 +1000,24 @@ mod tests {
         )
         .expect("activation should complete");
         storage
+    }
+
+    /// The only test that sets this variable; no other test in the crate reads it.
+    #[cfg(all(target_os = "macos", debug_assertions))]
+    #[test]
+    fn the_dev_unlock_never_touches_the_licence_keychain() {
+        std::env::set_var("OFFICEKIT_DEV_UNLOCK", "1");
+        let mut store = super::MacKeychainLicenseStore::new();
+        let loaded = store.load();
+        let reason = store.lock_reason();
+        let key = store.public_key_der();
+        let cleared = super::ReceiptClear::clear(&mut store);
+        std::env::remove_var("OFFICEKIT_DEV_UNLOCK");
+        assert!(matches!(loaded, Ok(None)));
+        assert!(reason.is_none());
+        // No device key is made and nothing stored for a real licence is removed.
+        assert!(matches!(key, Err(LicenseClientError::SecureStorage)));
+        assert!(matches!(cleared, Err(LicenseClientError::SecureStorage)));
     }
 
     #[test]

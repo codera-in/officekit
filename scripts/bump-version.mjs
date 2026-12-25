@@ -24,7 +24,7 @@ function jsonVersion(root, file) {
 
 const CARGO_PACKAGE_VERSION = /(\[package\][^\[]*?\nversion = ")([^"]+)(")/;
 const CARGO_LOCK_ENTRY = /(\[\[package\]\]\nname = "officekit"\nversion = ")([^"]+)(")/;
-const FOOTER_VERSION = /(id="app-build-version"[^>]*>Version )(\d+\.\d+\.\d+)(<)/;
+const FOOTER_VERSION = /(<meta name="officekit-version" content=")(\d+\.\d+\.\d+)(">)/;
 
 function currentVersions(root) {
   return {

@@ -5,12 +5,13 @@ import test from 'node:test';
 import vm from './helpers/vm.mjs';
 import { fileURLToPath } from 'node:url';
 
-// Item 12 (approved mock system-overview, 2026-12-04): one System overview that loads on open.
+// Item 12 (approved mock system-overview, 2026-12-04): one System overview that loads on open. Its model
+// (assets/officekit-system-overview.js) runs whole in the redesigned app (OfficeKitSysCode.overview, drawn by
+// ui/wire/system-tools.js); the page itself is covered in tests/app-system-parity.test.mjs. The tile wording is the
+// plain-names one of be28c5f ("Enough memory", no load average, no cycle count).
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 const source = fs.readFileSync(path.join(root, 'assets/officekit-system-overview.js'), 'utf8');
-const registry = fs.readFileSync(path.join(root, 'officekit/engines/engine_comms.py'), 'utf8');
-const buildAssets = fs.readFileSync(path.join(root, 'scripts/build-ui-assets.mjs'), 'utf8');
+const bundle = fs.readFileSync(path.join(root, 'dist-ui/assets/officekit-app.js'), 'utf8');
 
 function loadModel() {
   const context = { Math, Number, String, Array, Object, JSON, Error, Promise, RegExp };
@@ -38,19 +39,21 @@ test('the four tiles read like the mock: CPU, "N of M GB" memory, free disk and 
   const model = loadModel();
   const tiles = model.buildTiles(metrics, 38.4);
   assert.equal(tiles.cpu.value, '31%');
-  assert.equal(tiles.cpu.detail, '38 °C · load 35.3');
+  assert.equal(tiles.cpu.detail, '38 °C');
   assert.equal(tiles.memory.value, '27.3');
   assert.equal(tiles.memory.unit, 'of 32 GB');
-  assert.equal(tiles.memory.detail, 'Normal pressure · swap 1.4 GB');
+  assert.equal(tiles.memory.detail, 'Enough memory');
   assert.equal(tiles.memory.tone, 'ok');
   assert.equal(tiles.disk.value, '43');
   assert.equal(tiles.disk.unit, 'GB free');
   assert.equal(tiles.disk.detail, '91% full');
   assert.equal(tiles.disk.tone, 'warn');
   assert.equal(tiles.battery.value, '84%');
-  assert.equal(tiles.battery.detail, 'On power · health 92% · 312 cycles');
-  // No temperature sensor: the detail shows load only.
-  assert.equal(model.buildTiles(metrics, null).cpu.detail, 'load 35.3');
+  assert.equal(tiles.battery.detail, 'On power · Health 92%');
+  // No temperature sensor: the detail is empty.
+  assert.equal(model.buildTiles(metrics, null).cpu.detail, '');
+  assert.equal(model.buildTiles({ ...metrics, memory_pressure: 'warning' }).memory.detail, 'Running low');
+  assert.equal(model.buildTiles({ ...metrics, memory_pressure: 'critical' }).memory.detail, 'Almost full');
   assert.equal(model.buildTiles({ ...metrics, memory_pressure: 'critical' }).memory.tone, 'bad');
 });
 
@@ -125,10 +128,10 @@ test('Copy summary holds This Mac and the four tile values only', () => {
     'macOS: 15.5',
     'Up for: 3 days 4 h',
     '',
-    'CPU: 31% · load 35.3',
-    'Memory: 27.3 of 32 GB · Normal pressure · swap 1.4 GB',
+    'CPU: 31%',
+    'Memory: 27.3 of 32 GB · Enough memory',
     'Disk: 43 GB free · 91% full',
-    'Battery: 84% · On power · health 92% · 312 cycles',
+    'Battery: 84% · On power · Health 92%',
   ].join('\n'));
   assert.doesNotMatch(model.summaryText(model.thisMacRows(info, metrics), model.buildTiles({ ...metrics, battery: null })), /Battery/);
 });
@@ -139,26 +142,6 @@ test('suggested concurrent jobs moves into the info tip', () => {
   assert.doesNotMatch(model.aboutText(null), /concurrent/);
 });
 
-test('the page loads on open with one counted button and no Show, Load or Refresh controls', () => {
-  const start = html.indexOf('<section id="tab-system"');
-  const page = html.slice(start, html.indexOf('</section>\n\n', start));
-  assert.ok(start > 0);
-  const counted = [...page.matchAll(/<button\b([^>]*)>([^<]*)/g)]
-    .filter(([, attributes]) => !/class="[^"]*\b(?:ok-text-link|ok-segment|ok-row-action)\b/.test(attributes) && !/role="tab"/.test(attributes))
-    .map(([, , label]) => label.trim());
-  assert.deepEqual(counted, ['Copy summary']);
-  assert.doesNotMatch(page, /<details|Load summary|Refresh|Redacted system summary|data-on-demand/);
-  for (const label of ["What's using your Mac", 'For this Mac', 'This Mac', 'Free up space', 'CPU', 'Memory', 'Energy']) assert.ok(page.includes(label.replace("'", "'")), label);
-  assert.match(source, /addEventListener\('officekit:tab-shown', onShown\)/);
-  assert.match(source, /document\.hidden/);
-  assert.match(html, /<script src="\.\/assets\/officekit-system-overview\.js"><\/script>/);
-  assert.match(buildAssets, /officekit-system-overview\.js', 'officekit-system-overview\.css'/);
-});
-
-test('System Information and CPU & Memory Overview stay in the catalogue and both open the System overview', () => {
-  const destinations = html.match(/const OFFICEKIT_TOOL_DESTINATIONS = Object\.freeze\(\{[\s\S]*?\n        \}\);/)[0];
-  for (const id of ['system_info', 'system_resources']) {
-    assert.ok(registry.includes(`"id": "${id}"`), id);
-    assert.ok(destinations.includes(`${id}: { tab: 'system' }`), id);
-  }
+test('the model the tests above run is the one in the shipped bundle', () => {
+  assert.ok(bundle.includes(source), 'assets/officekit-system-overview.js is in dist-ui/assets/officekit-app.js whole');
 });

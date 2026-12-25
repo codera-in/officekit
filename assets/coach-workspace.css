@@ -1,16 +1,18 @@
 /* Live Workspace (approved 2026-12-05, docs/ui-research/2026-12-05-tools-landing-and-workspaces.md): the app's colours, one status line
    with a pace meter, and a footer with Copy corrected and Done. One panel since 2026-12-10 (variant B, design/mocks/coach-workspace-variants.html):
    fixes drawn inline on the transcript and a rule key under it. */
-:root { --ok-bg:#0e1721; --ok-surface:#1c2a39; --ok-surface-raised:#233344; --ok-line:rgba(192,211,226,.16); --ok-text:#eef4f8; --ok-muted:#afbdc9; --ok-accent:#86c8eb; --ok-accent-wash:#234154; --ok-on-accent:#173246; --ok-success:#91d5ad; --ok-warning:#f1c777; --ok-error:#ffacb4; --ok-success-wash:#213e31; --ok-warning-wash:#463b24; --ok-focus:#86c8eb; --ok-error-wash:rgba(255,172,180,.12); --ok-key-1:#86c8eb; --ok-key-2:#f1c777; --ok-key-3:#c9a7f5; --ok-key-4:#f2a8d4; --ok-key-5:#a5b4fc; --ok-key-6:#e6b58e; }
+/* Phase H: the prototype's tokens (officekit-side.css, which follows the system appearance) under 1.0.190's names. */
+:root { --ok-bg:var(--bg); --ok-surface:var(--card); --ok-surface-raised:var(--raised); --ok-line:var(--line-2); --ok-text:var(--ink); --ok-muted:var(--ink-3); --ok-accent:var(--accent-ink); --ok-accent-wash:var(--accent-soft); --ok-on-accent:var(--primary-fg); --ok-success:var(--ok); --ok-warning:var(--warn); --ok-error:var(--bad); --ok-success-wash:var(--ok-soft); --ok-warning-wash:var(--warn-soft); --ok-focus:var(--accent); --ok-error-wash:var(--bad-soft); --ok-key-1:var(--accent-ink); --ok-key-2:var(--warn); --ok-key-3:var(--ok); --ok-key-4:oklch(60% .17 340); --ok-key-5:oklch(58% .14 240); --ok-key-6:oklch(60% .12 50); }
 * { box-sizing:border-box; }
-html, body { margin:0; background:transparent; color:var(--ok-text); font:14px/1.45 -apple-system,"SF Pro Text",system-ui,sans-serif; }
+html, body { margin:0; background:transparent; color:var(--ok-text); font:13px/1.45 var(--font); }
 /* A fixed-height column: the pad takes what the rule key leaves, so Done and Copy never move as rules arrive. */
-.ws { width:400px; max-width:100%; height:600px; max-height:100vh; display:flex; flex-direction:column; background:var(--ok-surface); border:1px solid rgba(255,255,255,.12); border-radius:18px; overflow:visible; box-shadow:0 14px 40px rgba(0,0,0,.35); }
-.ws header { display:flex; align-items:center; gap:8px; padding:10px 14px 8px; border-bottom:1px solid var(--ok-line); cursor:grab; -webkit-user-select:none; user-select:none; }
+.ws { width:400px; max-width:100%; height:600px; max-height:100vh; display:flex; flex-direction:column; background:var(--ok-surface); border:0; border-radius:14px; overflow:visible; box-shadow:var(--shadow-pop),0 0 0 .5px var(--line-2); }
+.ws header { display:flex; align-items:center; gap:8px; height:40px; padding:0 10px 0 8px; border-bottom:1px solid var(--ok-line); cursor:grab; -webkit-user-select:none; user-select:none; }
 .ws header:active { cursor:grabbing; }
-.ws h1 { font-size:14px; font-weight:650; flex:1; margin:0; }
-.grip { color:var(--ok-muted); letter-spacing:-2px; font-size:12px; }
-.priv { font-size:11px; font-weight:600; color:var(--ok-success); background:var(--ok-success-wash); padding:2px 8px; border-radius:99px; white-space:nowrap; }
+.ws h1 { font-size:13.5px; font-weight:650; margin:0; }
+.grip { display:grid; color:var(--ok-muted); } .grip svg { width:14px; height:14px; }
+.priv { display:inline-flex; gap:4px; align-items:center; font-size:11.5px; font-weight:600; color:var(--ok-accent); background:var(--ok-accent-wash); padding:1px 7px 1px 5px; border-radius:999px; white-space:nowrap; } .priv svg { width:11px; height:11px; }
+.ws header .more-wrap { margin-left:auto; }
 .bars { display:flex; gap:2px; align-items:flex-end; height:14px; }
 .bars b { width:3px; height:2px; background:var(--ok-accent); border-radius:1px; display:block; }
 .bars.speaking b { animation:ws-bar .9s ease-in-out infinite; }
@@ -18,11 +20,11 @@ html, body { margin:0; background:transparent; color:var(--ok-text); font:14px/1
 .bars.speaking b:nth-child(4) { animation-delay:.45s; } .bars.speaking b:nth-child(5) { animation-delay:.6s; }
 @keyframes ws-bar { 0%,100% { height:3px; } 50% { height:13px; } }
 @media (prefers-reduced-motion: reduce) { .bars.speaking b { animation:none; height:8px; } }
-.status-row { display:flex; align-items:center; gap:10px; padding:10px 14px 4px; }
-.state { font-size:12px; font-weight:600; color:var(--ok-accent); margin:0; }
+.status-row { display:flex; align-items:center; gap:8px; padding:9px 14px 4px; }
+.state { font-size:12.5px; font-weight:500; color:var(--ink-2); margin:0; }
 .pace { display:flex; align-items:center; gap:6px; margin:0 0 0 auto; font-size:11px; color:var(--ok-muted); }
 .pace::after { content:""; display:block; width:64px; height:6px; border-radius:99px; background:linear-gradient(90deg,var(--ok-warning) 0 25%,var(--ok-success) 25% 75%,var(--ok-warning) 75%); }
-.warn { margin:0 12px 6px; padding:8px 12px; border-radius:10px; background:var(--ok-warning-wash); color:#ffe2a8; font-size:12px; }
+.warn { margin:6px 14px; padding:8px 10px; border-radius:9px; background:var(--ok-warning-wash); color:var(--ink-2); font-size:12px; line-height:17px; }
 .warn a { color:var(--ok-accent); font-weight:600; text-decoration:underline; }
 .ws > * { flex:none; }
 .ws > .pad { position:relative; flex:1 1 0; min-height:200px; display:flex; flex-direction:column; }
@@ -32,11 +34,11 @@ html, body { margin:0; background:transparent; color:var(--ok-text); font:14px/1
 .fx { background:var(--ok-error-wash); border-radius:4px; padding:0 2px; cursor:pointer; -webkit-box-decoration-break:clone; box-decoration-break:clone; }
 .fx s { color:var(--ok-error); text-decoration-thickness:1.5px; }
 .fx em { color:var(--ok-success); font-style:normal; font-weight:600; }
-.fx sup { font-size:9.5px; font-weight:700; line-height:1; margin-left:2px; padding:1px 4px; border-radius:99px; color:var(--ok-bg); background:var(--k); vertical-align:2px; }
+.fx sup { font:600 9.5px/1 var(--mono); margin-left:2px; padding:1px 4px; border-radius:99px; color:var(--ok-bg); background:var(--k); vertical-align:2px; }
 .fx:hover, .fx[aria-expanded="true"] { background:var(--ok-line); }
 .fx:focus-visible { outline:2px solid var(--ok-focus); outline-offset:1px; }
 .k1 { --k:var(--ok-key-1); } .k2 { --k:var(--ok-key-2); } .k3 { --k:var(--ok-key-3); } .k4 { --k:var(--ok-key-4); } .k5 { --k:var(--ok-key-5); } .k6 { --k:var(--ok-key-6); }
-.pop { position:absolute; z-index:6; top:0; left:12px; max-width:300px; padding:8px 10px; border:1px solid rgba(255,255,255,.14); border-radius:10px; background:var(--ok-surface-raised); box-shadow:0 10px 26px rgba(0,0,0,.4); font-size:12px; line-height:1.45; color:var(--ok-muted); }
+.pop { position:absolute; z-index:6; top:0; left:12px; max-width:300px; padding:10px 12px; border:0; border-radius:10px; background:var(--popup); box-shadow:var(--shadow-pop),0 0 0 .5px var(--line-2); font-size:12px; line-height:1.45; color:var(--ok-muted); }
 .pop-rule { margin:0 0 6px; overflow-wrap:anywhere; } .pop-rule b { color:var(--ok-text); font-weight:650; }
 .pop .dismiss { font:inherit; font-size:12px; font-weight:400; color:var(--ok-accent); text-decoration:none; cursor:pointer; }
 .pop .dismiss:hover { text-decoration:underline; }
@@ -52,7 +54,7 @@ html, body { margin:0; background:transparent; color:var(--ok-text); font:14px/1
 /* A coached meeting (approved mock meeting-coaching, 2026-12-16): Corrections | Transcript tabs, and the
    corrections as a list, newest first, one row per mistake with how often it came up. */
 .tabs { display:flex; gap:4px; margin:8px 12px 0; padding:3px; background:var(--ok-surface-raised); border-radius:10px; }
-.tabs [role="tab"] { flex:1; height:28px; border:0; border-radius:8px; background:transparent; color:var(--ok-muted); font:600 12.5px -apple-system,system-ui,sans-serif; cursor:pointer; }
+.tabs [role="tab"] { flex:1; height:28px; border:0; border-radius:8px; background:transparent; color:var(--ok-muted); font:600 12.5px var(--font); cursor:pointer; }
 .tabs [role="tab"][aria-selected="true"] { background:var(--ok-surface); color:var(--ok-text); box-shadow:0 1px 2px rgba(0,0,0,.3); }
 .tabs [role="tab"]:focus-visible { outline:2px solid var(--ok-focus); outline-offset:1px; }
 .tabs .badge { font-size:10.5px; padding:0 6px; border-radius:99px; background:var(--ok-error-wash); color:var(--ok-error); margin-left:5px; }
@@ -73,42 +75,39 @@ html, body { margin:0; background:transparent; color:var(--ok-text); font:14px/1
 .cr .dismiss:focus-visible { outline:2px solid var(--ok-focus); outline-offset:1px; border-radius:4px; }
 @media (prefers-reduced-motion: no-preference) { .cr.new { transition:box-shadow .6s ease; } }
 .note { padding:8px 14px 0; margin:0; font-size:11px; color:var(--ok-muted); }
-.bar { position:relative; display:flex; align-items:center; gap:8px; padding:12px 14px 14px; border-top:1px solid var(--ok-line); margin-top:10px; }
+.bar { position:relative; display:flex; align-items:center; gap:8px; padding:10px 12px 10px 14px; border-top:1px solid var(--line); margin-top:10px; }
 .bar .sp { flex:1; font-size:11px; color:var(--ok-muted); }
 .more-wrap { position:relative; }
-.menu { position:absolute; left:0; bottom:calc(100% + 6px); z-index:5; display:grid; gap:4px; min-width:190px; padding:6px; border:1px solid rgba(255,255,255,.14); border-radius:10px; background:var(--ok-surface-raised); box-shadow:0 10px 26px rgba(0,0,0,.4); }
+.menu { position:absolute; right:0; top:calc(100% + 6px); z-index:5; display:grid; gap:2px; min-width:200px; padding:5px; border:0; border-radius:10px; background:var(--popup); box-shadow:var(--shadow-pop),0 0 0 .5px var(--line-2); }
 .menu[hidden] { display:none; }
-.menu .menu-item { height:30px; padding:0 8px; border:0; border-radius:7px; background:transparent; color:var(--ok-text); font:500 12.5px -apple-system,system-ui,sans-serif; text-align:left; cursor:pointer; }
-.menu .menu-item:hover, .menu .menu-item:focus-visible { background:var(--ok-accent-wash); outline:none; }
-.row-act { width:30px; height:30px; padding:0; border:0; border-radius:8px; background:transparent; color:var(--ok-muted); font-size:16px; line-height:1; cursor:pointer; }
+.menu .menu-item { height:30px; padding:0 8px; border:0; border-radius:7px; background:transparent; color:var(--ok-text); font:500 13px var(--font); text-align:left; cursor:pointer; }
+.menu .menu-item:hover, .menu .menu-item:focus-visible { background:var(--hover); outline:none; }
+.row-act { width:22px; height:22px; padding:0; border:0; border-radius:6px; background:transparent; color:var(--ok-muted); font-size:16px; line-height:1; cursor:pointer; }
 .row-act:hover, .row-act[aria-expanded="true"] { background:var(--ok-line); color:var(--ok-text); }
 .row-act:focus-visible { outline:2px solid var(--ok-focus); outline-offset:2px; }
 .auto-clear-control { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:4px 6px; color:var(--ok-muted); font-size:12px; white-space:nowrap; }
-.auto-clear-control select { height:30px; padding:0 6px; border:1px solid var(--ok-line); border-radius:8px; background:var(--ok-surface); color:var(--ok-text); font:12px -apple-system,system-ui,sans-serif; }
+.auto-clear-control select { height:30px; padding:0 6px; border:1px solid var(--ok-line); border-radius:8px; background:var(--ok-surface); color:var(--ok-text); font:12px var(--font); }
 .auto-clear-control select:focus-visible { outline:2px solid var(--ok-focus); outline-offset:2px; }
-.btn { font:600 13px -apple-system,system-ui,sans-serif; height:34px; padding:0 14px; border-radius:10px; border:1px solid var(--ok-line); background:transparent; color:var(--ok-text); cursor:pointer; }
-.btn.icon { width:34px; padding:0; font-size:16px; line-height:1; }
-.btn.primary { background:var(--ok-accent); color:var(--ok-on-accent); border-color:var(--ok-accent); }
-.btn:disabled { opacity:.45; cursor:default; }
+.bar .btn { height:28px; font-size:12.5px; flex:none; }
 .btn:focus-visible, .pop .dismiss:focus-visible, .box:focus-visible { outline:2px solid var(--ok-focus); outline-offset:2px; }
 [hidden] { display:none !important; }
 /* Liquid Glass (approved 2026-12-11, DESIGN_SYSTEM.md "Native glass overlays"): with native
    glass behind it the panel is see-through and follows the system light/dark appearance. The transcript keeps a
    near-opaque sheet so it always reads; buttons are capsules. Without glass ("none") nothing here applies. */
 html[data-native-glass]:not([data-native-glass="none"]) {
-  --ok-text:#ffffff; --ok-muted:rgba(255,255,255,.78); --ok-accent:#9fd6f2; --ok-success:#6ee7a8; --ok-error:#ff9c94;
+  --ok-text:#ffffff; --ok-muted:rgba(255,255,255,.78); --ok-accent:#A3AFFF; --ok-success:#6ee7a8; --ok-error:#ff9c94;
   --ok-line:rgba(255,255,255,.16); --ok-success-wash:rgba(48,209,88,.18); --ok-error-wash:rgba(255,172,180,.14);
   --ws-sheet:rgba(14,20,30,.62); --ws-sheet-edge:rgba(255,255,255,.10); --ws-btn:rgba(255,255,255,.12); --ws-btn-edge:rgba(255,255,255,.25);
-  --ws-primary:linear-gradient(180deg,#a8dcf5,#7cc3e8); --ws-on-primary:#0f2b3d;
+  --ws-primary:linear-gradient(180deg,#B3BDFF,#A3AFFF); --ws-on-primary:#16134A;
 }
 @media (prefers-color-scheme: light) {
   html[data-native-glass]:not([data-native-glass="none"]) {
-    --ok-text:#10161f; --ok-muted:rgba(16,22,31,.74); --ok-accent:#0d5878; --ok-success:#0c6331; --ok-error:#a61d13; --ok-focus:#0d5878;
+    --ok-text:#10161f; --ok-muted:rgba(16,22,31,.74); --ok-accent:#463ECC; --ok-success:#0c6331; --ok-error:#a61d13; --ok-focus:#463ECC;
     --ok-line:rgba(28,35,48,.13); --ok-success-wash:rgba(48,209,88,.16); --ok-error-wash:rgba(220,38,38,.09);
     --ok-key-1:#16749a; --ok-key-2:#b7791f; --ok-key-3:#7c4dce; --ok-key-4:#b4387f; --ok-key-5:#4f5bd5; --ok-key-6:#a4592a;
-    --ok-surface-raised:#ffffff; --ok-surface:#f6f8fb; --ok-accent-wash:rgba(22,116,154,.12); --ok-warning-wash:rgba(216,155,29,.16);
+    --ok-surface-raised:#ffffff; --ok-surface:#f6f8fb; --ok-accent-wash:rgba(79,73,223,.12); --ok-warning-wash:rgba(216,155,29,.16);
     --ws-sheet:rgba(255,255,255,.80); --ws-sheet-edge:rgba(28,35,48,.10); --ws-btn:rgba(255,255,255,.6); --ws-btn-edge:#ffffff;
-    --ws-primary:linear-gradient(180deg,#2389b3,#16749a); --ws-on-primary:#ffffff;
+    --ws-primary:linear-gradient(180deg,#5A54E6,#463ECC); --ws-on-primary:#ffffff;
   }
   html[data-native-glass]:not([data-native-glass="none"]) .fx sup { color:#fff; }
   html[data-native-glass]:not([data-native-glass="none"]) .warn { color:#5c3d00; }

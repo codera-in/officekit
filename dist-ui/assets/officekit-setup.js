@@ -17,7 +17,7 @@
       missing: 'Speech to text and Speech Coach cannot hear you without it.',
     },
     {
-      id: 'accessibility', label: 'Accessibility', status: 'dictation_accessibility_permission',
+      id: 'accessibility', label: 'App control', status: 'dictation_accessibility_permission',
       request: 'dictation_request_accessibility_permission', settings: 'accessibility',
       features: ['Launcher paste', 'Clipboard paste', 'Snippet expansion', 'Window layouts', 'Typing dictation into other apps'],
       missing: 'Pasting into other apps, snippet expansion and window layouts need it.',
@@ -75,10 +75,14 @@
 
   // The same models as the Speech model card. Sizes are the download, not the disk use.
   // Parakeet's size includes the ~100 MB dictionary model it downloads the first time it loads.
+  // The order is the shell's (DictationModel::ALL in src-tauri/src/dictation.rs).
   const MODELS = [
     { id: 'parakeet_v3', label: 'Parakeet v3', size: '560 MB', note: 'Recommended · 25 European languages · fastest to download' },
     { id: 'parakeet_v2', label: 'Parakeet v2', size: '', note: 'English only' },
+    { id: 'parakeet_unified_en', label: 'Parakeet Unified', size: '709 MB', note: 'English' },
     { id: 'qwen3_asr', label: 'Qwen3 ASR 0.6B', size: '', note: 'Wider language coverage' },
+    { id: 'sensevoice_small', label: 'SenseVoice', size: '240 MB', note: 'Chinese, Japanese, Korean' },
+    { id: 'nemotron_3_5_asr', label: 'Nemotron 3.5', size: '665 MB', note: 'Multilingual' },
     { id: 'whisper_base', label: 'Whisper Base', size: '148 MB', note: 'Multilingual · smallest' },
     { id: 'whisper_small', label: 'Whisper Small', size: '488 MB', note: 'Multilingual' },
     { id: 'whisper_medium', label: 'Whisper Medium', size: '1.54 GB', note: 'Multilingual · English translation' },
@@ -88,7 +92,7 @@
   const DEFAULT_MODEL = 'parakeet_v3';
 
   // recording: the action whose key is being pressed; shortcutErrors: the last clash or failure per row.
-  const state = { step: 0, modelChoice: DEFAULT_MODEL, access: {}, tools: {}, model: null, busy: false, timer: null, root: null, invoke: null, recording: null, shortcutErrors: {} };
+  const state = { steps: {}, step: 0, modelChoice: DEFAULT_MODEL, access: {}, tools: {}, model: null, busy: false, timer: null, root: null, invoke: null, recording: null, shortcutErrors: {} };
 
   const invoke = () => global.__TAURI__?.core?.invoke;
   const escapeText = value => String(value).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
@@ -136,6 +140,7 @@
     if (!permission.status || !invoke()) return 'unknown';
     try {
       const result = await invoke()(permission.status);
+      state.steps[permission.id] = typeof result?.steps === 'string' ? result.steps : '';
       if (result?.permission === 'granted') return 'granted';
       return result?.permission === 'undetermined' ? 'undetermined' : 'denied';
     } catch (_) {
@@ -198,7 +203,7 @@
     const fraction = typeof model.progress?.fraction === 'number' ? Math.round(model.progress.fraction * 100) : null;
     let text = model.message || '';
     if (busy && model.progress?.bytes_total) {
-      const mb = value => Math.round(value / 1048576);
+      const mb = value => Math.round(value / 1e6);
       text = `Downloading… ${fraction ?? 0}% · ${mb(model.progress.bytes_downloaded || 0)} of ${mb(model.progress.bytes_total)} MB`;
     } else if (ready) {
       text = 'Model ready. Speech to text works offline.';
@@ -360,7 +365,7 @@
     return `
       ${stepsBar()}
       <h2 id="ok-setup-title">What OfficeKit needs, and why</h2>
-      <p>Each item says which features stop working without it. macOS asks once; change any of them later in System Settings.</p>
+      <p>Allow what you plan to use. You can change this later in Settings.</p>
       ${PERMISSIONS.map(accessRow).join('')}
       <p class="ok-setup-fine">Not asked now: Files and folders (asked when you pick a file), Finder control for Trash commands (first use) and AirPods motion (only if you turn on head-angle reminders).</p>
       <div class="ok-setup-actions"><button type="button" class="btn btn-ghost" data-setup="next">Skip for now</button><button type="button" class="btn btn-primary" data-setup="next">Continue</button></div>`;
@@ -651,6 +656,8 @@
     readSaved, saveSettings, refreshAccess, accessAction, requestAccess, readPermission, setDictationShortcut,
     MODELS, today, readModel, modelSummary, readTools,
     accessState: () => ({ ...state.access }),
+    // What to press in System Settings, in the words this version of macOS uses (only App control has any).
+    accessSteps: () => ({ ...state.steps }),
     // Shortcut recording (item 4): exported for the tests; the dialog drives these through clicks and key presses.
     beginRecording, recordKey: onRecordKey, shortcutFromEvent, dictationKeyFromEvent,
     recording: () => state.recording, shortcutErrors: () => ({ ...state.shortcutErrors }),

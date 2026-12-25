@@ -221,20 +221,26 @@ test('the web glass text colours keep the same contrast as the native ink (7:1 t
     }
   }
   assert.ok(contrast('#11743d', worstSurface(false)) < 4.5, 'the old light success green failed on light glass');
+  // Phase H redrew these pages: their links and accent take the prototype's accent ink, as the native glass links do
+  // (Phase I: #A3AFFF dark, #463ECC light), no longer the earlier blue.
+  for (const [page, set, dark, names] of [['coach', coachDark, true, ['--ok-accent']], ['coach', coachLight, false, ['--ok-accent', '--ok-focus']],
+    ['quick access', quickDark, true, ['--qc-link']], ['quick access', quickLight, false, ['--qc-link']]]) {
+    for (const name of names) assert.equal(set[name].toUpperCase(), dark ? '#A3AFFF' : '#463ECC', `${page} ${dark ? 'dark' : 'light'} glass ${name}`);
+  }
 });
 
-test('the capture bar card, the dictation HUD and the warming pill draw on glass with the approved radii and glass ink', () => {
+test('the capture bar card, the dictation card and capsule draw on glass with the approved radii and glass ink', () => {
   const capture = read('src-tauri/macos-capture-bar.swift');
-  assert.match(capture, /private let captureBarDetailRadius: CGFloat = 18\b/);
+  assert.match(capture, /private let captureBarDetailRadius = CGFloat\(OfficeKitPanelSpec\.Capture\.radius\)/, "the prototype .pcc corner (14), asserted in macos-glass-logic-tests");
   assert.match(capture, /private let detailGlass = OfficeKitGlassBackground\(cornerRadius: captureBarDetailRadius\)/);
   assert.match(capture, /detail\.addSubview\(detailGlass\)/);
   for (const name of ['nameLabel', 'badgeLabel', 'sizeLabel', 'dimsLabel', 'privacyLabel']) {
-    assert.match(capture, new RegExp(`private let ${name} = captureBarLabel\\([^\\n]*color: OfficeKitGlassInk\\.(primary|secondary)\\)`), `${name} uses a glass ink`);
+    assert.match(capture, new RegExp(`private let ${name} = captureBarLabel\\([^\\n]*color: OfficeKitGlassInk\\.(primary|secondary|captureBadge)\\)`), `${name} uses a glass ink (the badge: officeKitCaptureBadgeInk, which the Swift glass tests hold to 4.5:1 on its chip)`);
   }
   const dictation = read('src-tauri/macos-dictation.swift');
   assert.match(dictation, /let dictationOverlayCornerRadius: CGFloat = 22\b/);
   assert.match(dictation, /content\.addSubview\(OfficeKitGlassBackground\(cornerRadius: dictationOverlayCornerRadius\)\)/);
-  assert.match(dictation, /pill\.addSubview\(OfficeKitGlassBackground\(cornerRadius: size\.height \/ 2\)\)/);
+  assert.match(read('src-tauri/macos-dictation-capsule.swift'), /OfficeKitGlassBackground\(cornerRadius:/, 'the listening capsule is glass too');
   assert.doesNotMatch(dictation, /\.textColor = (NSColor)?\.(white|lightGray|secondaryLabelColor|labelColor)\b/, 'HUD text uses the glass ink');
 });
 

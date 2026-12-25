@@ -46,6 +46,31 @@ func desktopsWrapDrawer(_ stack: NSStackView, width: CGFloat, visibleScreenHeigh
     return scroll
 }
 
+/// Makes every view of a vertical stack as wide as the stack, starting at its left edge; a button keeps its own width.
+/// The stack's own `.width` alignment leaves a view that will not grow at the right edge (macOS 27, seen 2026-12-24).
+/// Set the stack's insets first.
+func desktopsFillWidth(_ stack: NSStackView) {
+    stack.alignment = .leading
+    let insets = stack.edgeInsets.left + stack.edgeInsets.right
+    for view in stack.arrangedSubviews where !(view is NSButton) {
+        view.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        view.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -insets).isActive = true
+    }
+}
+
+/// A row whose `trailing` views sit at its right edge, whatever the width of the ones before them.
+func desktopsRow(_ leading: [NSView], trailing: [NSView] = [], spacing: CGFloat = 8) -> NSStackView {
+    let gap = NSView()
+    gap.setContentHuggingPriority(.init(1), for: .horizontal)
+    gap.setContentCompressionResistancePriority(.init(1), for: .horizontal)
+    let row = NSStackView(views: leading + [gap] + trailing)
+    row.orientation = .horizontal
+    row.alignment = .centerY
+    row.distribution = .fill
+    row.spacing = spacing
+    return row
+}
+
 /// Pins `view` to all four edges of `container`, adding it to the container first. Constraints between
 /// views with no common ancestor throw an Objective-C exception, which unwinds into Rust and aborts the app.
 func desktopsPin(_ view: NSView, to container: NSView) {

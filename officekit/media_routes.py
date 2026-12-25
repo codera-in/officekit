@@ -414,7 +414,7 @@ def create_media_router(
         try:
             return await import_store.preview(body.url)
         except MediaImportTooLargeError as error:
-            raise HTTPException(status_code=413, detail="The remote media exceeds the 64 MiB import limit.") from error
+            raise HTTPException(status_code=413, detail="The remote media exceeds the 64 MB import limit.") from error
         except MediaImportUnsafeTargetError as error:
             raise HTTPException(status_code=403, detail="The media URL must resolve only to public addresses.") from error
         except MediaImportUnavailableError as error:
@@ -433,7 +433,7 @@ def create_media_router(
         try:
             return await image_staging_store.create(file, file.filename or "screenshot.png")
         except StagedImageTooLargeError as error:
-            raise HTTPException(status_code=413, detail="The edited image exceeds the 64 MiB handoff limit.") from error
+            raise HTTPException(status_code=413, detail="The edited image exceeds the 64 MB handoff limit.") from error
         except StagedImageCapacityError as error:
             raise HTTPException(status_code=429, detail="Too many edited images are waiting. Clear one or wait for expiry.") from error
         except ConversionInputError as error:
@@ -458,7 +458,7 @@ def create_media_router(
         try:
             return await watermark_staging_store.create(file, file.filename or "watermark.png")
         except StagedImageTooLargeError as error:
-            raise HTTPException(status_code=413, detail="The watermark image exceeds the 5 MiB limit.") from error
+            raise HTTPException(status_code=413, detail="The watermark image exceeds the 5 MB limit.") from error
         except StagedImageCapacityError as error:
             raise HTTPException(status_code=429, detail="Too many watermark images are waiting. Remove one or wait for expiry.") from error
         except ConversionInputError as error:
@@ -526,7 +526,7 @@ def create_media_router(
         except MediaOperationUnavailableError as error:
             raise HTTPException(status_code=503, detail="This media operation is not available in this workbench yet.") from error
         except MediaInputTooLargeError as error:
-            raise HTTPException(status_code=413, detail="This media adapter currently supports files up to 64 MiB.") from error
+            raise HTTPException(status_code=413, detail="This media adapter currently supports files up to 64 MB.") from error
         except MediaImportUnavailableError as error:
             raise HTTPException(status_code=503, detail="Public URL import is not available in this build.") from error
         except PermissionError as error:

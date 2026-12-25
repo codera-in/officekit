@@ -18,3 +18,14 @@ def test_workbench_optional_formats_follow_actual_encoder_probes(monkeypatch, re
             assert (target in operations[operation]["formats"]) is ready
     assert operations["video-watermark-overlay"]["available"] is True
     assert operations["video-watermark-overlay"]["formats"] == ["mov"]
+
+
+def test_every_operation_says_its_job_in_plain_words_and_the_files_it_takes():
+    groups = capabilities.media_capabilities()["media"]
+    operations = [operation for group in groups for operation in group["operations"]]
+    assert len({operation["task"] for operation in operations}) == len(operations)
+    assert all(operation["summary"].endswith(".") for operation in operations)
+    # What it takes, not what it writes: a GIF comes out of a video.
+    gif = next(operation for operation in operations if operation["id"] == "video-to-gif")
+    assert "mov" in gif["inputs"] and "gif" not in gif["inputs"]
+    capabilities.MediaCapabilitiesResponse.model_validate(capabilities.media_capabilities())

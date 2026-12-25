@@ -1,0 +1,53 @@
+/* The first-open intro, on top of the app's own styles (officekit-app.css). The page itself is see-through: when the
+   film ends, the window's real Home is behind the card. */
+html,body{background:none;overflow:hidden}
+body{padding:0;color:var(--ink);font:14px/1.5 var(--font)}
+.film{position:fixed;inset:0;z-index:1;overflow:hidden;background:#000}
+.film[hidden],.filmbar[hidden]{display:none}
+.filmbar{position:absolute;right:20px;bottom:18px;display:flex;gap:8px}
+.filmbar>*{font:500 13px/18px var(--font);padding:6px 12px;border:0;border-radius:8px;background:#0b0b0fb8;color:#fff;text-decoration:none;cursor:pointer}
+.filmbar>:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.filmbar .wsnd[aria-pressed=false]{color:#ffffff8c;text-decoration:line-through}.filmbar .wsnd.ask{background:#fff;color:#17171b}
+/* the welcome page: it fills the window until Get started */
+.wel{position:fixed;inset:0;display:flex;flex-direction:column;background:var(--bg);padding:52px 44px 0;user-select:none;-webkit-user-select:none;cursor:default;--bar:#17171b}
+:root[data-theme=dark] .wel{--bar:#4a4a54}
+.wel[hidden]{display:none}
+/* the opening is on black wherever it plays; the window's own colours come as the bars break up */
+.wel{transition:background-color 1.4s ease}.wel.night{background:#000}
+/* over the whole Mac screen: on black, above the blackout, and nothing to press but Sound and Skip */
+.wel.whole{z-index:1;background:#000;padding:7vh 6vw 9vh}.wel.whole .wfoot{display:none}.wel.whole~.film{background:none;z-index:2;pointer-events:none}.wel.whole~.film .filmbar{pointer-events:auto}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.wstage{flex:1;min-height:0;position:relative}
+.wwall{position:relative;height:100%;margin:0;overflow:hidden;visibility:hidden;font-family:var(--display);font-weight:700;line-height:1.22;letter-spacing:-.035em}
+/* the words come up out of the black, all of them together */
+.wwall.ready{visibility:visible;animation:wread 1.4s .3s ease-out backwards}@keyframes wread{from{opacity:0}}.wwall.broken{overflow:visible}
+.wwall span{position:relative;display:inline-block;white-space:nowrap}.wwall.broken span{visibility:hidden}
+.wwall b{display:inline-block;font-weight:700;transition:color 1.2s ease}.wwall.lit b{color:var(--art-acc)}
+.wwall i{position:absolute;inset:.1em -.05em -.06em;border-radius:.06em;background:var(--bar);transform:scaleX(0)}
+.wfield{position:absolute;inset:0;opacity:.001;pointer-events:none}.wfield.on{opacity:1}
+.wfield span{position:absolute}.wfield i{position:absolute;left:-20px;top:-20px;width:40px;height:40px;border-radius:3px;background:var(--bar)}
+.wel .wfield .art svg{position:absolute;margin:0;max-width:none;width:var(--w);height:calc(var(--w)*.6333);left:calc(var(--w)/-2);top:calc(var(--w)*-.31665);overflow:visible}
+.wmid{position:absolute;inset:0;margin:auto;width:max-content;height:max-content;text-align:center;pointer-events:none;opacity:0}
+.wmid h2{margin:0;font:800 clamp(64px,min(8.4vw,15vh),140px)/.96 var(--display);letter-spacing:-.055em}
+/* on its way to being Home's own headline (Get started) */
+.wfly{position:fixed;z-index:1;margin:0;white-space:nowrap;transform-origin:0 0;pointer-events:none}.wfly[hidden]{display:none}
+.wname{margin:24px 0 0;font-size:20px;line-height:28px;color:var(--ink-2)}.wname.on{color:var(--art-acc);font-weight:600}
+.wfoot{flex:none;display:flex;align-items:center;gap:18px;padding:20px 0 26px}
+.wfoot p{margin:0 auto 0 0;max-width:44ch;color:var(--ink-2);font-size:14px;line-height:21px}
+.wfoot p{transition:opacity .5s .6s}.night .wfoot p{opacity:0} /* there is nothing to point at until the tools are there */
+.wfoot .wsnd{border:0;background:none;color:var(--ink-2);font:500 13px/18px var(--font);padding:7px 4px;cursor:pointer}.wfoot .wsnd[aria-pressed=false]{color:var(--ink-3);text-decoration:line-through}
+.wfoot .btn{height:38px;padding:0 20px;font-size:14px}
+/* the setup card, over the real Home */
+.veil{position:fixed;left:var(--win-x);top:var(--win-y);width:var(--win-w);height:var(--win-h);border-radius:12px;background:color-mix(in oklch,var(--bg) 72%,transparent);display:none}
+.okset{position:fixed;left:calc(var(--win-x) + var(--win-w) / 2);top:calc(var(--win-y) + var(--win-h) / 2);width:540px;transform:translate(-50%,-50%);background:var(--card);border-radius:20px;box-shadow:var(--shadow-pop);display:none;overflow:hidden}
+.okset.on,.veil.on{display:block}
+.okstep{padding:32px 34px 26px}
+.okstep h1{font:800 30px/36px var(--display);letter-spacing:-.03em;margin:0 0 6px}
+.okstep .p{margin:0;color:var(--ink-2);font-size:14px;line-height:21px}
+.amsg{min-height:20px;margin:10px 0 0;font-size:13px;line-height:20px;color:var(--ink-2)}.amsg.ok{color:var(--ok)}
+.okkeys{display:flex;gap:8px;margin-top:20px}
+.okkeys span{min-width:54px;height:50px;padding:0 16px;display:grid;place-items:center;border-radius:10px;font-size:19px;background:var(--card);box-shadow:0 0 0 .5px var(--line-2),0 2px 0 var(--line-2);transition:transform .12s,box-shadow .12s}
+.okkeys .w{min-width:170px;font-size:14px;color:var(--ink-2)}
+.okkeys.down span{transform:translateY(2px);box-shadow:0 0 0 .5px var(--line-2)}
+.okft{display:flex;align-items:center;justify-content:flex-end;gap:18px;padding:14px 20px;border-top:1px solid var(--line)}
+@media (prefers-reduced-motion:reduce){.btn,.wwall.ready{transition:none!important;animation:none!important}.okkeys span{transition:none}.okkeys.down span{transform:none}}

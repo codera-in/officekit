@@ -62,9 +62,10 @@ function officekitAppsValidatePlan(plan, appIds, orphanIds) {
   for(const id of plan.orphanIds)if(!orphans.delete(id))officekitSysInvalid();
   return plan;
 }
+const officekitAppsReasons=['','app-management','admin','locked','open','running','changed','no-check','kept','stopped','failed'];
 function officekitAppsValidateOutcome(result, plan) {
   if(!officekitSysExact(result,['id','items','movedBytes'])||result.id!==plan.id||!Array.isArray(result.items)||result.items.length>(plan.apps.length+plan.orphanIds.length)*65||!officekitSysNumber(result.movedBytes))officekitSysInvalid();
-  for(const item of result.items)if(!officekitSysExact(item,['id','path','status','sizeBytes','message'])||!officekitAppsItemId(item.id)||!officekitSysText(item.path,4096)||!['moved','skipped','failed'].includes(item.status)||!officekitSysNumber(item.sizeBytes)||!officekitSysText(item.message,300))officekitSysInvalid();
+  for(const item of result.items)if(!officekitSysExact(item,['id','path','status','sizeBytes','message','reason'])||!officekitAppsItemId(item.id)||!officekitSysText(item.path,4096)||!['moved','skipped','failed'].includes(item.status)||!officekitSysNumber(item.sizeBytes)||!officekitSysText(item.message,300)||!officekitAppsReasons.includes(item.reason)||(item.status==='moved')!==(item.reason===''))officekitSysInvalid();
   const ids=result.items.map(item=>item.id);
   if(new Set(ids).size!==ids.length||plan.apps.some(app=>!ids.includes(app.id))||result.movedBytes!==officekitAppsSum(result.items))officekitSysInvalid();
   return result;
@@ -106,7 +107,7 @@ function officekitAppsNames(names) {
 // The confirmation copy (mock frame 5 note): it names each app.
 function officekitAppsConfirmCopy(selection) {
   const orphans=selection.orphans.length?`Leftovers of ${officekitSysCount(selection.orphans.length,'removed app')} go too. `:'';
-  if(selection.apps.length)return {title:`Move ${officekitAppsNames(selection.apps.map(app=>app.name))} to the Trash?`,text:`Their settings go too. ${orphans}You can put them back from Restore from Trash.`};
+  if(selection.apps.length)return {title:`Move ${officekitAppsNames(selection.apps.map(app=>app.name))} to the Trash?`,text:selection.apps.length===1&&!orphans?'Its settings go too. You can put it back from Restore from Trash.':`Their settings go too. ${orphans}You can put them back from Restore from Trash.`};
   return {title:`Move leftovers of ${officekitSysCount(selection.orphans.length,'removed app')} to the Trash?`,text:'You can put them back from Restore from Trash.'};
 }
 // The plan body sends opaque IDs only, never a path.
@@ -297,25 +298,64 @@ function officekitAppsConfirm() {
   document.getElementById('apps-confirm-text').replaceChildren(officekitSysNode('p',copy.text));
   dialog.showModal();
 }
+/* The engine's own progress while apps move: which one is on, and what became of the others. A failed poll is ignored. */
+const officekitAppsProgressMs=300;
+let officekitAppsProgress=()=>{};
+function officekitAppsWatchMove(planId,work) {
+  let stopped=false,timer=null;
+  const poll=async()=>{
+    if(stopped)return;
+    try{const progress=await officekitSysRequest(`/api/application-removal-plans/${encodeURIComponent(planId)}/execution`);
+      if(!stopped&&Array.isArray(progress?.items)){Object.assign(work,{phase:progress.phase,currentId:progress.currentId,done:progress.done,total:progress.total,freed:progress.movedBytes});for(const item of progress.items)work.results.set(item.id,item);officekitAppsProgress();
+      // Cancel pressed before the engine had started this plan: ask again now that it answers.
+      if(work.stopping&&progress.stopRequested===false)officekitAppsAskStop(planId);}
+    }catch{/* not started yet, or already finished */}
+    if(!stopped)timer=setTimeout(poll,officekitAppsProgressMs);
+  };
+  timer=setTimeout(poll,officekitAppsProgressMs);
+  return()=>{stopped=true;clearTimeout(timer);};
+}
+function officekitAppsAskStop(planId) { return officekitSysRequest(`/api/application-removal-plans/${encodeURIComponent(planId)}/execution`,{method:'DELETE'}).catch(()=>{}); }
+/* Cancel: the item being moved finishes, the rest stay. Nothing already in the Trash is put back or left out of the report. */
+async function officekitAppsStopMove() {
+  const work=officekitApps.work;if(!officekitApps.busy||!work||work.stopping)return;
+  work.stopping=true;officekitAppsRender();
+  if(work.planId)await officekitAppsAskStop(work.planId);
+}
 async function officekitAppsMove() {
   if(officekitApps.busy)return;
   const selection=officekitAppsSelection();if(!selection.apps.length&&!selection.orphans.length)return;
   const status=document.getElementById(`${officekitAppsPageId}-status`);
+  const work=officekitApps.work={selection,phase:'checking',currentId:null,done:0,total:0,freed:0,results:new Map(),startedAt:Date.now()};
   officekitApps.busy=true;officekitAppsRender();officekitSysStatus(status,'Moving to Trash…');
   // The quit guard (officekit-workspace.js) asks before ⌘Q while a file operation is busy; a removal is one.
   officekitAppsMarkBusy(true);
   try{
     const body=officekitAppsPlanBody(officekitApps.scan,selection);
     const plan=officekitAppsValidatePlan(await officekitSysRequest('/api/application-removal-plans',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}),body.appIds,body.orphanIds);
-    const result=officekitAppsValidateOutcome(await officekitSysNative('application_removal_apply',{planId:plan.id}),plan);
+    if(work.stopping)throw new Error('Stopped. Nothing was moved.');
+    work.planId=plan.id;
+    const stopWatching=officekitAppsWatchMove(plan.id,work);let applied;
+    try{applied=await officekitSysNative('application_removal_apply',{planId:plan.id});}finally{stopWatching();}
+    const result=officekitAppsValidateOutcome(applied,plan);
     officekitAppsMarkBusy(false);
     officekitAppsFinish(plan,result,selection);
   }catch(error){
     officekitAppsMarkBusy(false);
-    officekitApps.busy=false;officekitAppsRender();officekitSysStatus(status,officekitSysMessage(error,'Nothing was moved. Check again.'),true);
+    officekitApps.busy=false;officekitAppsRender();officekitSysStatus(status,officekitSysMessage(error,'Nothing was moved. Check again.'),!work.stopping);
   }
 }
 function officekitAppsMarkBusy(on) { if(typeof officekitDirectFilesState!=='undefined')officekitDirectFilesState.busy=on; }
+// The heading of a finished removal: a success only when something moved.
+function officekitAppsDoneTitle(done) {
+  const moved=done.apps.filter(app=>app.moved).length,size=officekitSysBytes(done.movedBytes);
+  if(done.stopped)return {tone:'part',title:done.movedBytes?`Stopped · ${size} moved to the Trash`:'Stopped. Nothing was moved'};
+  if(!moved&&!done.orphansMoved&&!done.movedBytes)return {tone:'bad',title:done.apps.length===1?`${done.apps[0].name} was not moved`:'Nothing was moved'};
+  if(moved<done.apps.length)return {tone:'part',title:`${moved} of ${officekitSysCount(done.apps.length,'app')} moved to the Trash · ${size}`};
+  return {tone:'ok',title:`${size} moved to Trash`};
+}
+// What helps with an app that stayed: macOS's own switch, or Finder, which asks for the password itself.
+function officekitAppsNextStep(reason) { return reason==='app-management'?'settings':['admin','locked','failed'].includes(reason)?'finder':''; }
 // Each app's row from its own outcomes: the bytes that really moved, and any leftover that stayed.
 function officekitAppsDoneRows(plan, byId, selection) {
   const leftovers=new Map(selection.apps.map(app=>[app.id,app.leftovers]));
@@ -323,8 +363,9 @@ function officekitAppsDoneRows(plan, byId, selection) {
     const outcome=byId.get(planned.id),moved=outcome?.status==='moved';
     const outcomes=[planned.id,...(leftovers.get(planned.id)||[]).map(item=>item.id)].map(id=>byId.get(id)).filter(Boolean);
     const kept=outcomes.filter(item=>item.status!=='moved').length;
-    const text=!moved?outcome?.message||'Not moved':kept?`Moved to the Trash; ${officekitSysCount(kept,'leftover')} stayed where ${kept===1?'it was':'they were'}`:'Moved to the Trash with its leftovers';
-    return {name:planned.name,moved,movedBytes:officekitAppsSum(outcomes.filter(item=>item.status==='moved')),text};
+    const stopped=outcomes.filter(item=>item.reason==='stopped').length;
+    const text=!moved?outcome?.reason==='stopped'?'Kept: not reached before you stopped':outcome?.message||'Not moved':kept&&kept===stopped?`Moved to the Trash; ${officekitSysCount(kept,'leftover')} kept because you stopped`:kept?`Moved to the Trash; ${officekitSysCount(kept,'leftover')} stayed where ${kept===1?'it was':'they were'}`:'Moved to the Trash with its leftovers';
+    return {id:planned.id,name:planned.name,reason:outcome?.reason||'',moved,stopped,movedBytes:officekitAppsSum(outcomes.filter(item=>item.status==='moved')),text};
   });
 }
 // What was moved leaves the list, so the totals and the next selection match the disk.
@@ -336,8 +377,10 @@ function officekitAppsFinish(plan, result, selection) {
   const apps=report.apps.filter(app=>!movedApps.has(app.id)),orphans=report.orphans.filter(orphan=>!movedOrphans.has(orphan.id));
   officekitApps.report={...report,apps,orphans,totalBytes:officekitAppsSum(apps),orphanBytes:officekitAppsSum(orphans)};
   officekitApps.selected=new Set();officekitApps.orphans=new Set();
-  officekitApps.done={plan,byId,apps:officekitAppsDoneRows(plan,byId,selection),movedBytes:result.movedBytes,orphansMoved:movedOrphans.size,orphanCount:selection.orphans.length,
-    skipped:result.items.filter(item=>item.status!=='moved').length,
+  officekitApps.done={plan,byId,apps:officekitAppsDoneRows(plan,byId,selection),movedBytes:result.movedBytes,orphansMoved:movedOrphans.size,orphansStopped:selection.orphans.filter(orphan=>orphan.items.some(item=>byId.get(item.id)?.reason==='stopped')).length,orphanCount:selection.orphans.length,
+    // An app that stayed keeps its leftovers: its own row says why, so they are not counted again.
+    stopped:result.items.filter(item=>item.reason==='stopped').length,
+    skipped:result.items.filter(item=>item.status!=='moved'&&!['kept','stopped'].includes(item.reason)&&!plan.apps.some(app=>app.id===item.id)).length,
     // Moved, but the restore record could not be written (the engine's message says so): Restore from Trash can't put these back.
     unrecorded:result.items.filter(item=>item.status==='moved'&&item.message!=='Moved to Trash.').length};
   officekitApps.busy=false;officekitApps.view='done';officekitAppsRender();

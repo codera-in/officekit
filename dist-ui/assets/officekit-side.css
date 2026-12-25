@@ -1,0 +1,189 @@
+:root{
+  --font:-apple-system,BlinkMacSystemFont,system-ui,sans-serif;
+  --display:-apple-system,BlinkMacSystemFont,system-ui,sans-serif;
+  --mono:ui-monospace,Menlo,monospace;
+  --ease:cubic-bezier(.22,1,.36,1);
+  --page:#e9e9ec;
+  --side:#fff;
+  --bg:#fff;
+  --card:#fff;
+  --raised:#f1f1f4;
+  --ink:#17171b;
+  --ink-2:#55555f;
+  --ink-3:#6c6c77;
+  --line:#0000001a;
+  --line-2:#00000024;
+  --hover:#0000000a;
+  --sel:#0000000f;
+  --popup:oklch(100% 0 0);--popup-hover:#fafafb;
+  --accent:#4f46e5;
+  --accent-ink:#4338ca;
+  --accent-soft:#4f46e51f;
+  --ok:oklch(55% .13 150);--ok-soft:oklch(55% .13 150 / .12);
+  --warn:oklch(62% .14 70);--warn-soft:oklch(70% .14 70 / .16);
+  --bad:oklch(55% .19 27);--bad-soft:oklch(55% .19 27 / .1);
+  --primary-bg:var(--accent);--primary-fg:#fff;
+  --shadow-sm:0 1px 2px oklch(20% .02 270 / .06);
+  --shadow:0 0 0 .5px #0000001a,0 1px 2px #0000000d;
+  --shadow-pop:0 0 0 .5px oklch(20% .02 270 / .16),0 24px 56px -16px oklch(20% .02 270 / .4);
+  --shadow-win:0 0 0 .5px oklch(20% .02 270 / .2),0 28px 72px -20px oklch(20% .02 270 / .4);
+  --scrim:oklch(20% .02 270 / .18);
+  --glass:oklch(98% .004 270 / .78);
+  --menubar:oklch(98% .003 270 / .5);--menubar-ink:oklch(20% .01 270);
+  --chart:#4f46e5;--chart-2:oklch(62% .13 200);
+  color-scheme:light;
+  /* The new look (approved 2026-12-21): the gray stage behind work, drawings, and the indigo opening. */
+  --stage:#e9e9ec;--art:#f1f1f4;--art2:#e8e7fb;--pp:#fff;--ppl:#c9c9d2;--gr:#c3c3cd;--sf:#bdb9f8;--art-acc:#4f46e5;--art-cut:#fff;--ind:#4f46e5;--field:#fff;--int:#b4b4bd;
+}
+[data-theme=dark]{
+  --page:#111113;
+  --side:#1d1d20;
+  --bg:#1d1d20;
+  --card:#26262a;
+  --raised:#303036;
+  --ink:#f3f3f6;
+  --ink-2:#b9b9c3;
+  --ink-3:#9a9aa6;
+  --line:#ffffff1a;
+  --line-2:#ffffff29;
+  --hover:#ffffff0d;
+  --sel:#ffffff17;
+  --popup:#3a3a41;--popup-hover:#44444c;
+  --accent:#635bf0;
+  --accent-ink:#aaa5ff;
+  --accent-soft:#635bf038;
+  --ok:oklch(72% .14 150);--ok-soft:oklch(72% .14 150 / .14);
+  --warn:oklch(78% .13 75);--warn-soft:oklch(78% .13 75 / .14);
+  --bad:oklch(70% .16 27);--bad-soft:oklch(70% .16 27 / .14);
+  --primary-bg:#635bf0;
+  --shadow-sm:0 0 0 .5px oklch(100% 0 0 / .06);
+  --shadow:inset 0 1px 0 oklch(100% 0 0 / .05),0 0 0 .5px oklch(100% 0 0 / .07);
+  --shadow-pop:0 0 0 .5px oklch(100% 0 0 / .14),0 24px 56px -16px oklch(0% 0 0 / .7);
+  --shadow-win:0 0 0 .5px oklch(100% 0 0 / .12),0 28px 72px -20px oklch(0% 0 0 / .7);
+  --scrim:oklch(0% 0 0 / .38);
+  --glass:oklch(24% .006 270 / .8);
+  --menubar:oklch(16% .006 270 / .5);--menubar-ink:oklch(95% .004 270);
+  --chart:#8f89ff;--chart-2:oklch(75% .11 200);
+  color-scheme:dark;
+  --stage:#111113;--art:#28282d;--art2:#302f4a;--pp:#3a3a41;--ppl:#85858f;--gr:#8d8d98;--sf:#a5a0ff;--art-acc:#8f89ff;--art-cut:#17171b;--ind:#3f37c9;--field:#2c2c31;--int:#77777f;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme]){  --page:#111113;--side:#1d1d20;--bg:#1d1d20;--card:#26262a;--raised:#303036;--ink:#f3f3f6;--ink-2:#b9b9c3;--ink-3:#9a9aa6;--line:#ffffff1a;--line-2:#ffffff29;--hover:#ffffff0d;--sel:#ffffff17;--popup:#3a3a41;--popup-hover:#44444c;--accent:#635bf0;--accent-ink:#aaa5ff;--accent-soft:#635bf038;--ok:oklch(72% .14 150);--ok-soft:oklch(72% .14 150 / .14);--warn:oklch(78% .13 75);--warn-soft:oklch(78% .13 75 / .14);--bad:oklch(70% .16 27);--bad-soft:oklch(70% .16 27 / .14);--primary-bg:#635bf0;--shadow-sm:0 0 0 .5px oklch(100% 0 0 / .06);--shadow:inset 0 1px 0 oklch(100% 0 0 / .05),0 0 0 .5px oklch(100% 0 0 / .07);--shadow-pop:0 0 0 .5px oklch(100% 0 0 / .14),0 24px 56px -16px oklch(0% 0 0 / .7);--shadow-win:0 0 0 .5px oklch(100% 0 0 / .12),0 28px 72px -20px oklch(0% 0 0 / .7);--scrim:oklch(0% 0 0 / .38);--glass:oklch(24% .006 270 / .8);--menubar:oklch(16% .006 270 / .5);--menubar-ink:oklch(95% .004 270);--chart:#8f89ff;--chart-2:oklch(75% .11 200);color-scheme:dark;--stage:#111113;--art:#28282d;--art2:#302f4a;--pp:#3a3a41;--ppl:#85858f;--gr:#8d8d98;--sf:#a5a0ff;--art-acc:#8f89ff;--art-cut:#17171b;--ind:#3f37c9;--field:#2c2c31;--int:#77777f;}}
+svg.i{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;flex:none;display:block}
+.link{color:var(--ink-2);text-decoration:underline;text-decoration-color:var(--line-2);text-underline-offset:3px;font-size:13px;cursor:pointer;transition:color .15s var(--ease)}
+.link:hover{color:var(--ink)}
+.link.acc{color:var(--accent-ink);text-decoration-color:var(--accent-soft)}
+.kc{display:inline-grid;place-items:center;min-width:20px;height:20px;padding:0 5px;border-radius:5px;font:12px/1 var(--font);color:var(--ink-2);background:var(--card);box-shadow:0 0 0 .5px var(--line-2),0 1px 0 var(--line-2)}
+.seg{display:inline-flex;padding:2px;border-radius:8px;background:var(--raised);box-shadow:inset 0 0 0 1px var(--line)}
+.seg button{text-align:center;height:28px;padding:0 12px;border-radius:6px;color:var(--ink-2);font-size:13px;transition:background-color .15s var(--ease),color .15s var(--ease);white-space:nowrap}
+.seg button[aria-pressed=true]{background:var(--card);color:var(--ink);box-shadow:var(--shadow-sm),0 0 0 .5px var(--line-2)}
+.btn{position:relative;display:inline-flex;align-items:center;justify-content:center;gap:8px;height:34px;padding:0 14px;border-radius:8px;font-size:14px;font-weight:500;white-space:nowrap;background:var(--card);color:var(--ink);box-shadow:0 0 0 1px var(--line-2),var(--shadow-sm);transition:background-color .15s var(--ease),color .15s var(--ease),transform .12s var(--ease),opacity .15s}
+.btn:hover{background:var(--raised)}
+.btn:active{transform:scale(.97)}
+.btn svg{width:16px;height:16px}
+.btn.primary{background:var(--primary-bg);color:var(--primary-fg);box-shadow:inset 0 1px 0 oklch(100% 0 0 / .16),0 1px 2px oklch(30% .15 277 / .3)}
+.btn.primary:hover{background:color-mix(in oklch,var(--primary-bg),#000 8%)}
+.btn[disabled]{opacity:.45;pointer-events:none}
+.chip-n{display:inline-flex;align-items:center;gap:4px;height:20px;padding:0 7px;border-radius:6px;background:var(--raised);color:var(--ink-2);font-size:12px;font-weight:500}
+.sw{width:32px;height:20px;border-radius:10px;flex:none;position:relative;background:var(--line-2);transition:background-color .2s var(--ease)}
+.sw::after{content:"";position:absolute;left:2px;top:2px;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 1px 2px oklch(0% 0 0 / .25);transition:transform .22s var(--ease)}
+[aria-checked=true]>.sw,[aria-checked=true] .sw{background:var(--accent)}
+[aria-checked=true]>.sw::after,[aria-checked=true] .sw::after{transform:translateX(12px)}
+/* ── Side windows (Phase H): Quick controls, the Live Workspace, the meeting card and the reminder, in the approved
+   prototype's look (design/mocks/officekit-app-prototype.html scenes qc, powork, pomeet, pocomp; their rules are in
+   ui/proto/base.css and ui/proto/parity-overlays.css). Each window is its own page with a transparent background; the
+   card fills the window that 1.0.190 sized for it. ── */
+*,*::before,*::after{box-sizing:border-box}
+html,body{margin:0;background:transparent}
+body{font:13px/18px var(--font);color:var(--ink);-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;text-align:inherit}
+[hidden]{display:none!important}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:6px}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+.pox{width:22px;height:22px;flex:none;border-radius:6px;display:grid;place-items:center;color:inherit;opacity:.7;font-size:14px;line-height:1}
+.pox:hover,.pox[aria-expanded=true]{opacity:1;background:var(--hover)}
+.pox svg{width:12px;height:12px}
+@keyframes pospin{to{transform:rotate(360deg)}}
+.pospin{display:inline-block;flex:none;width:11px;height:11px;border-radius:50%;border:1.6px solid var(--accent);border-right-color:transparent;animation:pospin .8s linear infinite}
+/* Everything that can be pressed answers the press. */
+.btn,.link,.pox{transition:background .15s,transform .12s var(--ease)}
+.btn:active,.link:active,.pox:active{transform:scale(.95)}
+@media (prefers-reduced-motion:reduce){.pospin{animation:none}.btn,.link,.pox{transition:none}}
+
+/* ── The meeting card and the reminder share the reminder corner: the prototype's glass card (.pomeetcard, .pocompcard),
+   filling the 380 x 240 pt window 1.0.190 placed there. ── */
+.side-card{width:100vw;height:100vh;overflow:hidden}
+.meeting-result{display:flex;width:100%;height:100%;padding:8px}
+.pomeetcard,.pocompcard{position:relative;width:100%;border-radius:18px;background:var(--glass);-webkit-backdrop-filter:blur(24px);backdrop-filter:blur(24px);box-shadow:var(--shadow-pop);color:var(--ink);font-size:13px}
+.pomeetcard{display:flex;flex-direction:column;height:100%;overflow:hidden}
+.pmh{display:flex;gap:8px;align-items:center;flex:none;height:44px;padding:0 8px 0 12px;cursor:grab;user-select:none;-webkit-user-select:none}
+.pmh:active{cursor:grabbing}
+.pmh h1{flex:1;min-width:0;margin:0;font:600 14px/18px var(--display);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pmic{width:26px;height:26px;flex:none;border-radius:8px;display:grid;place-items:center;background:var(--accent);color:#fff}
+.pmic svg.i{width:13px;height:13px}
+.pmic[data-icon=ok]{background:var(--ok);color:#fff}
+.pmic[data-icon=bad]{background:var(--bad);color:#fff}
+.pmb{display:grid;gap:6px;align-content:start;min-height:0;overflow:auto;padding:0 14px 12px}
+.pmb p{margin:0}
+.pmhead{font-weight:600;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pmhead .link{font-size:inherit}
+.pomeetcard[data-step=empty] .pmhead,.pomeetcard[data-step=failed] .pmhead{color:var(--ink)}
+.pmsteps{display:grid;gap:6px;margin:0;padding:0;list-style:none}
+.pmsteps li{display:flex;gap:8px;align-items:center;color:var(--ink-2);font-size:12.5px}
+.pmsteps li svg.i{width:13px;height:13px;color:var(--ok)}
+.pmsteps li[data-state=failed]{color:var(--bad)}
+.pmsteps li[data-state=failed] svg.i{color:var(--bad)}
+.pmsteps li[data-state=todo]{color:var(--ink-3)}
+.pmsteps .pospin{width:11px;height:11px;margin:0 1px}
+.pmtodo{width:11px;height:11px;margin:0 1px;flex:none;border-radius:50%;box-shadow:inset 0 0 0 1.4px var(--line-2)}
+.pmsteps .ok-update-steps__note{color:var(--ink-3)}
+.pmsteps .ok-update-steps__note::before{content:"· "}
+.pmnote{font-size:12px;color:var(--ink-3);line-height:17px}
+.pmsum{font-size:12.5px;color:var(--ink-2);line-height:18px;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
+.pmacts{display:flex;gap:6px;align-items:center;flex:none;margin-top:auto;padding:0 12px 12px}
+.pmacts .btn{height:28px;font-size:12.5px;flex:1;min-width:0;padding:0 8px}
+.pmacts .link{flex:none;padding:0 4px;font-size:12.5px}
+
+/* ── The reminder (scene pocomp): 1.0.190's animated mascot plays in the picture tile. The card sits at the bottom of
+   its 380 x 240 pt window (the top for a top corner); its fade is the window's, and Close stays outside the fade. ── */
+.companion{display:flex;flex-direction:column;justify-content:flex-end;width:100%;height:100%;padding:8px}
+.companion[data-corner^=top]{justify-content:flex-start}
+.pocompcard{max-height:100%;overflow:auto;padding:6px 12px 12px}
+.pcdrag{height:12px;display:grid;place-items:center;margin:0 40px;cursor:grab}
+.pcdrag:active{cursor:grabbing}
+.pcdrag i{width:32px;height:4px;border-radius:2px;background:var(--line-2)}
+.pchd{position:absolute;right:36px;top:8px;display:flex;gap:2px}
+.pcmain{display:flex;gap:12px;align-items:flex-start;padding:4px 30px 0 0}
+.pcpic{flex:none;width:52px;height:52px;border-radius:14px;display:grid;place-items:center;overflow:hidden;background:var(--accent-soft)}
+.pcpic canvas{display:block;width:52px;height:52px}
+.companion[data-kind=water] .pcpic{background:color-mix(in oklch,#2e9cdb 14%,transparent)}
+.companion:is([data-kind=break],[data-kind=posture]) .pcpic{background:color-mix(in oklch,#38c28f 15%,transparent)}
+.companion[data-kind=call] .pcpic{background:color-mix(in oklch,#ff453a 12%,transparent)}
+.pctx{flex:1;min-width:0}
+.pctt{display:flex;flex-wrap:wrap;gap:0 8px;align-items:baseline}
+.pctt h1{flex:1;min-width:0;margin:0;font:600 15px/20px var(--display);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.pctx p{margin:3px 0 0;color:var(--ink-2);font-size:12.5px;line-height:18px}
+.pctx p.pcask{color:var(--ink-3);font-size:12px}
+.companion:is([data-kind=meeting],[data-kind=call]) #companion-copy{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pccue{font-weight:600;color:var(--ink)}
+/* A wellness countdown runs on its own line under the title; a meeting's clock sits at the title's right, larger. */
+.pcclock{flex-basis:100%;order:1;font-variant-numeric:tabular-nums}
+.pcclock p{margin:0;font-size:12.5px;color:var(--ink-2)}
+.pcclock span{font-size:10.5px;color:var(--ink-3)}
+.pcclock span:empty{display:none}
+.pcclock.is-meeting{flex-basis:auto;order:0;display:grid;justify-items:end;line-height:1.05}
+.pcclock.is-meeting .ergonomics-meeting-countdown{font:600 24px/1.05 var(--display);color:var(--ink)}
+.pcclock.is-now .ergonomics-meeting-countdown{font-size:14px;color:var(--ok)}
+.pcdots{display:flex;gap:5px;margin-top:6px}
+.pcdots i{width:6px;height:6px;border-radius:50%;background:var(--line-2)}
+.pcdots i.on{background:var(--accent)}
+.pcacts{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:12px 0 0 64px}
+.pcacts .btn{height:28px;font-size:12.5px;white-space:nowrap}
+.pcacts .link{white-space:nowrap;font-size:12.5px}
+.pcacts .link:disabled,.pcacts .btn:disabled{opacity:.5;cursor:default}
+.pcmenu{position:absolute;z-index:3;right:12px;top:32px;display:grid;min-width:180px;padding:5px;border-radius:10px;background:var(--popup);box-shadow:var(--shadow-pop),0 0 0 .5px var(--line-2)}
+.pcmenu button{height:28px;padding:0 10px;border-radius:6px;font-size:13px;text-align:left}
+.pcmenu button:hover,.pcmenu button:focus-visible{background:var(--hover);outline:none}
+.pcfb{margin:8px 0 0 64px;font-size:11.5px;color:var(--ink-3)}
+.pcfb:empty{display:none}
+.companion-close{position:fixed;z-index:2;top:16px;right:16px;opacity:1;color:var(--ink-2)}
+.companion-close:hover{color:var(--ink)}

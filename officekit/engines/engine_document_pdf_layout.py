@@ -4,13 +4,14 @@ Kept apart from ``engine_document_pdf`` so ReportLab loads when a document is re
 """
 
 import io
+import re
 from xml.sax.saxutils import escape
 
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4, LETTER
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.pdfbase import pdfmetrics
-from reportlab.platypus import Paragraph, Preformatted, Spacer
+from reportlab.platypus import Paragraph, Preformatted, Spacer, Table, TableStyle
 from reportlab.platypus.doctemplate import BaseDocTemplate, PageTemplate
 from reportlab.platypus.flowables import HRFlowable, PageBreak
 from reportlab.platypus.frames import Frame
@@ -33,6 +34,10 @@ QUOTE_INDENT_PT = 14
 CODE_SCALE = 0.9
 LINE_HEIGHT = 1.35
 FOOTER_SCALE = 0.8
+TABLE_PADDING_PT = 5
+TABLE_MIN_COLUMN_PT = 36
+# ponytail: ReportLab lays a table out row by row, slowly; a longer one stays text.
+TABLE_MAX_ROWS = 2_000
 LINK_COLOR = "#1f5fbf"
 MUTED_COLOR = colors.HexColor("#5b6270")
 CODE_BACKGROUND = colors.HexColor("#f2f4f7")
@@ -41,6 +46,26 @@ RULE_COLOR = colors.HexColor("#c9d0d8")
 
 class _TooManyPages(Exception):
     pass
+
+
+def _cells(line: str) -> list[str]:
+    line = line.strip().removeprefix("|")
+    if line.endswith("|") and not line.endswith(r"\|"):
+        line = line[:-1]
+    return [cell.strip().replace(r"\|", "|") for cell in re.split(r"(?<!\\)\|", line)]
+
+
+def _table(text: str) -> tuple[list[list[str]], list[str]] | None:
+    """The rows (heading first) and column alignments of a Markdown table, or None when the text is not one."""
+    lines = text.split("\n")
+    if len(lines) < 2 or len(lines) > TABLE_MAX_ROWS or not md._TABLE_DELIMITER_RE.match(lines[1]):
+        return None
+    head, marks = _cells(lines[0]), _cells(lines[1])
+    if len(head) != len(marks):
+        return None
+    aligns = ["CENTER" if mark[0] == mark[-1] == ":" else "RIGHT" if mark[-1] == ":" else "LEFT" for mark in marks]
+    rows = [_cells(line) for line in lines[2:]]
+    return [head, *((row + [""] * len(head))[: len(head)] for row in rows)], aligns
 
 
 def _latin1(text: str) -> bool:
@@ -121,6 +146,35 @@ class _Writer:
         )
         return [Preformatted("\n".join(lines), style)]
 
+    def _table(self, text: str, indent: float) -> list | None:
+        parsed = _table(text)
+        if parsed is None:
+            return None
+        rows, aligns = parsed
+        room = self.width - indent
+        if room / len(aligns) < TABLE_MIN_COLUMN_PT:
+            return None
+        cells = [[md.parse_inline(cell) for cell in row] for row in rows]
+        wide = [max(pdfmetrics.stringWidth(md.spans_text(row[column]), self.font, self.size) for row in cells) for column in range(len(aligns))]
+        # The bold heading is a little wider than its text; a column never takes more than the room it needs.
+        need = [max(TABLE_MIN_COLUMN_PT, width * 1.12 + 2 * TABLE_PADDING_PT + 2) for width in wide]
+        if sum(need) > room:
+            spare = room - TABLE_MIN_COLUMN_PT * len(need)
+            extra = sum(need) - TABLE_MIN_COLUMN_PT * len(need)
+            need = [TABLE_MIN_COLUMN_PT + (width - TABLE_MIN_COLUMN_PT) * spare / extra for width in need]
+        styles = [ParagraphStyle(f"cell-{align}", parent=self.body, spaceAfter=0, alignment={"LEFT": 0, "CENTER": 1, "RIGHT": 2}[align]) for align in aligns]
+        data = [[Paragraph(self.markup(cell, None if index else BOLD_FONT), styles[column]) for column, cell in enumerate(row)] for index, row in enumerate(cells)]
+        look = TableStyle([
+            ("GRID", (0, 0), (-1, -1), 0.5, RULE_COLOR), ("BACKGROUND", (0, 0), (-1, 0), CODE_BACKGROUND), ("VALIGN", (0, 0), (-1, -1), "TOP"),
+            ("LEFTPADDING", (0, 0), (-1, -1), TABLE_PADDING_PT), ("RIGHTPADDING", (0, 0), (-1, -1), TABLE_PADDING_PT),
+            ("TOPPADDING", (0, 0), (-1, -1), 3), ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+        ])
+        table = Table([["", *row] for row in data] if indent else data, colWidths=[indent, *need] if indent else need, repeatRows=1, splitInRow=1, hAlign="LEFT", spaceBefore=2, spaceAfter=self.size * 0.8)
+        if indent:
+            look = TableStyle([(name, (1, first[1]), last, *rest) for name, first, last, *rest in look.getCommands()])
+        table.setStyle(look)
+        return [table]
+
     def flow(self, blocks, indent: float = 0.0, muted: bool = False) -> list:
         out = []
         for block in blocks:
@@ -132,7 +186,7 @@ class _Writer:
             elif isinstance(block, md.Paragraph):
                 out.append(Paragraph(self.markup(block.spans), self._style(self.body, indent, textColor=MUTED_COLOR if muted else colors.black)))
             elif isinstance(block, md.Plain):
-                out.append(Paragraph(self._font_text(block.text, None), self._style(self.body, indent)))
+                out.extend(self._table(block.text, indent) or [Paragraph(self._font_text(block.text, None), self._style(self.body, indent))])
             elif isinstance(block, md.CodeBlock):
                 out.extend(self._code(block.text, indent))
             elif isinstance(block, md.Quote):

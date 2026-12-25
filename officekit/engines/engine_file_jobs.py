@@ -53,7 +53,7 @@ REVIEW_TTL = 2 * 3600
 JOB_TTL = 1800
 # Find files merges only development-only scans, so it stays development-only too.
 DEV_ONLY_KINDS = DEVELOPMENT_ONLY_KINDS | {'find-files'}
-# Part sizes stop one byte short of 4 GiB so a part can sit on a FAT32 drive.
+# Part sizes stop one byte short of 4 GB so a part can sit on a FAT32 drive.
 MAX_PART_BYTES = 4 * 1024 ** 3 - 1
 
 
@@ -291,7 +291,7 @@ class FileJobStore:
                 self._drop_old_checks(request)
             if request.kind == 'rename-undo':
                 self._restore_undo(request.options['preview_id'], request.selection_ids[0])
-            if len(self.jobs) >= MAX_JOBS or sum(job.state in {'queued', 'running'} for job in self.jobs.values()) >= MAX_PENDING:
+            if sum(job.state in {'queued', 'running'} for job in self.jobs.values()) >= MAX_PENDING:
                 raise RuntimeError('File job queue is full')
             for existing in self.jobs.values():
                 if existing.state in {'queued', 'running'} and MUTATING_KINDS.intersection({existing.request.kind, request.kind}):
@@ -324,6 +324,9 @@ class FileJobStore:
             grant = self.selections.consume_output(request.output_grant_id, request.kind) if request.output_grant_id else None
             for key in request.selection_ids:
                 self.selections.pin(key)
+            # Finished work never blocks new work: the oldest result goes first (jobs are kept in the order they came).
+            while len(self.jobs) >= MAX_JOBS:
+                self.jobs.pop(next(name for name, old in self.jobs.items() if old.state not in {'queued', 'running'}))
             key = str(uuid.uuid4())
             job = Job(request)
             if request.kind == 'duplicate-trash':
@@ -563,8 +566,26 @@ class FileJobStore:
                 continue
         if not samples:
             raise ValueError('No photo could be read to estimate the size.')
-        return {'photo_count': len(items), 'total_bytes': total, 'estimated_bytes': image_batch.estimate_total(samples, total),
-                'sampled': len(samples), 'complete': True}
+        report = {'photo_count': len(items), 'total_bytes': total, 'estimated_bytes': image_batch.estimate_total(samples, total),
+                  'sampled': len(samples), 'complete': True}
+        if [step['type'] for step in job.request.options['steps']] == ['strip']:
+            held, unread = self._count_with_details(job, items)
+            # A photo that could not be read may hold details, so "none" is never said about it.
+            if held or not unread:
+                report['with_details'] = held
+        return report
+
+    def _count_with_details(self, job, items):
+        """How many photos carry details to remove, so a copy that would change nothing is never offered."""
+        job.phase = 'Looking for location and camera details'
+        held = unread = 0
+        for item in items:
+            self._check(job)
+            try:
+                held += bool(image_batch.hidden_details(image_batch.readable_bytes(item.name, self._image_bytes(item))))
+            except Exception:
+                unread += 1
+        return held, unread
 
     def _image_target(self, job, grant, plan):
         """(parent folder, new folder name). A grant is where the person chose; otherwise next to the originals."""
@@ -639,7 +660,7 @@ class FileJobStore:
                         continue
                     budget_total += len(rendition.content)
                     if budget_total > MAX_OUTPUT_BYTES:
-                        raise ValueError('Output exceeds 32 GiB limit')
+                        raise ValueError('Output exceeds 32 GB limit')
                     out_name = self._image_output_name(item.name, rendition.extension, used)
                     if stage_fd is not None:
                         descriptor = os.open(out_name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_NOFOLLOW', 0), 0o644, dir_fd=stage_fd)
@@ -653,7 +674,8 @@ class FileJobStore:
                     total_in += len(content)
                     total_out += len(rendition.content)
                     written.append({'name': out_name, 'source': os.path.basename(item.name), 'in_bytes': len(content), 'out_bytes': len(rendition.content),
-                                    'width': rendition.width, 'height': rendition.height})
+                                    'width': rendition.width, 'height': rendition.height,
+                                    **({'removed': self._removed_details(item.name, content, rendition.content)} if plan.strip_metadata else {})})
                 if not written:
                     raise ValueError('None of the selected images could be processed.')
                 self._check(job)
@@ -677,8 +699,21 @@ class FileJobStore:
                         shutil.rmtree(stage_path, ignore_errors=True)
                 if stage_fd is not None:
                     os.close(stage_fd)
-        return {'saved': True, 'displayName': name, 'count': len(written), 'size_bytes': total_out, 'total_in_bytes': total_in,
+        path = os.path.join(parent, name)
+        folder = SelectedFile(job.request.selection_ids[0], parent, path, name, identity(os.lstat(path)))
+        job.reveal_items[folder.id] = folder
+        return {'saved': True, 'displayName': name, 'folder_id': folder.id, 'count': len(written), 'size_bytes': total_out, 'total_in_bytes': total_in,
                 'files': written, 'skipped': skipped, 'left_out': other, 'complete': not skipped}
+
+    @staticmethod
+    def _removed_details(name, content, saved):
+        """The kinds of hidden detail that were in the original and are not in the copy."""
+        try:
+            left = {row['kind'] for row in image_batch.hidden_details(saved)}
+            found = image_batch.hidden_details(image_batch.readable_bytes(name, content))
+        except Exception:
+            return []
+        return [row['kind'] for row in found if row['kind'] not in left]
 
     def _files(self, job, key=None):
         for item in self.selections.iter_files(key or job.request.selection_ids[0],
@@ -1384,7 +1419,7 @@ class FileJobStore:
             self._check(job)
             total += len(chunk)
             if total > budget:
-                raise ValueError('Output exceeds 32 GiB limit')
+                raise ValueError('Output exceeds 32 GB limit')
             target.write(chunk)
         return total
 
@@ -1790,7 +1825,7 @@ class FileJobStore:
                 seen_files.add(rel)
                 total += value.st_size
                 if total > MAX_OUTPUT_BYTES:
-                    raise ValueError('Archive exceeds the 32 GiB extraction limit')
+                    raise ValueError('Archive exceeds the 32 GB extraction limit')
         if seen_files != set(expected_files):
             raise ValueError('The extracted files do not match the validated archive listing.')
 

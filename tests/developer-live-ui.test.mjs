@@ -1,57 +1,28 @@
 // Live developer views and the Network diagnostics page (UI item 11, approved mock developer-tools, 2026-12-04).
+// These are the 1.0.190 helpers the new Developer utilities and Network diagnostics still run on: the build puts
+// assets/officekit-slice-developer.js in the bundle whole (OfficeKitDevCode.core) and ui/wire/developer.js calls them.
+// The three cases about the old page's panels are gone (docs/parity/test-migration).
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { webcrypto } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { loadDevLiveCore, panelSource, countedButtons, sliceSource } from './helpers/devlive.mjs';
+import { loadDevLiveCore, sliceSource } from './helpers/devlive.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
-const buildScript = fs.readFileSync(path.join(root, 'scripts/build-ui-assets.mjs'), 'utf8');
 const core = loadDevLiveCore();
 const plain = value => JSON.parse(JSON.stringify(value));
 
-// ---- screens ----
+// ---- delivery ----
 
-test('each live view and the Network page show at most 3 counted buttons, with Copy as the main action', () => {
-  const expected = {
-    'devlive-json-formatter-panel': ['Copy', 'Download .json'],
-    'devlive-url-codec-panel': ['Copy encoded'],
-    'devlive-jwt-inspector-panel': ['Copy payload'],
-    'devlive-data-convert-panel': ['Download', 'Copy'],
-    'tab-network': ['Copy report'],
-  };
-  for (const [id, labels] of Object.entries(expected)) {
-    const buttons = countedButtons(panelSource(html, id));
-    assert.deepEqual(buttons, labels, id);
-    assert.ok(buttons.length <= 3, `${id} keeps the 3-button limit`);
-  }
-  assert.match(panelSource(html, 'devlive-json-formatter-panel'), /id="devlive-json-copy" class="btn btn-primary"/);
-});
-
-test('live views have no Run button and choose files from the work area, never the action bar', () => {
-  for (const id of ['devlive-json-formatter-panel', 'devlive-url-codec-panel', 'devlive-jwt-inspector-panel', 'devlive-data-convert-panel']) {
-    const source = panelSource(html, id);
-    // A segmented mode toggle (the data converter's Convert | Clean & explore) is not a run button.
-    const withoutToggles = source.replace(/<button\b[^>]*aria-pressed=[^>]*>[^<]*<\/button>/g, '');
-    assert.doesNotMatch(withoutToggles, />\s*(Run|Format|Convert|Decode|Encode)\s*</, `${id} updates as you type`);
-    const dock = source.slice(source.indexOf('<footer'));
-    assert.doesNotMatch(dock, /Choose file|type="file"/, `${id} keeps file choice out of the bar`);
-  }
-  assert.match(panelSource(html, 'devlive-data-convert-panel'), /class="ok-devlive-split">[\s\S]*id="devlive-data-open" class="ok-text-link"[\s\S]*id="devlive-data-drop"[\s\S]*<\/div>\s*<footer/);
-  assert.match(panelSource(html, 'devlive-json-formatter-panel'), /id="devlive-json-open" class="ok-text-link"/);
-});
-
-test('live views sit in the converter tab as converter modes, so private beta and the licence guard still apply', () => {
-  const setMode = html.match(/function setConverterMode\(mode\) \{[\s\S]*?\n        \}/)?.[0];
-  assert.match(setMode, /const liveDeveloperModes = \['json_formatter', 'url_codec', 'jwt_inspector', 'data_convert'\];/);
-  assert.match(setMode, /window\.OfficeKitDevLive\?\.open\(converterMode\)/);
-  assert.match(setMode, /requireLicensedTool\(\{ converterMode: mode \}/);
-  assert.ok(html.indexOf('id="devlive-json-formatter-panel"') > html.indexOf('id="tab-converter"'));
-  assert.match(buildScript, /\['calculators', 'developer',[^\]]*\]\.flatMap\(slice =>/, 'the developer slice is copied into dist-ui');
-  assert.match(html, /<script src="\.\/assets\/officekit-slice-developer\.js"><\/script>/);
+test('the helpers reach the app: the build bundles the slice whole and the new wiring calls it', () => {
+  const build = fs.readFileSync(path.join(root, 'scripts/build-app-ui.mjs'), 'utf8');
+  const wire = fs.readFileSync(path.join(root, 'ui/wire/developer.js'), 'utf8');
+  assert.match(build, /\$\{await asset\('officekit-slice-developer\.js'\)\}/);
+  assert.match(build, /core:window\.OfficeKitDevLiveCore/);
+  for (const name of ['analyzeJson', 'formatJson', 'fixJson', 'detectStructured', 'urlEncode', 'urlDecode', 'urlParts', 'decodeJwt', 'verifyJwt',
+    'normalizeHost', 'isIpAddress', 'dnsStopReason', 'pingSummary', 'reportText', 'macSummary', 'macText', 'ms']) assert.ok(wire.includes(`DCORE.${name}(`), name);
 });
 
 test('the slice keeps markup out: every value reaches the page as text', () => {
@@ -142,7 +113,7 @@ test('a token is decoded locally, with or without "Bearer ", and malformed parts
   assert.throws(() => core.decodeJwt(`${b64url({})}.${b64url('[1]')}.x`), /payload must be a JSON object/);
   assert.throws(() => core.decodeJwt(`${b64url({})}.${b64url({})}.a+b`), /signature is not valid Base64URL/);
   assert.throws(() => core.decodeJwt(`${b64url({})}.@@@.x`), /payload is not valid Base64URL/);
-  assert.throws(() => core.decodeJwt('x'.repeat(1_048_577)), /1 MiB/);
+  assert.throws(() => core.decodeJwt('x'.repeat(1_048_577)), /^Error: The token must not exceed 1 MB\.$/); // "1 MiB" until 52ddae2 (plain words)
   assert.equal(core.decodeJwt(`${b64url({ alg: 'none' })}.${b64url({})}.`).parts[2], '', 'unsigned tokens decode');
 });
 

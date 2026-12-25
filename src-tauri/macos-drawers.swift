@@ -1,4 +1,5 @@
 import AppKit
+import IOKit.ps
 
 // Menu-bar drawers: one status item per metric (CPU, RAM, SSD, ...) with a popover under it.
 // The web layer owns the data and sends already-formatted text plus bounded history and detail
@@ -6,7 +7,7 @@ import AppKit
 // actions go to the shell. Activity Monitor opens through a fixed system command; the Storage
 // analyser asks the shell to open its tool.
 //
-// Compact layout (UI item 10, approved 2026-12-04): 300 pt wide and at most about 420 pt tall (taller content
+// Compact layout (UI item 10, approved 2026-12-04): 300 pt wide and at most about 540 pt tall (redesign prototype, Phase I) (taller content
 // scrolls inside); the header carries the headline number; one row of up to three small labelled meters; a 34 pt
 // history strip where history matters; 26 pt list rows with Quit only on the hovered or selected row; footer links
 // instead of buttons; rows that only say "Unavailable" are hidden. The pure rules live in macos-drawers-logic.swift.
@@ -27,21 +28,6 @@ private func drawerTextInk(_ tone: String?) -> NSColor {
     case "yellow", "orange": return OfficeKitGlassInk.warn
     case "red": return OfficeKitGlassInk.bad
     default: return OfficeKitGlassInk.primary
-    }
-}
-
-/// The colour for a tone the logic layer accepted, or nil when the drawer did not ask for one. Fills and dots only.
-private func drawerColor(_ tone: String?) -> NSColor? {
-    switch tone {
-    case "blue": return .systemBlue
-    case "orange": return .systemOrange
-    case "red": return .systemRed
-    case "grey": return .systemGray
-    case "teal": return .systemTeal
-    case "violet": return .systemIndigo
-    case "green": return .systemGreen
-    case "yellow": return .systemYellow
-    default: return nil
     }
 }
 
@@ -74,7 +60,7 @@ private final class DrawerMeterView: NSView, DrawerAdoptable {
         wantsLayer = true
         layerContentsRedrawPolicy = .onSetNeedsDisplay
         translatesAutoresizingMaskIntoConstraints = false
-        heightAnchor.constraint(equalToConstant: 36).isActive = true
+        heightAnchor.constraint(equalToConstant: 23).isActive = true
         setAccessibilityElement(true)
         setAccessibilityRole(.staticText)
         setAccessibilityLabel("\(meter.label) \(meter.value)")
@@ -95,24 +81,25 @@ private final class DrawerMeterView: NSView, DrawerAdoptable {
     override var isFlipped: Bool { true }
 
     override func draw(_ dirtyRect: NSRect) {
-        let caption: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 10.5), .foregroundColor: OfficeKitGlassInk.secondary]
-        let tint = drawerColor(meter.tone) ?? .systemBlue
+        // Prototype `.mb-meter`: label left (12, secondary), value right (12 mono, medium), a 4 pt track under both.
+        let spec = OfficeKitPanelSpec.Drawer.self
+        let caption: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: spec.meterFont), .foregroundColor: OfficeKitGlassInk.secondary]
+        let tint = drawerColor(meter.tone) ?? OfficeKitGlassInk.accentFill
         let value: [NSAttributedString.Key: Any] = [
-            .font: NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .bold),
+            .font: NSFont.monospacedDigitSystemFont(ofSize: spec.meterFont, weight: .medium),
             .foregroundColor: meter.tintsValue ? drawerTextInk(meter.tone) : OfficeKitGlassInk.primary,
         ]
-        meter.label.draw(with: NSRect(x: 0, y: 0, width: bounds.width, height: 14), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], attributes: caption)
-        meter.value.draw(with: NSRect(x: 0, y: 13, width: bounds.width, height: 17), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], attributes: value)
-        // A 6 pt rounded track on glass (approved mock 2026-12-11), with a soft highlight along the top of the fill.
-        let track = NSRect(x: 0, y: 30, width: bounds.width, height: 6)
-        NSColor.quaternaryLabelColor.setFill()
-        NSBezierPath(roundedRect: track, xRadius: 3, yRadius: 3).fill()
-        let fill = NSRect(x: 0, y: 30, width: bounds.width * CGFloat(meter.percent / 100), height: 6)
+        let valueWidth = min(bounds.width, ceil((meter.value as NSString).size(withAttributes: value).width))
+        meter.value.draw(with: NSRect(x: bounds.width - valueWidth, y: 0, width: valueWidth, height: 16), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], attributes: value)
+        meter.label.draw(with: NSRect(x: 0, y: 0, width: max(0, bounds.width - valueWidth - 8), height: 16), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], attributes: caption)
+        let height = CGFloat(spec.trackHeight)
+        let track = NSRect(x: 0, y: 19, width: bounds.width, height: height)
+        OfficeKitGlassInk.track.setFill()
+        NSBezierPath(roundedRect: track, xRadius: height / 2, yRadius: height / 2).fill()
+        let fill = NSRect(x: 0, y: 19, width: bounds.width * CGFloat(meter.percent / 100), height: height)
         if fill.width > 0 {
             tint.setFill()
-            NSBezierPath(roundedRect: fill, xRadius: 3, yRadius: 3).fill()
-            NSColor(white: 1, alpha: 0.35).setFill()
-            NSBezierPath(rect: NSRect(x: fill.minX + 2, y: fill.minY + 1, width: max(0, fill.width - 4), height: 1)).fill()
+            NSBezierPath(roundedRect: fill, xRadius: height / 2, yRadius: height / 2).fill()
         }
     }
 }
@@ -175,7 +162,7 @@ private final class DrawerHistoryView: NSView, DrawerAdoptable {
         let start = fractions.count
         NSGraphicsContext.current?.saveGraphicsState()
         NSBezierPath(rect: bounds).addClip()
-        NSColor.systemBlue.withAlphaComponent(0.75).setFill()
+        OfficeKitGlassInk.accentFill.withAlphaComponent(0.75).setFill()
         for (index, fraction) in fractions.enumerated() {
             let x = bounds.maxX - CGFloat(start - index) * slot + slide * slot
             let height = max(1, bounds.height * CGFloat(fraction))
@@ -195,7 +182,7 @@ private final class DrawerCoresView: NSView, DrawerAdoptable {
         wantsLayer = true
         layerContentsRedrawPolicy = .onSetNeedsDisplay
         translatesAutoresizingMaskIntoConstraints = false
-        heightAnchor.constraint(equalToConstant: 44).isActive = true
+        heightAnchor.constraint(equalToConstant: 54).isActive = true
         widthAnchor.constraint(equalToConstant: drawerContentWidth).isActive = true
     }
 
@@ -214,11 +201,11 @@ private final class DrawerCoresView: NSView, DrawerAdoptable {
         let width = (bounds.width - gap * CGFloat(cores.count - 1)) / CGFloat(cores.count)
         for (index, core) in cores.enumerated() {
             let x = bounds.minX + CGFloat(index) * (width + gap)
-            let track = NSBezierPath(roundedRect: NSRect(x: x, y: bounds.minY, width: width, height: bounds.height), xRadius: 2, yRadius: 2)
-            NSColor.quaternaryLabelColor.setFill()
+            let track = NSBezierPath(roundedRect: NSRect(x: x, y: bounds.minY, width: width, height: bounds.height), xRadius: 3, yRadius: 3)
+            OfficeKitGlassInk.track.setFill()
             track.fill()
             core.color.setFill()
-            NSBezierPath(roundedRect: NSRect(x: x, y: bounds.minY, width: width, height: max(1, bounds.height * core.fraction)), xRadius: 2, yRadius: 2).fill()
+            NSBezierPath(roundedRect: NSRect(x: x, y: bounds.minY, width: width, height: max(1, bounds.height * core.fraction)), xRadius: 3, yRadius: 3).fill()
         }
     }
 }
@@ -247,7 +234,7 @@ private final class DrawerSegmentBar: NSView, DrawerAdoptable {
 
     override func draw(_ dirtyRect: NSRect) {
         let track = NSBezierPath(roundedRect: bounds, xRadius: 4, yRadius: 4)
-        NSColor.quaternaryLabelColor.setFill()
+        OfficeKitGlassInk.track.setFill()
         track.fill()
         NSGraphicsContext.current?.saveGraphicsState()
         track.addClip()
@@ -269,10 +256,10 @@ private final class DrawerRowBar: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         let track = NSRect(x: 0, y: bounds.midY - 2, width: bounds.width, height: 4)
-        NSColor.quaternaryLabelColor.setFill()
+        OfficeKitGlassInk.track.setFill()
         NSBezierPath(roundedRect: track, xRadius: 2, yRadius: 2).fill()
         guard fraction > 0 else { return }
-        NSColor.systemBlue.setFill()
+        OfficeKitGlassInk.accentFill.setFill()
         NSBezierPath(roundedRect: NSRect(x: 0, y: track.minY, width: bounds.width * fraction, height: 4), xRadius: 2, yRadius: 2).fill()
     }
 }
@@ -301,6 +288,9 @@ private final class DrawerRowView: NSView, DrawerAdoptable {
         heightAnchor.constraint(equalToConstant: CGFloat(menuDrawerRowHeight)).isActive = true
         widthAnchor.constraint(equalToConstant: drawerContentWidth).isActive = true
 
+        // The name is an attributed string, which wraps unless the field itself is one line.
+        name.usesSingleLineMode = true
+        name.maximumNumberOfLines = 1
         name.lineBreakMode = .byTruncatingTail
         name.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         value.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
@@ -310,12 +300,9 @@ private final class DrawerRowView: NSView, DrawerAdoptable {
         quit.identifier = NSUserInterfaceItemIdentifier("drawer-quit-\(row.pid)")
         quit.isBordered = false
         quit.wantsLayer = true
-        // A red glass capsule (approved mock 2026-12-11).
-        quit.layer?.cornerRadius = 9
-        quit.layer?.backgroundColor = NSColor.systemRed.withAlphaComponent(0.9).cgColor
-        quit.layer?.borderWidth = 0.5
-        quit.layer?.borderColor = NSColor(white: 1, alpha: 0.35).cgColor
-        quit.attributedTitle = NSAttributedString(string: "Quit", attributes: [.font: NSFont.systemFont(ofSize: 11, weight: .semibold), .foregroundColor: NSColor.white])
+        // Prototype `.mb-prow .row-act`: the word Quit in the failure ink, no fill.
+        quit.layer?.cornerRadius = 5
+        quit.attributedTitle = NSAttributedString(string: "Quit", attributes: [.font: NSFont.systemFont(ofSize: 12, weight: .medium), .foregroundColor: OfficeKitGlassInk.bad])
         quit.refusesFirstResponder = false
         quit.focusRingType = .default
 
@@ -349,14 +336,18 @@ private final class DrawerRowView: NSView, DrawerAdoptable {
 
     private func apply(_ next: MenuDrawerRow) {
         row = next
-        let text = NSMutableAttributedString(string: next.name, attributes: [.font: NSFont.systemFont(ofSize: 12), .foregroundColor: OfficeKitGlassInk.primary])
+        let text = NSMutableAttributedString(string: next.name, attributes: [.font: NSFont.systemFont(ofSize: OfficeKitPanelSpec.Drawer.rowFont, weight: .medium), .foregroundColor: OfficeKitGlassInk.primary])
         if let count = menuDrawerProcessCount(next.count) {
-            text.append(NSAttributedString(string: "  \(count)", attributes: [.font: NSFont.systemFont(ofSize: 10.5), .foregroundColor: OfficeKitGlassInk.secondary]))
+            text.append(NSAttributedString(string: "  \(count)", attributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 10.5, weight: .medium), .foregroundColor: OfficeKitGlassInk.secondary]))
         }
+        // "spotlightknowl…", not a name cut off mid-letter.
+        let line = NSMutableParagraphStyle()
+        line.lineBreakMode = .byTruncatingTail
+        text.addAttribute(.paragraphStyle, value: line, range: NSRange(location: 0, length: text.length))
         if name.attributedStringValue != text { name.attributedStringValue = text }
         if value.stringValue != next.value { value.stringValue = next.value }
         bar.fraction = CGFloat(menuDrawerRowFraction(next.bar))
-        name.toolTip = next.detail
+        name.toolTip = next.detail ?? next.name
         quit.setAccessibilityLabel("Quit \(next.name)")
         let processes = menuDrawerProcessCount(next.count).map { ", \($0) processes" } ?? ""
         setAccessibilityLabel("\(next.name)\(processes), \(next.value)")
@@ -371,8 +362,8 @@ private final class DrawerRowView: NSView, DrawerAdoptable {
         let showsQuit = menuDrawerQuitShown(killable: row.killable, hovered: hovered, selected: selected)
         quit.isHidden = !showsQuit
         bar.isHidden = showsQuit
-        // A capsule under the hovered or selected row (approved mock 2026-12-11).
-        layer?.cornerRadius = CGFloat(menuDrawerRowHeight) / 2
+        // Prototype `.mb-prow`: a 6 pt rounded fill under the hovered or selected row.
+        layer?.cornerRadius = CGFloat(OfficeKitPanelSpec.Drawer.rowRadius)
         layer?.backgroundColor = (hovered || selected) ? officeKitGlassCGColor(OfficeKitGlassInk.hoverFill, in: self) : NSColor.clear.cgColor
     }
 
@@ -630,6 +621,265 @@ private final class DrawerDotView: NSView, DrawerAdoptable {
     }
 }
 
+/// The battery's face in the drawer's header, standing on the text's line.
+private final class DrawerPictureView: NSImageView, DrawerAdoptable {
+    init(_ picture: NSImage) {
+        super.init(frame: .zero)
+        image = picture
+        setContentHuggingPriority(.required, for: .horizontal)
+        setContentCompressionResistancePriority(.required, for: .horizontal)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override var baselineOffsetFromBottom: CGFloat { 4 }
+    override var firstBaselineOffsetFromTop: CGFloat { max(0, intrinsicContentSize.height - 4) }
+
+    func adopt(_ other: NSView) -> Bool {
+        guard let next = other as? DrawerPictureView, next.image?.size == image?.size else { return false }
+        image = next.image
+        return true
+    }
+}
+
+private let menuBarSymbols = ["cpu": "cpu", "gpu": "display", "sensors": "thermometer.medium", "ram": "memorychip", "ssd": "internaldrive",
+                              "net": "arrow.up.arrow.down", "battery": "battery.75percent", "bluetooth": "headphones"]
+
+/// One menu-bar item in the look chosen in Settings › Menu bar. Monochrome is a template image, so macOS draws it in the
+/// menu bar's own ink; a coloured one draws its text in the label colour of the menu bar it sits in.
+private func menuBarItemImage(_ id: String, _ look: MenuBarLook, history: [Double], cores: [Double]) -> NSImage {
+    let height: CGFloat = 18
+    let ink: NSColor = look.tone == nil ? .black : .labelColor
+    let tint: NSColor
+    switch look.tone {
+    case "accent": tint = OfficeKitGlassInk.accentFill
+    case .some(let tone): tint = drawerColor(tone) ?? ink
+    case nil: tint = ink
+    }
+    var width: CGFloat = 0
+    var parts: [(CGFloat, () -> Void)] = []
+    func add(_ size: CGFloat, _ draw: @escaping (CGFloat) -> Void) {
+        let x = width + (parts.isEmpty ? 0 : 4)
+        parts.append((x, { draw(x) }))
+        width = x + size
+    }
+    func words(_ text: String, _ size: CGFloat, _ weight: NSFont.Weight, _ color: NSColor) -> NSAttributedString {
+        NSAttributedString(string: text, attributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: size, weight: weight), .foregroundColor: color])
+    }
+    func addWords(_ text: NSAttributedString) {
+        let size = text.size()
+        add(ceil(size.width)) { x in text.draw(at: NSPoint(x: x, y: (height - size.height) / 2)) }
+    }
+    func addStack(_ top: NSAttributedString, _ bottom: NSAttributedString) {
+        let upper = top.size(), lower = bottom.size()
+        add(ceil(max(upper.width, lower.width))) { x in
+            bottom.draw(at: NSPoint(x: x, y: -0.5))
+            top.draw(at: NSPoint(x: x, y: height - upper.height + 0.5))
+        }
+    }
+
+    if look.icon, let name = menuBarSymbols[id],
+       let symbol = NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: 12, weight: .medium)) {
+        add(ceil(symbol.size.width)) { x in
+            let box = NSRect(x: x, y: (height - symbol.size.height) / 2, width: symbol.size.width, height: symbol.size.height)
+            symbol.draw(in: box)
+            ink.set()
+            box.fill(using: .sourceAtop)
+        }
+    }
+    let value = words(look.text, 12, .regular, ink)
+    if look.style != "mini", look.style != "batt", let label = look.label { addWords(words(label, 12, .medium, ink)) }
+    switch look.style {
+    case "mini":
+        if look.lines.count == 2 {
+            addStack(words(look.lines[0], 8.5, .medium, ink), words(look.lines[1], 8.5, .medium, ink))
+        } else if let label = look.label {
+            addStack(words(label, 7.5, .semibold, ink), words(look.text, 10.5, .semibold, tint))
+        } else {
+            addWords(words(look.text, 10.5, .semibold, tint))
+        }
+    case "graph":
+        let points = Array(history.suffix(24))
+        add(30) { x in
+            guard points.count > 1 else { return }
+            let top = max(points.max() ?? 1, 1)
+            let line = NSBezierPath()
+            for (index, point) in points.enumerated() {
+                let at = NSPoint(x: x + CGFloat(index) / CGFloat(points.count - 1) * 30, y: 2 + CGFloat(point / top) * 13)
+                if index == 0 { line.move(to: at) } else { line.line(to: at) }
+            }
+            if let area = line.copy() as? NSBezierPath {
+                area.line(to: NSPoint(x: x + 30, y: 1))
+                area.line(to: NSPoint(x: x, y: 1))
+                tint.withAlphaComponent(0.22).setFill()
+                area.fill()
+            }
+            line.lineWidth = 1.2
+            line.lineJoinStyle = .round
+            tint.setStroke()
+            line.stroke()
+        }
+        addWords(value)
+    case "bars":
+        let bars = cores.isEmpty ? [look.value] : cores
+        add(CGFloat(bars.count) * 3.5 - 1) { x in
+            for (index, bar) in bars.enumerated() {
+                let box = NSRect(x: x + CGFloat(index) * 3.5, y: 2, width: 2.5, height: 14)
+                ink.withAlphaComponent(0.2).setFill()
+                NSBezierPath(roundedRect: box, xRadius: 1, yRadius: 1).fill()
+                tint.setFill()
+                NSBezierPath(roundedRect: NSRect(x: box.minX, y: 2, width: 2.5, height: max(1, 14 * CGFloat(bar) / 100)), xRadius: 1, yRadius: 1).fill()
+            }
+        }
+    case "ring":
+        add(13) { x in
+            let centre = NSPoint(x: x + 6.5, y: height / 2)
+            for (share, color) in [(1.0, ink.withAlphaComponent(0.22)), (look.value / 100, tint)] where share > 0 {
+                let arc = NSBezierPath()
+                arc.appendArc(withCenter: centre, radius: 5, startAngle: 90, endAngle: 90 - 360 * CGFloat(min(share, 0.9999)), clockwise: true)
+                arc.lineWidth = 3
+                color.setStroke()
+                arc.stroke()
+            }
+        }
+        addWords(value)
+    case "pal":
+        if let face = look.face {
+            let size = menuFaceSize(face)
+            add(size.width) { x in drawMenuFace(face, ink: ink, in: NSRect(x: x, y: 1, width: size.width, height: size.height)) }
+        }
+        addWords(value)
+    case "batt":
+        add(batteryBuddySize(look.mood).width) { x in
+            drawBatteryBuddy(look.value, look.mood, at: NSPoint(x: x, y: 1), ink: ink, tint: look.tone == nil ? nil : tint)
+        }
+        addWords(value)
+    default:
+        addWords(value)
+    }
+    let image = NSImage(size: NSSize(width: max(1, width), height: height), flipped: false) { _ in
+        parts.forEach { $0.1() }
+        return true
+    }
+    image.isTemplate = look.tone == nil
+    image.cacheMode = .never
+    return image
+}
+
+/// Says when a click lands outside a panel hung from the menu bar. macOS closes a transient popover by itself only while
+/// its app is the active one, and a press in the menu bar does not make OfficeKit active.
+final class OutsideClicks {
+    private var monitors: [Any] = []
+
+    /// `anchor` is where the menu bar item is: a press there is the item's to answer.
+    func watch(anchor: NSRect?, _ outside: @escaping () -> Void) {
+        stop()
+        let presses: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
+        // Presses that go to other apps. The panel's own never come here.
+        if let monitor = NSEvent.addGlobalMonitorForEvents(matching: presses, handler: { _ in
+            if anchor?.contains(NSEvent.mouseLocation) != true { outside() }
+        }) { monitors.append(monitor) }
+        // Presses in OfficeKit's ordinary windows; a panel is above that level.
+        if let monitor = NSEvent.addLocalMonitorForEvents(matching: presses, handler: { event in
+            if event.window?.level == .normal { outside() }
+            return event
+        }) { monitors.append(monitor) }
+    }
+
+    func stop() {
+        monitors.forEach(NSEvent.removeMonitor)
+        monitors = []
+    }
+}
+
+extension NSPopover {
+    /// Hangs the popover from its menu bar item in whatever Space is in front, a full-screen app's too.
+    func showUnderMenuBar(_ button: NSStatusBarButton) {
+        show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        guard let window = contentViewController?.view.window else { return }
+        window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        window.orderFrontRegardless()
+    }
+}
+
+private final class QuickControlsPanel: NSPanel {
+    override var canBecomeKey: Bool { true }
+}
+
+/// Quick controls is a page in a window of the app's shell. An ordinary window can only come up by bringing OfficeKit
+/// to the front, which a full-screen app never allows, so its page is shown in a panel like the launcher's: over any
+/// app, full screen or not, with that app still in front.
+private final class QuickControls {
+    static let shared = QuickControls()
+    private var panel: QuickControlsPanel?
+    private let clicks = OutsideClicks()
+    private var appChange: NSObjectProtocol?
+
+    var isShown: Bool { panel?.isVisible == true }
+
+    /// Under the menu bar icon that was just pressed, or in the middle of the screen with the pointer.
+    func show(_ window: NSWindow, underIcon: Bool, outside: @escaping () -> Void) {
+        let panel = panel ?? makePanel(from: window)
+        MenuBarPanels.shared.opening("quick-controls") { [weak self] in self?.hide() }
+        let pointer = NSEvent.mouseLocation
+        guard let screen = NSScreen.screens.first(where: { NSMouseInRect(pointer, $0.frame, false) }) ?? NSScreen.main else { return }
+        let icon = NSApp.windows.first { $0.className.contains("StatusBar") && $0.frame.contains(pointer) }?.frame
+        // The page is as tall as the panel and scrolls its card when the panel had to be made shorter.
+        panel.setFrame(quickControlsFrame(size: window.frame.size, screen: screen.frame, visible: screen.visibleFrame, pointer: pointer, icon: icon,
+                                          menuBar: NSStatusBar.system.thickness, underIcon: underIcon), display: true)
+        panel.orderFrontRegardless()
+        panel.makeKey()
+        // Without the icon's place, the spot it was pressed at stands for it.
+        clicks.watch(anchor: underIcon ? icon ?? NSRect(x: pointer.x - 14, y: pointer.y - 20, width: 28, height: 40) : nil, outside)
+        appChange = appChange ?? NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { _ in outside() }
+    }
+
+    func hide() {
+        clicks.stop()
+        if let appChange { NSWorkspace.shared.notificationCenter.removeObserver(appChange) }
+        appChange = nil
+        panel?.orderOut(nil)
+        MenuBarPanels.shared.closed("quick-controls")
+    }
+
+    private func makePanel(from window: NSWindow) -> QuickControlsPanel {
+        let panel = QuickControlsPanel(contentRect: window.frame, styleMask: [.borderless, .nonactivatingPanel],
+                                       backing: .buffered, defer: false)
+        panel.level = .statusBar
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = false // the card is smaller than the window; a shadow would outline the window
+        panel.hidesOnDeactivate = false
+        panel.isReleasedWhenClosed = false
+        panel.title = window.title
+        if let page = window.contentView {
+            window.contentView = NSView()
+            panel.contentView = page
+            // Chosen here: were the panel to pick it, WebKit would draw a focus ring round the first link.
+            if let web = page.subviews.last { panel.makeFirstResponder(web) }
+        }
+        officeKitHostWindow = { [weak window, weak panel] asked in asked === window ? panel ?? asked : asked }
+        self.panel = panel
+        return panel
+    }
+}
+
+@_cdecl("officekit_quick_controls_show")
+public func officekitQuickControlsShow(
+    _ window: UnsafeMutableRawPointer?, _ underIcon: Int32, _ outside: @escaping @convention(c) () -> Void
+) {
+    guard Thread.isMainThread, let window else { return }
+    QuickControls.shared.show(Unmanaged<NSWindow>.fromOpaque(window).takeUnretainedValue(), underIcon: underIcon != 0) { outside() }
+}
+
+@_cdecl("officekit_quick_controls_hide")
+public func officekitQuickControlsHide() { onMainSync { QuickControls.shared.hide() } }
+
+@_cdecl("officekit_quick_controls_shown")
+public func officekitQuickControlsShown() -> Int32 { onMainSync { QuickControls.shared.isShown ? 1 : 0 } }
+
 private final class MenuDrawerController: NSObject, NSPopoverDelegate {
     static let shared = MenuDrawerController()
 
@@ -637,9 +887,14 @@ private final class MenuDrawerController: NSObject, NSPopoverDelegate {
     var quitCancelCallback: (@convention(c) (Int32) -> Void)?
     var storageCallback: (@convention(c) () -> Void)?
     var networkCheckCallback: (@convention(c) () -> Void)?
+    var powerCallback: (@convention(c) () -> Void)?
+    private var powerSource: CFRunLoopSource?
+    private let outsideClicks = OutsideClicks()
     private var order: [String] = []
     private var models: [String: MenuDrawerModel] = [:]
     private var items: [String: NSStatusItem] = [:]
+    /// The items as they stand in the menu bar, left to right.
+    private var placed: [String] = []
     private var popover: NSPopover?
     private var openID: String?
     private var activityProcess: Process?
@@ -670,6 +925,13 @@ private final class MenuDrawerController: NSObject, NSPopoverDelegate {
             items[stale] = nil
             if openID == stale { closePopover() }
         }
+        placed.removeAll { models[$0] == nil }
+        if menuBarNeedsRebuild(shown: placed, wanted: order) {
+            closePopover()
+            for item in items.values { NSStatusBar.system.removeStatusItem(item) }
+            items = [:]
+        }
+        placed = order
         // Items are created in reverse so the first drawer ends up leftmost.
         for id in order.reversed() where items[id] == nil {
             let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -679,11 +941,31 @@ private final class MenuDrawerController: NSObject, NSPopoverDelegate {
             items[id] = item
         }
         for (id, model) in models {
-            items[id]?.button?.title = model.barText
+            guard let button = items[id]?.button else { continue }
+            if let look = model.look, !look.isPlainText {
+                button.title = ""
+                button.image = menuBarItemImage(id, look, history: model.history, cores: model.cores.map(\.percent))
+                button.imagePosition = .imageOnly
+                button.setAccessibilityLabel(model.barText)
+            } else {
+                button.image = nil
+                button.imagePosition = .noImage
+                button.title = model.look.map { [$0.label, $0.text].compactMap { $0 }.joined(separator: " ") } ?? model.barText
+                button.setAccessibilityLabel(nil)
+            }
         }
         if openID != nil, popover?.isShown == true {
             refreshOpenPopover()
         }
+    }
+
+    /// The cable went in or out, or the charge moved on: macOS says so at once.
+    func watchPower() {
+        guard powerSource == nil, let source = IOPSNotificationCreateRunLoopSource({ _ in
+            MenuDrawerController.shared.powerCallback?()
+        }, nil)?.takeRetainedValue() else { return }
+        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+        powerSource = source
     }
 
     func remove() {
@@ -692,6 +974,7 @@ private final class MenuDrawerController: NSObject, NSPopoverDelegate {
         items = [:]
         models = [:]
         order = []
+        placed = []
     }
 
     @objc private func toggle(_ sender: NSStatusBarButton) {
@@ -701,6 +984,8 @@ private final class MenuDrawerController: NSObject, NSPopoverDelegate {
             return
         }
         closePopover()
+        // Desktops or Quick controls may be open: a press on a menu bar item of ours is not a press outside them.
+        MenuBarPanels.shared.opening("drawer") { [weak self] in self?.closePopover() }
         let popover = NSPopover()
         popover.behavior = .transient
         popover.delegate = self
@@ -709,9 +994,10 @@ private final class MenuDrawerController: NSObject, NSPopoverDelegate {
         popover.appearance = NSAppearance(named: officeKitGlassIsDark(NSApp.effectiveAppearance) ? .darkAqua : .aqua)
         let host = DrawerHostController(content: makeViewController(model).view)
         popover.contentViewController = host
-        popover.show(relativeTo: sender.bounds, of: sender, preferredEdge: .minY)
+        popover.showUnderMenuBar(sender)
         self.popover = popover
         openID = id
+        outsideClicks.watch(anchor: sender.window?.frame) { [weak self] in self?.closePopover() }
         // The drawer takes keyboard focus so the arrows, Return, ⌘Q and Esc work at once.
         DispatchQueue.main.async { [weak host] in
             guard let root = host?.root, let window = root.window else { return }
@@ -739,6 +1025,8 @@ private final class MenuDrawerController: NSObject, NSPopoverDelegate {
     }
 
     private func resetDrawerState() {
+        MenuBarPanels.shared.closed("drawer")
+        outsideClicks.stop()
         statsHistoryTab.removeAll()
         selectedPid = nil
         hoveredPid = nil
@@ -823,7 +1111,8 @@ private final class MenuDrawerController: NSObject, NSPopoverDelegate {
     }
 
     private func sectionLabel(_ text: String) -> NSTextField {
-        let field = label(text.uppercased(), size: 10, weight: .semibold, color: OfficeKitGlassInk.secondary)
+        // Prototype `.mb-dh`: 11 pt semibold in the secondary ink, sentence case.
+        let field = label(text, size: OfficeKitPanelSpec.Drawer.headingFont, weight: .semibold, color: OfficeKitGlassInk.secondary)
         return field
     }
 
@@ -833,6 +1122,9 @@ private final class MenuDrawerController: NSObject, NSPopoverDelegate {
         row.alignment = alignment
         row.spacing = spacing
         row.distribution = .fill
+        // A spacer is the gap: a full one on each side of it too cut "Check again" and "Connection looks healthy" short.
+        for (view, next) in zip(views, views.dropFirst()) where view is DrawerSpacer { row.setCustomSpacing(next is DrawerSpacer ? 0 : 4, after: view) }
+        for (view, next) in zip(views, views.dropFirst()) where next is DrawerSpacer { row.setCustomSpacing(0, after: view) }
         row.widthAnchor.constraint(equalToConstant: drawerContentWidth).isActive = true
         return row
     }
@@ -842,15 +1134,32 @@ private final class MenuDrawerController: NSObject, NSPopoverDelegate {
     private func headerView(_ model: MenuDrawerModel) -> NSStackView {
         let head = model.head ?? (model.big.isEmpty ? nil : MenuDrawerHead(value: model.big))
         var views: [NSView] = [label(model.heading, size: 13, weight: .semibold)]
+        if let look = model.look, let mood = look.mood {
+            let size = batteryBuddySize(mood), scale: CGFloat = 1.25
+            let picture = NSImage(size: NSSize(width: size.width * scale, height: size.height * scale), flipped: false) { _ in
+                drawBatteryBuddy(look.value, mood, at: .zero, scale: scale, ink: .labelColor, tint: drawerColor(menuBarMoods[mood] ?? nil))
+                return true
+            }
+            picture.cacheMode = .never
+            views.append(DrawerPictureView(picture))
+        } else if let face = model.face {
+            let size = menuFaceSize(face), scale: CGFloat = 1.25
+            let picture = NSImage(size: NSSize(width: size.width * scale, height: size.height * scale), flipped: false) { box in
+                drawMenuFace(face, ink: .labelColor, in: box)
+                return true
+            }
+            picture.cacheMode = .never
+            views.append(DrawerPictureView(picture))
+        }
         if let head, !head.value.isEmpty {
-            let large: CGFloat = head.second == nil ? 20 : 16
-            views.append(label(head.value, size: large, weight: .bold, digits: true))
-            if let unit = head.unit { views.append(label(unit, size: 12, weight: .medium, color: OfficeKitGlassInk.secondary)) }
-            if let second = head.second { views.append(label(second, size: large, weight: .bold, color: OfficeKitGlassInk.warn, digits: true)) }
+            let large: CGFloat = head.second == nil ? CGFloat(OfficeKitPanelSpec.Drawer.bigFont) : 16
+            views.append(label(head.value, size: large, weight: .semibold, digits: true))
+            if let unit = head.unit { views.append(label(unit, size: CGFloat(OfficeKitPanelSpec.Drawer.unitFont), weight: .medium, color: OfficeKitGlassInk.secondary)) }
+            if let second = head.second { views.append(label(second, size: large, weight: .semibold, color: OfficeKitGlassInk.warn, digits: true)) }
         }
         views.append(DrawerSpacer())
         if let aside = head?.aside {
-            let field = label(aside, size: 11, color: OfficeKitGlassInk.secondary)
+            let field = label(aside, size: 11.5, color: OfficeKitGlassInk.secondary)
             field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
             views.append(field)
         }
@@ -862,10 +1171,14 @@ private final class MenuDrawerController: NSObject, NSPopoverDelegate {
         return header
     }
 
+    /// Prototype `.mb-meters`: one full-width meter per line, 6 pt apart.
     private func metersView(_ meters: [MenuDrawerMeter]) -> NSStackView {
-        let row = horizontal(meters.map { DrawerMeterView($0) }, spacing: 10)
-        row.distribution = .fillEqually
-        return row
+        let column = NSStackView(views: meters.map { DrawerMeterView($0) })
+        column.orientation = .vertical
+        column.alignment = .width
+        column.spacing = 6
+        column.widthAnchor.constraint(equalToConstant: drawerContentWidth).isActive = true
+        return column
     }
 
     /// A label and value line. Detail lines keep their colour key as a dot before the label; fact lines put the tone as
@@ -875,17 +1188,17 @@ private final class MenuDrawerController: NSObject, NSPopoverDelegate {
         var views: [NSView] = []
         let tint = drawerColor(line.tone)
         if dot, let tint { views.append(DrawerDotView(tint)) }
-        let name = label(line.label, size: 11.5, color: OfficeKitGlassInk.secondary)
+        let name = label(line.label, size: 12.5, color: OfficeKitGlassInk.secondary)
         name.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         name.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        let value = label(line.value, size: 11.5, weight: .semibold, color: OfficeKitGlassInk.primary, digits: true)
+        let value = label(line.value, size: 12.5, weight: .semibold, color: OfficeKitGlassInk.primary, digits: true)
         value.alignment = .right
         value.setContentHuggingPriority(.required, for: .horizontal)
         views.append(name)
         if !dot, let tint { views.append(DrawerDotView(tint)) }
         views.append(value)
         let row = horizontal(views, spacing: 6)
-        row.heightAnchor.constraint(equalToConstant: 17).isActive = true
+        row.heightAnchor.constraint(equalToConstant: 20).isActive = true
         return row
     }
 
@@ -905,7 +1218,7 @@ private final class MenuDrawerController: NSObject, NSPopoverDelegate {
     private func networkHealthViews(_ model: MenuDrawerModel) -> [NSView] {
         let health = model.networkHealth
         let tint = drawerColor(health?.tone) ?? .systemGray
-        let verdict = label(health?.headline ?? "Not checked yet", size: 11.5, weight: .semibold)
+        let verdict = label(health?.headline ?? "Not checked yet", size: 12.5, weight: .semibold)
         verdict.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         var line: [NSView] = [DrawerDotView(tint, size: 7), verdict, DrawerSpacer()]
         if let checked = health?.checked, !checked.isEmpty {
@@ -914,7 +1227,7 @@ private final class MenuDrawerController: NSObject, NSPopoverDelegate {
         var views: [NSView] = [horizontal(line, spacing: 6)]
         if let health, health.tone == "orange" || health.tone == "red" {
             let detail = NSTextField(wrappingLabelWithString: health.detail)
-            detail.font = .systemFont(ofSize: 11)
+            detail.font = .systemFont(ofSize: 11.5)
             detail.textColor = OfficeKitGlassInk.secondary
             detail.preferredMaxLayoutWidth = drawerContentWidth
             detail.widthAnchor.constraint(equalToConstant: drawerContentWidth).isActive = true
@@ -939,6 +1252,7 @@ private final class MenuDrawerController: NSObject, NSPopoverDelegate {
         tabs.identifier = NSUserInterfaceItemIdentifier("drawer-tabs-\(model.id)")
         tabs.selectedSegment = statsHistoryTab.contains(model.id) ? 1 : 0
         tabs.controlSize = .small
+        tabs.selectedSegmentBezelColor = OfficeKitGlassInk.accentFill
         tabs.segmentDistribution = .fillEqually
         tabs.refusesFirstResponder = false
         tabs.focusRingType = .default
@@ -1002,7 +1316,7 @@ private final class MenuDrawerController: NSObject, NSPopoverDelegate {
         button.identifier = NSUserInterfaceItemIdentifier(identifier)
         button.isBordered = false
         // A glass link colour, not `.linkColor`: that stayed light-mode dark blue on dark glass (owner report 2026-12-11).
-        button.font = .systemFont(ofSize: 11, weight: .semibold)
+        button.font = .systemFont(ofSize: CGFloat(OfficeKitPanelSpec.Drawer.linkFont), weight: .medium)
         button.contentTintColor = OfficeKitGlassInk.link
         button.setContentHuggingPriority(.required, for: .horizontal)
         button.refusesFirstResponder = false
@@ -1024,7 +1338,7 @@ private final class MenuDrawerController: NSObject, NSPopoverDelegate {
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 8
-        stack.edgeInsets = NSEdgeInsets(top: 10, left: drawerInset, bottom: 10, right: drawerInset)
+        stack.edgeInsets = NSEdgeInsets(top: drawerInset, left: drawerInset, bottom: drawerInset, right: drawerInset)
         stack.onKey = { [weak self] event in self?.handleKey(event) ?? false }
         let activeQuitRow = pendingQuitPid.flatMap { pid in model.rows.first(where: { $0.pid == Int(pid) }) }
 
@@ -1040,6 +1354,8 @@ private final class MenuDrawerController: NSObject, NSPopoverDelegate {
         let meters = model.meters.isEmpty && model.head == nil ? menuDrawerMeters(fromRings: model.rings) : model.meters
         if !meters.isEmpty { stack.addArrangedSubview(metersView(meters)) }
         if menuDrawerShowsStrip(id: model.id, historyCount: model.history.count) {
+            // Beside a Used meter the bars would read as space, not as reading and writing.
+            if model.id == "ssd" { stack.addArrangedSubview(sectionLabel("Activity")) }
             stack.addArrangedSubview(DrawerHistoryView(values: model.history))
         }
         if model.networkCheckAction {
@@ -1082,7 +1398,7 @@ private final class MenuDrawerController: NSObject, NSPopoverDelegate {
         stack.widthAnchor.constraint(equalToConstant: CGFloat(menuDrawerWidth)).isActive = true
         let size = stack.fittingSize
         stack.setFrameSize(size)
-        // Past about 420 pt the drawer keeps its height and the content scrolls inside it.
+        // Past about 540 pt the drawer keeps its height and the content scrolls inside it.
         if menuDrawerScrolls(Double(size.height)) {
             let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: size.width, height: CGFloat(menuDrawerFittedHeight(Double(size.height)))))
             scroll.drawsBackground = false
@@ -1157,8 +1473,9 @@ private final class MenuDrawerController: NSObject, NSPopoverDelegate {
         card.spacing = 7
         card.edgeInsets = NSEdgeInsets(top: 10, left: 10, bottom: 10, right: 10)
         card.wantsLayer = true
-        card.layer?.cornerRadius = 8
-        card.layer?.borderWidth = 1
+        // Prototype `.mb-confirm`: a 9 pt card with a hairline.
+        card.layer?.cornerRadius = 9
+        card.layer?.borderWidth = 0.5
         card.layer?.borderColor = NSColor.separatorColor.withAlphaComponent(0.55).cgColor
         card.layer?.backgroundColor = NSColor.windowBackgroundColor.withAlphaComponent(0.3).cgColor
         card.widthAnchor.constraint(equalToConstant: drawerContentWidth).isActive = true
@@ -1166,13 +1483,13 @@ private final class MenuDrawerController: NSObject, NSPopoverDelegate {
         card.focusRingType = .default
 
         let title = NSTextField(labelWithString: "Quit \(row.name)?")
-        title.font = .systemFont(ofSize: 12, weight: .semibold)
+        title.font = .systemFont(ofSize: 13, weight: .semibold)
         card.addArrangedSubview(title)
         let message = NSTextField(wrappingLabelWithString: quitError ?? (quitInProgress
             ? "Closing this application. The menu stays open."
             : "Unsaved work may be lost. OfficeKit stays in the background."))
         message.identifier = NSUserInterfaceItemIdentifier("drawer-quit-status")
-        message.font = .systemFont(ofSize: 11)
+        message.font = .systemFont(ofSize: 12)
         message.textColor = quitError == nil ? OfficeKitGlassInk.secondary : OfficeKitGlassInk.bad
         card.addArrangedSubview(message)
         card.setAccessibilityElement(true)
@@ -1195,7 +1512,7 @@ private final class MenuDrawerController: NSObject, NSPopoverDelegate {
             let confirm = PointerButton(title: quitError == nil ? "Quit \(row.name)" : "Try again", target: self, action: #selector(confirmQuit(_:)))
             confirm.tag = row.pid
             confirm.bezelStyle = .rounded
-            confirm.bezelColor = .controlAccentColor
+            confirm.bezelColor = OfficeKitGlassInk.accentFill
             confirm.keyEquivalent = "\r"
             confirm.refusesFirstResponder = false
             confirm.focusRingType = .default
@@ -1284,6 +1601,14 @@ public func officekitDrawersSetStorageCallback(_ callback: @escaping @convention
 @_cdecl("officekit_drawers_set_network_check_callback")
 public func officekitDrawersSetNetworkCheckCallback(_ callback: @escaping @convention(c) () -> Void) {
     MenuDrawerController.shared.networkCheckCallback = callback
+}
+
+@_cdecl("officekit_drawers_set_power_callback")
+public func officekitDrawersSetPowerCallback(_ callback: @escaping @convention(c) () -> Void) {
+    onMainSync {
+        MenuDrawerController.shared.powerCallback = callback
+        MenuDrawerController.shared.watchPower()
+    }
 }
 
 /// Replaces the drawers. Returns 4 for invalid content.

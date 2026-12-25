@@ -881,17 +881,58 @@ function officekitStoragePrimary() {
 }
 /* While a batch runs, its count comes from the engine item by item: a batch of large cache folders can take minutes,
    and the line must not sit at "0 of N" meanwhile. A failed poll is ignored; the batch's own result still arrives. */
-const officekitStorageProgressMs=700;
+const officekitStorageProgressMs=400;
 function officekitStorageWatchCleanup(planId,report) {
   let stopped=false,timer=null;
   const poll=async()=>{
     if(stopped)return;
     try{const progress=await officekitStorageRequest(`/api/storage-cleanup-plans/${encodeURIComponent(planId)}/execution`);
-      if(!stopped&&Number.isInteger(progress?.done)&&progress.done>=0)report(progress.done);}catch{/* not started yet, or already finished */}
+      if(!stopped)report(progress);}catch{/* not started yet, or already finished */}
     if(!stopped)timer=setTimeout(poll,officekitStorageProgressMs);
   };
   timer=setTimeout(poll,officekitStorageProgressMs);
   return()=>{stopped=true;clearTimeout(timer);};
+}
+/* What a running cleanup knows: the engine's own answers (current item, bytes freed inside it, finished items), added up
+   over the batches a large selection needs. Nothing here is estimated. */
+function officekitStorageWork(items,startedAt=Date.now()) {
+  return {items,byId:new Map(items.map(item=>[item.id,item])),startedAt,total:items.length,done:0,freed:0,percent:0,phase:'checking',currentId:null,currentBytes:0,
+    results:new Map(),batchDone:0,batchFreed:0,planId:null,stopping:false};
+}
+function officekitStorageWorkReport(work,progress) {
+  if(!progress||!Number.isInteger(progress.done)||progress.done<0)return;
+  const done=Math.min(work.total,work.batchDone+progress.done);if(done<work.done)return;
+  work.done=done;if(Number.isFinite(progress.movedBytes))work.freed=work.batchFreed+Math.max(0,progress.movedBytes);
+  if(progress.phase==='checking'||progress.phase==='working')work.phase=progress.phase;
+  work.currentId=work.byId.has(progress.currentId)?progress.currentId:null;work.currentBytes=Number.isFinite(progress.currentBytes)?Math.max(0,progress.currentBytes):0;
+  for(const item of Array.isArray(progress.items)?progress.items:[])if(work.byId.has(item?.id))work.results.set(item.id,item);
+  const current=work.byId.get(work.currentId),inside=current?.sizeBytes?Math.min(1,work.currentBytes/current.sizeBytes):0;
+  work.percent=work.total?Math.min(100,Math.round((work.done+inside)/work.total*100)):0;
+}
+/* One plan's own result is in: the next one counts on from here. */
+function officekitStorageWorkBatch(work,outcomes) {
+  for(const item of outcomes)work.results.set(item.id,item);
+  work.batchDone+=outcomes.length;work.batchFreed+=officekitStorageSum(outcomes);work.done=work.batchDone;work.freed=work.batchFreed;work.currentId=null;work.currentBytes=0;
+  work.percent=Math.round(work.done/Math.max(1,work.total)*100);
+}
+function officekitStorageWorkGroups(work) {
+  const groups=new Map(),current=work.byId.get(work.currentId);
+  for(const item of work.items){
+    const entry=groups.get(item.group)||{id:item.group,total:0,done:0,freed:0,cleaned:0,bytes:0,state:'wait'};groups.set(item.group,entry);
+    entry.total+=1;entry.bytes+=item.sizeBytes;const result=work.results.get(item.id);
+    if(result){entry.done+=1;entry.freed+=result.sizeBytes;if(['moved','deleted','cleaned'].includes(result.status))entry.cleaned+=1;}
+  }
+  for(const entry of groups.values()){
+    if(current?.group===entry.id){entry.state='run';entry.freed+=work.currentBytes;}
+    else if(entry.done===entry.total)entry.state=entry.cleaned?'done':'kept';
+  }
+  return [...groups.values()];
+}
+let officekitStorageProgress=()=>{};
+async function officekitStorageStopMove() {
+  const work=officekitStorage.work;if(!officekitStorage.moving||!work||work.stopping)return;
+  work.stopping=true;officekitStorageProgress();
+  if(work.planId)await officekitStorageRequest(`/api/storage-cleanup-plans/${encodeURIComponent(work.planId)}/execution`,{method:'DELETE'}).catch(()=>{});
 }
 function officekitStorageChunks(ids,size=officekitStoragePlanLimit) {
   const chunks=[];for(let index=0;index<ids.length;index+=size)chunks.push(ids.slice(index,index+size));return chunks;
@@ -914,24 +955,31 @@ async function officekitStorageMove(confirmed=null) {
   if(!items){officekitStorageRender();officekitStorageSetStatus('Something changed since you confirmed. Nothing was deleted.',true);return;}
   if(!officekitStorageCanClean(items))return;
   const early=officekitStorage.early,scanId=officekitStorage.scan,permanentOnly=items.every(officekitStorageIsPermanent);
-  officekitStorage.moving=true;officekitStorageRender();
+  officekitStorage.moving=true;const work=officekitStorage.work=officekitStorageWork(items);officekitStorageRender();
   const outcomes=[],byId=new Map(items.map(item=>[item.id,item]));let error=null;
   try{
     // Plans hold at most 200 items; larger selections run as consecutive plans.
     for(const chunk of officekitStorageChunks(items.map(item=>item.id))){
       officekitStorageSetStatus(`${permanentOnly?'Deleting caches…':'Cleaning up…'} ${outcomes.length.toLocaleString()} of ${items.length.toLocaleString()}`);
+      if(work.stopping)break;
       const ids=new Set(chunk);
       const plan=officekitStorageValidatePlan(await officekitStorageRequest('/api/storage-cleanup-plans',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({scanId,candidateIds:chunk})}),ids);
+      if(work.stopping)break;
+      work.planId=plan.id;
       const label=done=>`${permanentOnly?'Deleting caches…':'Cleaning up…'} ${(outcomes.length+Math.min(done,chunk.length)).toLocaleString()} of ${items.length.toLocaleString()}`;
-      const stopWatching=officekitStorageWatchCleanup(plan.id,done=>officekitStorageSetStatus(label(done)));
+      const stopWatching=officekitStorageWatchCleanup(plan.id,progress=>{officekitStorageWorkReport(work,progress);officekitStorageSetStatus(label(work.done-work.batchDone));officekitStorageProgress();
+        // Cancel pressed before the engine had started this plan: ask again now that it answers.
+        if(work.stopping&&progress&&progress.stopRequested===false)void officekitStorageRequest(`/api/storage-cleanup-plans/${encodeURIComponent(plan.id)}/execution`,{method:'DELETE'}).catch(()=>{});});
       let applied;try{applied=await officekitStorageNative()('storage_cleanup_apply',{planId:plan.id});}finally{stopWatching();}
       const result=officekitStorageValidateOutcome(applied,plan);
-      outcomes.push(...result.items);officekitStorage.cleanupRevision+=1;
+      outcomes.push(...result.items);officekitStorageWorkBatch(work,result.items);officekitStorageProgress();officekitStorage.cleanupRevision+=1;
     }
   }catch(caught){error=caught;}
-  officekitStorage.moving=false;
-  if(!outcomes.length){officekitStorageRender();officekitStorageSetStatus(error?.message||'Nothing was cleaned up. Check again.',true);return;}
-  const moved=outcomes.filter(item=>item.status==='moved'),deleted=outcomes.filter(item=>item.status==='deleted'),cleaned=outcomes.filter(item=>item.status==='cleaned'),skipped=outcomes.filter(item=>['skipped','failed'].includes(item.status));
+  officekitStorage.moving=false;officekitStorage.work=null;
+  if(!outcomes.length){officekitStorageRender();officekitStorageSetStatus(error?.message||(work.stopping?'Stopped. Nothing was cleaned up.':'Nothing was cleaned up. Check again.'),!work.stopping);return;}
+  const notReached=item=>item.message==='Stopped before this item.',reached=new Set(outcomes.filter(item=>!notReached(item)).map(item=>item.id));
+  const unreached=items.filter(item=>!reached.has(item.id)),stopped=unreached.length;
+  const moved=outcomes.filter(item=>item.status==='moved'),deleted=outcomes.filter(item=>item.status==='deleted'),cleaned=outcomes.filter(item=>item.status==='cleaned'),skipped=outcomes.filter(item=>['skipped','failed'].includes(item.status)&&item.message!=='Stopped before this item.');
   // What was moved, deleted or cleared leaves the result (the engine drops it from the check too), so the totals reflect the disk.
   const gone=new Set([...moved,...deleted,...cleaned].map(item=>item.id));
   for(const id of gone)officekitStorage.selected.delete(id);
@@ -957,9 +1005,19 @@ async function officekitStorageMove(confirmed=null) {
     entry[outcome.status==='deleted'?'deleted':outcome.status==='moved'?'moved':'tool']=true;groups.set(item.group,entry);
   }
   const shownFreed=(early?.freedBytes||0)+freedBytes,volume=current&&current!==early?.previous?current.volumes?.[0]:null;
-  officekitStorage.done={trashBytes:officekitStorageSum(moved),freedBytes:shownFreed,moved:moved.length,count:gone.size,groups,skipped:skipped.length,
+  const keptGroups=new Map();
+  if(work.stopping)for(const item of unreached){const entry=keptGroups.get(item.group)||{count:0,bytes:0};entry.count+=1;entry.bytes+=item.sizeBytes;keptGroups.set(item.group,entry);}
+  officekitStorage.done={trashBytes:officekitStorageSum(moved),freedBytes:shownFreed,moved:moved.length,count:gone.size,groups,skipped:skipped.length,stopped:work.stopping?stopped:0,keptGroups,stayed:skipped.slice(0,5).map(item=>({name:byId.get(item.id)?.name||'',message:item.message})),
     kept:skipped.filter(item=>/no other copy/.test(item.message)).length,freeBefore:volume?volume.availableBytes+officekitStorage.freed.bytes-shownFreed:null,error:error?.message||null,emptied:false};
   officekitStorage.view='done';officekitStorageRender();
+}
+/* The heading of a finished cleanup. Nothing removed is not a success, and a stopped one says so. */
+function officekitStorageDoneTitle(done) {
+  if(done.emptied)return {ok:true,title:'Trash emptied'};
+  const stopped=done.stopped?'Stopped. ':'';
+  if(done.freedBytes)return {ok:true,title:`${stopped}${officekitStorageBytes(done.freedBytes)} freed`};
+  if(done.trashBytes)return {ok:true,title:`${stopped}${officekitStorageBytes(done.trashBytes)} moved to Trash`};
+  return done.count?{ok:true,title:`${stopped}Cleaned up`}:{ok:false,title:`${stopped}Nothing was cleaned up`};
 }
 function officekitStorageDoneRowText(entry,group='') {
   if(entry.tool&&!entry.deleted&&!entry.moved&&officekitStorageSimulatorGroups.includes(group))return 'Removed by Xcode; this can’t be put back';

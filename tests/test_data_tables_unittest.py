@@ -404,11 +404,13 @@ class ViewTests(unittest.TestCase):
         self.assertEqual(result["columns"][2], {"name": "city", "type": "text", "blank": 1, "distinct": 2})
         self.assertEqual(result["marks"], {"duplicates": 1, "blanks": 2, "rule_failures": None})
 
-    def test_highlight_duplicates_shows_rows_a_dedupe_would_remove(self):
+    def test_highlight_duplicates_shows_whole_groups_and_marks_the_rows_a_dedupe_would_remove(self):
         result = dt.view(dt.derive(table(), []), highlight="duplicates", limit=500)
-        self.assertEqual(result["row_numbers"], [4])
+        self.assertEqual(result["row_numbers"], [1, 4])
+        self.assertEqual(result["duplicate_rows"], [4])
+        self.assertEqual(dt.view(dt.derive(table(), []), limit=500)["duplicate_rows"], [])
         keyed = dt.view(dt.derive(table(), []), highlight="duplicates", duplicate_keys=["city"], limit=500)
-        self.assertEqual(keyed["row_numbers"], [4])
+        self.assertEqual(keyed["row_numbers"], [1, 4])
         self.assertEqual(keyed["marks"]["duplicates"], 1)
 
     def test_highlight_blanks_and_rule_failures(self):
@@ -608,8 +610,9 @@ class ChartTests(unittest.TestCase):
 
     def test_line_chart_orders_the_kept_groups_by_label(self):
         source = table("d,v\n2024-03-01,1\n2024-01-01,5\n2024-02-01,3\n")
-        labels = [p["label"] for p in dt.chart(dt.derive(source, []), kind="line", group_by="d", agg="sum", column="v")["series"]]
-        self.assertEqual(labels, ["2024-01-01", "2024-02-01", "2024-03-01"])
+        for kind in ("line", "bar"):  # days are read in order in both
+            labels = [p["label"] for p in dt.chart(dt.derive(source, []), kind=kind, group_by="d", agg="sum", column="v")["series"]]
+            self.assertEqual(labels, ["2024-01-01", "2024-02-01", "2024-03-01"])
 
     def test_chart_uses_rows_after_steps_and_filter_and_rejects_text_values(self):
         source = table()

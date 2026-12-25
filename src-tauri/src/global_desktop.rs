@@ -6,10 +6,10 @@ use std::path::Path;
 use std::sync::{Mutex, OnceLock};
 
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::dictation::validate_global_shortcut;
-use crate::window_manager::{self, WindowOptions};
+use crate::window_manager::{self, Repeat, WindowOptions};
 
 pub const ACTION_CLIPBOARD_HISTORY: &str = "clipboard.history";
 pub const ACTION_SNIPPETS_PANEL: &str = "snippets.panel";
@@ -74,6 +74,19 @@ pub struct GlobalDesktopSettings {
     pub window_gap: u32,
     /// Bundle ids the window manager leaves alone.
     pub window_skip_apps: Vec<String>,
+    /// Apps only the window manager leaves alone; clipboard history still sees them.
+    pub window_ignored_apps: Vec<String>,
+    /// What the same half's shortcut does when pressed again.
+    pub window_repeat: Repeat,
+    /// Dragging a snapped window away gives it back its earlier size.
+    pub window_restore_on_drag: bool,
+    /// The trackpad taps when the snap preview shows.
+    pub window_haptics: bool,
+    pub window_animate_preview: bool,
+    /// The pointer goes along when a window moves to another display.
+    pub window_move_pointer: bool,
+    /// What dropping a window on each edge and corner does.
+    pub window_snap_areas: BTreeMap<String, String>,
     pub shortcuts: BTreeMap<String, ShortcutSetting>,
     /// Keys that switch the launcher's filter while its panel is open; not global hotkeys.
     pub launcher_filters: BTreeMap<String, ShortcutSetting>,
@@ -168,6 +181,13 @@ impl Default for GlobalDesktopSettings {
             edge_drag: false,
             window_gap: 0,
             window_skip_apps: Vec::new(),
+            window_ignored_apps: Vec::new(),
+            window_repeat: Repeat::Nothing,
+            window_restore_on_drag: true,
+            window_haptics: false,
+            window_animate_preview: true,
+            window_move_pointer: false,
+            window_snap_areas: window_manager::default_snap_areas(),
             shortcuts: default_shortcuts(),
             launcher_filters: default_launcher_filters(),
             launcher_enabled: true,
@@ -239,7 +259,34 @@ impl GlobalDesktopSettings {
     pub fn window_options(&self) -> WindowOptions {
         WindowOptions {
             gap: i64::from(self.window_gap),
-            skip_apps: self.window_skip_apps.clone(),
+            skip_apps: self
+                .window_skip_apps
+                .iter()
+                .chain(&self.window_ignored_apps)
+                .cloned()
+                .collect(),
+            repeat: self.window_repeat,
+            move_pointer: self.window_move_pointer,
+            restore_on_drag: self.window_restore_on_drag,
+            snap_areas: self.window_snap_areas.clone(),
+        }
+    }
+
+    pub fn ignores_app(&self, bundle_id: &str) -> bool {
+        self.window_skip_apps
+            .iter()
+            .chain(&self.window_ignored_apps)
+            .any(|known| known.eq_ignore_ascii_case(bundle_id))
+    }
+
+    /// Ignores an app, or stops ignoring it wherever it is listed.
+    fn toggle_ignored(&mut self, bundle_id: &str) {
+        if self.ignores_app(bundle_id) {
+            for list in [&mut self.window_skip_apps, &mut self.window_ignored_apps] {
+                list.retain(|known| !known.eq_ignore_ascii_case(bundle_id));
+            }
+        } else {
+            self.window_ignored_apps.push(bundle_id.to_string());
         }
     }
 }
@@ -284,6 +331,39 @@ fn validate_launcher_filters(settings: &mut GlobalDesktopSettings) -> Result<(),
     Ok(())
 }
 
+fn checked_apps(ids: &[String]) -> Result<Vec<String>, &'static str> {
+    let mut apps: Vec<String> = Vec::new();
+    for id in ids {
+        let id = id.trim();
+        if !valid_bundle_id(id) {
+            return Err("Skipped apps must be app ids like com.apple.Safari.");
+        }
+        if !apps.iter().any(|known| known.eq_ignore_ascii_case(id)) {
+            apps.push(id.to_string());
+        }
+    }
+    if apps.len() > MAX_SKIP_APPS {
+        return Err("Skip at most 64 apps.");
+    }
+    Ok(apps)
+}
+
+/// Layout keys added after a file was written, taken only while they are free.
+fn add_newer_shortcuts(settings: &mut GlobalDesktopSettings) {
+    let action = window_manager::action_name("center-two-thirds");
+    let Some(shortcut) = default_shortcuts().remove(&action) else {
+        return;
+    };
+    let taken = settings
+        .shortcuts
+        .values()
+        .chain(settings.launcher_filters.values())
+        .any(|known| *known == shortcut);
+    if !taken {
+        settings.shortcuts.entry(action).or_insert(shortcut);
+    }
+}
+
 /// Validates settings and fills any missing action with its default shortcut.
 pub fn validate_settings(
     mut settings: GlobalDesktopSettings,
@@ -307,20 +387,18 @@ pub fn validate_settings(
     if settings.window_gap > MAX_WINDOW_GAP {
         return Err("The window gap must be between 0 and 64 pixels.");
     }
-    let mut skip_apps: Vec<String> = Vec::new();
-    for id in &settings.window_skip_apps {
-        let id = id.trim();
-        if !valid_bundle_id(id) {
-            return Err("Skipped apps must be app ids like com.apple.Safari.");
-        }
-        if !skip_apps.iter().any(|known| known.eq_ignore_ascii_case(id)) {
-            skip_apps.push(id.to_string());
+    settings.window_skip_apps = checked_apps(&settings.window_skip_apps)?;
+    settings.window_ignored_apps = checked_apps(&settings.window_ignored_apps)?;
+    for (area, choice) in &settings.window_snap_areas {
+        if !window_manager::SNAP_AREAS.contains(&area.as_str())
+            || !window_manager::valid_snap_choice(area, choice)
+        {
+            return Err("That snap area choice is not available.");
         }
     }
-    if skip_apps.len() > MAX_SKIP_APPS {
-        return Err("Skip at most 64 apps.");
+    for (area, choice) in window_manager::default_snap_areas() {
+        settings.window_snap_areas.entry(area).or_insert(choice);
     }
-    settings.window_skip_apps = skip_apps;
     for (action, shortcut) in &settings.shortcuts {
         if !known_actions().contains(action) {
             return Err("Unknown shortcut action.");
@@ -360,7 +438,15 @@ pub fn load_settings(directory: &Path) -> GlobalDesktopSettings {
     }
     std::fs::read(&path)
         .ok()
-        .and_then(|bytes| serde_json::from_slice::<GlobalDesktopSettings>(&bytes).ok())
+        .and_then(|bytes| {
+            let raw: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
+            let older = raw.get("windowSnapAreas").is_none();
+            let mut settings: GlobalDesktopSettings = serde_json::from_value(raw).ok()?;
+            if older {
+                add_newer_shortcuts(&mut settings);
+            }
+            Some(settings)
+        })
         .and_then(|settings| validate_settings(settings).ok())
         .unwrap_or_default()
 }
@@ -409,6 +495,8 @@ pub struct GlobalDesktopStatus {
     pub login_item: &'static str,
     pub settings: GlobalDesktopSettings,
     pub registration_failures: Vec<String>,
+    /// The Rectangle app is open and answers the same shortcuts.
+    pub rectangle_running: bool,
 }
 
 #[derive(Default)]
@@ -569,6 +657,7 @@ fn status_for(state: &GlobalDesktopState) -> GlobalDesktopStatus {
         login_item: login_item_label(native::login_item_code()),
         settings: state.settings.clone(),
         registration_failures: state.registration_failures.clone(),
+        rectangle_running: crate::window_runtime::rectangle_running(),
     }
 }
 
@@ -620,6 +709,23 @@ pub fn skip_apps(app: &AppHandle) -> Vec<String> {
                 .map(|state| state.settings.window_skip_apps.clone())
         })
         .unwrap_or_default()
+}
+
+/// The saved settings, for the menu bar menu and OfficeKit's own window.
+pub fn current_settings(app: &AppHandle) -> GlobalDesktopSettings {
+    app.try_state::<GlobalDesktopRuntime>()
+        .and_then(|runtime| runtime.0.lock().ok().map(|state| state.settings.clone()))
+        .unwrap_or_default()
+}
+
+/// The menu bar menu's "Ignore <app>": adds the app to the ignore list or takes it off.
+pub fn toggle_ignored_app(app: &AppHandle, bundle_id: &str) -> Result<(), String> {
+    let mut settings = current_settings(app);
+    settings.toggle_ignored(bundle_id);
+    global_desktop_configure(app.state(), settings)?;
+    // An open Settings page must not save its older copy over this.
+    let _ = app.emit("global-desktop-changed", ());
+    Ok(())
 }
 
 /// Whether the Window Manager switch is on.
@@ -710,6 +816,7 @@ pub fn global_desktop_configure(
     let status = status_for(&state);
     drop(state);
     crate::global_clipboard::request_refresh();
+    crate::workspace_native::refresh_windows_menu();
     Ok(status)
 }
 
@@ -1217,5 +1324,62 @@ mod tests {
         };
         assert!(apply_with(&mut registrar, &settings).is_empty());
         assert!(registrar.registered.is_empty());
+    }
+
+    #[test]
+    fn window_behaviour_is_checked_and_missing_snap_areas_are_filled() {
+        let mut settings = GlobalDesktopSettings::default();
+        settings.window_snap_areas = BTreeMap::from([("top".to_string(), "none".to_string())]);
+        settings.window_ignored_apps = vec![" com.example.App ".into(), "COM.example.app".into()];
+        let checked = validate_settings(settings.clone()).unwrap();
+        assert_eq!(checked.window_snap_areas.len(), 8);
+        assert_eq!(checked.window_snap_areas["top"], "none");
+        assert_eq!(checked.window_ignored_apps, ["com.example.App"]);
+        for (area, choice) in [("middle", "maximize"), ("top", "restore"), ("top", "side")] {
+            settings.window_snap_areas = BTreeMap::from([(area.to_string(), choice.to_string())]);
+            assert!(
+                validate_settings(settings.clone()).is_err(),
+                "{area} {choice}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_older_file_keeps_its_choices_and_gets_the_new_key_only_when_it_is_free() {
+        let directory = temp_directory("older-windows");
+        let action = window_manager::action_name("center-two-thirds");
+        let write = |shortcuts: serde_json::Value| {
+            let older = serde_json::json!({
+                "windowsEnabled": true, "windowGap": 8, "windowSkipApps": ["com.example.App"],
+                "shortcuts": shortcuts,
+            });
+            std::fs::write(directory.join(SETTINGS_FILE), older.to_string()).unwrap();
+            load_settings(&directory)
+        };
+        let loaded = write(serde_json::json!({}));
+        assert!(loaded.windows_enabled && loaded.window_restore_on_drag);
+        assert_eq!(loaded.window_gap, 8);
+        assert_eq!(loaded.shortcuts[&action].key_code, 15);
+        assert!(loaded.window_options().skip_apps == ["com.example.App"]);
+        let loaded = write(serde_json::json!({
+            "window.left-half": {"keyCode": 15, "modifierMask": 3},
+        }));
+        assert!(loaded.windows_enabled && !loaded.shortcuts.contains_key(&action));
+        // Cleared since: it stays cleared.
+        save_settings(&directory, &loaded).unwrap();
+        assert!(!load_settings(&directory).shortcuts.contains_key(&action));
+        std::fs::remove_dir_all(&directory).unwrap();
+    }
+
+    #[test]
+    fn ignoring_an_app_twice_takes_it_off_both_lists() {
+        let mut settings = GlobalDesktopSettings::default();
+        settings.window_skip_apps = vec!["com.example.App".into()];
+        assert!(settings.ignores_app("COM.example.app"));
+        settings.toggle_ignored("com.example.app");
+        assert!(!settings.ignores_app("com.example.app"));
+        settings.toggle_ignored("com.example.app");
+        assert_eq!(settings.window_ignored_apps, ["com.example.app"]);
+        assert!(settings.window_skip_apps.is_empty());
     }
 }

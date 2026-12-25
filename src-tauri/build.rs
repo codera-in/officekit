@@ -19,13 +19,19 @@ fn main() {
     println!("cargo:rustc-env=OFFICEKIT_LICENSE_API_BASE_URL={api_base_url}");
     println!("cargo:rustc-env=OFFICEKIT_LICENSE_PUBLIC_KEYS_JSON={public_keys}");
     println!("cargo:rustc-env=OFFICEKIT_BUILD_EPOCH={}", build_epoch());
+    println!("cargo:rerun-if-changed=macos-app-control.swift");
     println!("cargo:rerun-if-changed=macos-dictation.swift");
+    println!("cargo:rerun-if-changed=macos-dictation-capsule.swift");
     println!("cargo:rerun-if-changed=macos-meeting-aligner.swift");
     println!("cargo:rerun-if-changed=macos-dictation-context.swift");
     println!("cargo:rerun-if-changed=macos-dictation-polish.swift");
     println!("cargo:rerun-if-changed=macos-meeting-notes.swift");
     println!("cargo:rerun-if-changed=macos-global.swift");
     println!("cargo:rerun-if-changed=macos-global-logic.swift");
+    println!("cargo:rerun-if-changed=macos-launcher.swift");
+    println!("cargo:rerun-if-changed=macos-launcher-widgets.swift");
+    println!("cargo:rerun-if-changed=macos-faces.swift");
+    println!("cargo:rerun-if-changed=macos-launcher-logic.swift");
     println!("cargo:rerun-if-changed=macos-window.swift");
     println!("cargo:rerun-if-changed=macos-drawers.swift");
     println!("cargo:rerun-if-changed=macos-glass.swift");
@@ -192,13 +198,19 @@ fn compile_macos_dictation_bridge() {
         .args([
             "-import-objc-header",
             "macos-audio-tap.h",
+            "macos-app-control.swift",
             "macos-dictation.swift",
+            "macos-dictation-capsule.swift",
             "macos-meeting-aligner.swift",
             "macos-dictation-context.swift",
             "macos-dictation-polish.swift",
             "macos-meeting-notes.swift",
             "macos-global.swift",
             "macos-global-logic.swift",
+            "macos-launcher-logic.swift",
+            "macos-launcher.swift",
+            "macos-launcher-widgets.swift",
+            "macos-faces.swift",
             "macos-window.swift",
             "macos-glass-logic.swift",
             "macos-glass.swift",
@@ -242,6 +254,7 @@ fn compile_macos_dictation_bridge() {
     println!("cargo:rustc-link-lib=framework=CoreAudio");
     println!("cargo:rustc-link-lib=framework=CoreMotion");
     println!("cargo:rustc-link-lib=framework=EventKit");
+    println!("cargo:rustc-link-lib=framework=CoreLocation");
     println!("cargo:rustc-link-lib=framework=Quartz");
     println!("cargo:rustc-link-lib=framework=ApplicationServices");
     println!("cargo:rustc-link-lib=framework=UserNotifications");

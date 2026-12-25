@@ -1,5 +1,118 @@
 # Version history
 
+| 2026-12-25 | docs/TESTING.md | 1.20.7 → 1.20.8 | Test files of the 1.0.190 window that moved are indexed, and the tests added with the gap fixes are listed. |
+| 2026-12-25 | docs/TEST-PLAN.md | 1.0.34 → 1.0.35 | Rows name the test files that hold the 1.0.190 window's cases since the redesign. |
+| 2026-12-25 | docs/TOOL-GUIDE.md | 1.199.165 → 1.199.166 | Note on test files of the 1.0.190 window named in the dated checks. |
+| 2026-12-25 | docs/lld/dictation-quality.md | 1.2.1 → 1.2.2 | Note on test files of the 1.0.190 window named here. |
+| 2026-12-25 | docs/lld/everyday-percentages.md | 1.0.0 → 1.0.1 | Note on test files of the 1.0.190 window named here. |
+| 2026-12-25 | docs/lld/file-intake.md | 1.1.0 → 1.1.1 | Note on test files of the 1.0.190 window named here. |
+| 2026-12-25 | docs/lld/global-desktop-tools.md | 1.1.0 → 1.1.1 | Note on test files of the 1.0.190 window named here. |
+| 2026-12-25 | docs/lld/invoices.md | 1.6.3 → 1.6.4 | Note on test files of the 1.0.190 window named here. |
+| 2026-12-25 | docs/lld/license-checkin.md | 1.2.0 → 1.2.1 | Note on test files of the 1.0.190 window named here. |
+| 2026-12-25 | docs/lld/media-toolkit.md | 1.0.126 → 1.0.127 | Note on test files of the 1.0.190 window named here. |
+| 2026-12-25 | docs/lld/meeting-recording.md | 1.2.1 → 1.2.2 | Note on test files of the 1.0.190 window named here. |
+| 2026-12-25 | docs/lld/ocr-copy-text.md | 1.0.2 → 1.0.3 | Note on test files of the 1.0.190 window named here. |
+| 2026-12-25 | docs/lld/pdf-table-extractor.md | 1.0.0 → 1.0.1 | Note on test files of the 1.0.190 window named here. |
+| 2026-12-25 | docs/lld/rectangle-window-snapping.md | 1.0.1 → 1.0.2 | Note on test files of the 1.0.190 window named here. |
+| 2026-12-25 | docs/lld/rename-by-content.md | 1.0.4 → 1.0.5 | Note on test files of the 1.0.190 window named here. |
+| 2026-12-25 | docs/lld/screenshot-capture-bar.md | 1.1.1 → 1.1.2 | Note on test files of the 1.0.190 window named here. |
+| 2026-12-25 | docs/lld/screenshot-editor-refresh.md | 1.0.1 → 1.0.2 | Note on test files of the 1.0.190 window named here. |
+| 2026-12-25 | docs/lld/screenshot-mask-pii.md | 1.1.3 → 1.1.4 | Note on test files of the 1.0.190 window named here. |
+| 2026-12-25 | docs/lld/storage-cleaner.md | 1.0.3 → 1.0.4 | Note on test files of the 1.0.190 window named here. |
+| 2026-12-25 | docs/lld/storage-system-data.md | 1.0.1 → 1.0.2 | Note on test files of the 1.0.190 window named here. |
+| 2026-12-25 | docs/lld/system-stats-dashboard.md | 1.0.5 → 1.0.6 | Note on test files of the 1.0.190 window named here. |
+| 2026-12-25 | docs/lld/tools-batch-1.md | 1.0.3 → 1.0.4 | Note on test files of the 1.0.190 window named here. |
+| 2026-12-25 | DESIGN_SYSTEM.md | 1.21.0 → 1.22.0 | Media Toolkit (owner approval, 2026-12-25; mocks `media-clipboard-monitoring`, `media-finder-quick-action`, `media-open-result`): “Prepare every picture I copy” under ⌃⇧C, the card “In Finder's right-click menu” with one switch, and “After saving” in the result card with “Save and continue” on each finished file. Automatic also lists Saved pipelines, Preset zones and Latest outcome again. |
+| 2026-12-25 | DESIGN_SYSTEM.md | 1.20.0 → 1.21.0 | Images › Convert a picture, for one SVG (owner approval, 2026-12-25, mock `images-convert-svg`): the layout, its words, its states, one counted button, and the rules for drawing an untrusted SVG. |
+| 2026-12-25 | docs/APPROVED-DICTATION-MODEL-CATALOG.md | 1.2.0 → 1.3.0 | Parakeet v3 stays the one recommended speech model (owner decision, 2026-12-25): setup recommends and preselects it; the Settings list marks no model Recommended, so "Recommended" is removed from Parakeet Unified. |
+| 2026-12-25 | docs/APPROVED-DICTATION-MODEL-CATALOG.md | 1.1.0 → 1.2.0 | The three new models in the window (owner decisions, 2026-12-25): existing row, tags and sizes, Recommended on Parakeet Unified without changing the default, the shell's order, a spoken-language list per model that keeps a language the new model takes, the slow-load sentences, the credit lines, and what the redesigned window does not have yet (Speed and Accuracy columns). |
+| 2026-12-25 | docs/THIRD-PARTY-LICENSE-AUDIT.md | 1.0.0 → 1.1.0 | Models: Parakeet Unified (NVIDIA Open Model License), SenseVoiceSmall (FunASR Model Open Source License Agreement v1.1) and Nemotron 3.5 (OpenMDW-1.1), each accepted by the owner on 2026-12-25, with what each licence asks and what the app still has to show. FluidAudio 0.18.8 and the Qwen3 sources kept from 0.14.8. |
+| 2026-12-25 | docs/APPROVED-DICTATION-MODEL-CATALOG.md | 1.0.2 → 1.1.0 | Three more models on the native side: Parakeet Unified · English, SenseVoice · Chinese, Japanese, Korean, and Nemotron 3.5 · Multilingual, with ids, download sizes, languages and how each shows words while speaking. Their Settings rows are not built yet. |
+| 2026-12-25 | docs/lld/speech-model-lifecycle.md | 1.0.1 → 1.1.0 | FluidAudio 0.18.8, the pinned downloader, cached-only loaders for the three new models, the live session two of them keep, and which model takes which spoken language. |
+| 2026-12-25 | docs/verification/speech-model-memory.md | 1.0.1 → 1.1.0 | Real runs of Parakeet Unified, SenseVoice and Nemotron 3.5 on an M4: download, load and decode times, live preview lag and process footprint. Parakeet v2 and Qwen3 were not run. |
+| 2026-12-25 | DESIGN_SYSTEM.md | 1.19.1 → 1.20.0 | Main window glass is back in the redesigned window (owner decision, 2026-12-25): the tints, the panes, what stays solid and the inks are described on the new look's colours. |
+| 2026-12-25 | docs/TESTING.md | 1.20.6 → 1.20.7 | The main window glass tests are `tests/app-window-glass.test.mjs` and `ui-tests/window-glass-real.spec.mjs`. |
+| 2026-12-25 | API-CONTRACT.md | 1.140.1 → 1.141.0 | `column_values_skipped` on the PII scan and review: a file that is over 2,000 finds only with its column values and carried repeats is scanned without them and says so (owner decision, 2026-12-25). |
+| 2026-12-25 | docs/MCP-AGENT-SUPPORT.md | 1.4.0 → 1.4.1 | `pii-scan` can answer `column_values_skipped: true`; the agent tells the user. |
+| 2026-12-24 | docs/hld/file-intake.md | 1.1.0 → 1.1.1 | A dropped folder that holds everything (the disk, the home folder, a system folder) is registered read only; other dropped folders stay read-write for Rename (phase 1 review finding). |
+| 2026-12-24 | API-CONTRACT.md | 1.140.0 → 1.140.1 | A place marked by hand is hidden whole (`[REDACTED]`) in a masked text or Office copy, as it already was in PDFs and pictures (phase 1 review finding). |
+| 2026-12-23 | DESIGN_SYSTEM.md | 1.19.0 → 1.19.1 | Menu bar panels close on a press outside them. Quick controls is a floating panel, over full-screen apps too. A plugged-in cable shows at once. |
+| 2026-12-23 | docs/TESTING.md | 1.20.5 → 1.20.6 | The same. |
+| 2026-12-23 | DESIGN_SYSTEM.md | 1.18.0 → 1.19.0 | Home without a key plays five tools and shows the price; the intro leads straight to it; Quick controls has Quit OfficeKit. |
+| 2026-12-23 | docs/TESTING.md | 1.20.4 → 1.20.5 | The intro without a key, and Quit in Quick controls. |
+| 2026-12-23 | API-CONTRACT.md | 1.139.0 → 1.140.0 | `quick_controls_quit`. |
+| 2026-12-23 | docs/TESTING.md | 1.20.3 → 1.20.4 | Quick controls tiles. |
+| 2026-12-23 | DESIGN_SYSTEM.md | 1.17.3 → 1.18.0 | Quick controls: tiles that are the switch, and the menu bar faces. |
+| 2026-12-23 | docs/lld/file-intake.md | 1.0.8 → 1.1.0 | Drops on a Mac that is not activated: `officekit-file-drop-locked`, `dropped_file_take`. |
+| 2026-12-23 | DESIGN_SYSTEM.md | 1.17.2 → 1.17.3 | A free tool takes a dropped file without a key; any other drop asks to activate. |
+| 2026-12-23 | docs/TESTING.md | 1.20.2 → 1.20.3 | Files dropped on free tools without a key. |
+| 2026-12-23 | API-CONTRACT.md | 1.138.0 → 1.139.0 | `X-OfficeKit-Upload-Bytes`, and `425` for a file that arrived short. |
+| 2026-12-23 | DESIGN_SYSTEM.md | 1.17.1 → 1.17.2 | Settings cards have no holes in any browser; the gliding drawing never takes a press. |
+| 2026-12-23 | docs/TESTING.md | 1.20.1 → 1.20.2 | Files that arrive short, early presses, Settings gaps. |
+| 2026-12-23 | DESIGN_SYSTEM.md | 1.17.0 → 1.17.1 | Used disk space is everything that is not free; a drive worries from 85%; rates keep to three digits. |
+| 2026-12-23 | docs/TESTING.md | 1.20.0 → 1.20.1 | Disk space figures and menu bar rates. |
+| 2026-12-23 | DESIGN_SYSTEM.md | 1.16.0 → 1.17.0 | Every menu bar item has a face. The launcher shows two widgets, chosen from nine; Weather is off until a city is typed and asks MET Norway. |
+| 2026-12-23 | docs/TESTING.md | 1.19.0 → 1.20.0 | Menu bar faces and launcher widgets. |
+| 2026-12-23 | DESIGN_SYSTEM.md | 1.15.0 → 1.16.0 | The battery is drawn with a face: eight moods, each with its own colour. A Quick controls switch that cannot turn on says why under its own name. |
+| 2026-12-23 | docs/TESTING.md | 1.18.0 → 1.19.0 | Battery moods, Quick controls reasons, Desktops panel layout. |
+| 2026-12-23 | API-CONTRACT.md | 1.137.0 → 1.138.0 | Battery `mood` and the `holding` state; a current of 0, or one left from before the cable moved, is null. |
+| 2026-12-23 | DESIGN_SYSTEM.md | 1.14.0 → 1.15.0 | One name, App control, for the permission macOS 27 renamed twice. Remove location from photos checks the whole batch first and saves nothing when no photo holds details. Results stop at their own top edge; a save is said once. A rename can be undone after OfficeKit was closed. The automatic storage check waits until Storage was opened once. A sheet no longer shrinks the page behind it, and the App control steps say what to do about an entry left by an earlier copy. Tools for a file carry the app's names, each media operation says its job in plain words and is offered for the files it takes, and one chosen in the launcher opens straight away. Launcher search words match from the start of a word. In ⌘K a tool with the typed name comes before the settings that mention it. The Ergonomics switch is on only while a reminder is on, and switching it on starts the eye breaks. Storage: a check never makes macOS ask for the photo or music library, asks for Desktop, Documents and Downloads before its clock runs, and files too new to offer say so. Moving to the Trash and putting back work without Full Disk Access (the Trash is opened by name, never listed), keep the file's own name, and an item that stays is named with its reason. Sizes are counted the way Finder counts them (1 MB = 1,000,000 bytes) everywhere; memory stays binary. Applications shows real app icons and never offers macOS's own files or OfficeKit itself. |
+| 2026-12-23 | docs/TESTING.md | 1.17.0 → 1.18.0 | App control and the Mac window. |
+| 2026-12-23 | API-CONTRACT.md | 1.136.0 → 1.137.0 | `steps` and `chosen_apps` on App control; `with_details` on `image-estimate`. |
+| 2026-12-23 | DESIGN_SYSTEM.md | 1.13.0 → 1.14.0 | PDF, image, media, text, table and calculator tools show what they will do and what they did; nothing to do is said plainly. |
+| 2026-12-23 | docs/TESTING.md | 1.16.0 → 1.17.0 | `pdf-before-after`, chart axis, phone photos and the named text tools. |
+| 2026-12-23 | API-CONTRACT.md | 1.135.0 → 1.136.0 | `kept_original`, `folder_id` and `removed` for images and media; `trimmed` on line operations; `duplicate_rows` on highlighting. |
+| 2026-12-23 | DESIGN_SYSTEM.md | 1.12.0 → 1.13.0 | A drop goes to the open tool; the answer first, proof folded under it. |
+| 2026-12-23 | docs/TESTING.md | 1.15.0 → 1.16.0 | Drops on the open tool. |
+| 2026-12-23 | docs/hld/file-intake.md | 1.0.8 → 1.1.0 | Drops go to the open tool; one folder is accepted; the grant allows Rename. |
+| 2026-12-23 | docs/hld/rename-by-content.md | 1.0.3 → 1.0.4 | The group is called “Names that say nothing”. |
+| 2026-12-23 | DESIGN_SYSTEM.md | 1.11.0 → 1.12.0 | PDF tools show the real new pages; a file picked on the tool choice goes to every tool offered. |
+| 2026-12-23 | docs/TESTING.md | 1.14.0 → 1.15.0 | Live PDF results, and files handed to speech, meeting notes and the image editor. |
+| 2026-12-23 | API-CONTRACT.md | 1.134.0 → 1.135.0 | Progress and Cancel for a request, a stop for app removal, `max_edge` on page thumbnails. |
+| 2026-12-23 | DESIGN_SYSTEM.md | 1.10.2 → 1.11.0 | One place for the action; live tools; Automatic; meetings, rename by content and engine start. |
+| 2026-12-23 | docs/TESTING.md | 1.13.2 → 1.14.0 | The same, and the sweep's picture mode. |
+| 2026-12-23 | DESIGN_SYSTEM.md | 1.10.1 → 1.10.2 | Clipboard and Snippets are the launcher's panel with the chosen item shown whole. |
+| 2026-12-23 | docs/TESTING.md | 1.13.1 → 1.13.2 | Clipboard and Snippets in the launcher panel tests. |
+| 2026-12-23 | DESIGN_SYSTEM.md | 1.10.0 → 1.10.1 | Hide personal details: the page is the control. |
+| 2026-12-23 | docs/TESTING.md | 1.13.0 → 1.13.1 | Hide personal details. |
+| 2026-12-23 | API-CONTRACT.md | 1.133.0 → 1.134.0 | `POST /api/privacy/pii/review`, `extra` on the redaction, `edge` on page thumbnails. |
+| 2026-12-23 | DESIGN_SYSTEM.md | 1.9.86 / 1.9.71 → 1.10.0 | The new look and main (v1.1.2) joined. |
+| 2026-12-23 | docs/TESTING.md | 1.12.475 / 1.12.468 → 1.13.0 | The new look and main (v1.1.2) joined. |
+| 2026-12-23 | API-CONTRACT.md | 1.124.0 / 1.132.1 → 1.133.0 | The new look and main (v1.1.2) joined. |
+| 2026-12-23 | DESIGN_SYSTEM.md | 1.9.85 → 1.9.86 | Only real answers in the real app; files a tool cannot use are left out and said. |
+| 2026-12-23 | docs/TESTING.md | 1.12.474 → 1.12.475 | The sweep. |
+| 2026-12-23 | DESIGN_SYSTEM.md | 1.9.84 → 1.9.85 | Wide window layout for file tools; What you get; Glass; Copy; suggestions; picks removed. |
+| 2026-12-23 | docs/TESTING.md | 1.12.473 → 1.12.474 | Checks for the above. |
+| 2026-12-23 | API-CONTRACT.md | 1.123.3 → 1.124.0 | Progress of an app removal, the item in progress for a cleanup, and why an app stayed. |
+| 2026-12-23 | DESIGN_SYSTEM.md | 1.9.83 → 1.9.84 | One working state for every action that takes time. |
+| 2026-12-23 | docs/TESTING.md | 1.12.472 → 1.12.473 | Working state checks. |
+| 2026-12-23 | DESIGN_SYSTEM.md | 1.9.82 → 1.9.83 | Window manager: 14 more layouts, snap areas, behavior, ignored apps, a Windows menu. |
+| 2026-12-23 | docs/TESTING.md | 1.12.471 → 1.12.472 | Window manager checks. |
+| 2026-12-23 | DESIGN_SYSTEM.md | 1.9.81 → 1.9.82 | The dictation capsule: one box that flows between its states. |
+| 2026-12-23 | docs/TESTING.md | 1.12.470 → 1.12.471 | Dictation capsule states and pictures. |
+| 2026-12-22 | DESIGN_SYSTEM.md | 1.9.80 → 1.9.81 | The launcher in the new look (approved mock recorded here; mock file removed); About this Mac and CPU and memory are one tool. |
+| 2026-12-22 | docs/TESTING.md | 1.12.469 → 1.12.470 | Launcher panel, logic and tool-list tests. |
+| 2026-12-22 | DESIGN_SYSTEM.md | 1.9.79 → 1.9.80 | Actions beside the work, full rows with a line per tool, unit tiles, one place finder, copies and sliders that answer; no shape in the opening. |
+| 2026-12-22 | docs/TESTING.md | 1.12.468 → 1.12.469 | `reach.spec.mjs`. |
+| 2026-12-22 | DESIGN_SYSTEM.md | 1.9.78 → 1.9.79 | Options before typing: units, currency, pages, header parts, filters, moments; wide calculator layout. |
+| 2026-12-22 | docs/TESTING.md | 1.12.467 → 1.12.468 | Tests for the options above. |
+| 2026-12-22 | DESIGN_SYSTEM.md | 1.9.77 → 1.9.78 | Plain tools: controls instead of typed formats, answers as people say them, separate tabs, plain words. |
+| 2026-12-22 | docs/TESTING.md | 1.12.466 → 1.12.467 | `plain-tools.spec.mjs`. |
+| 2026-12-22 | DESIGN_SYSTEM.md | 1.9.76 → 1.9.77 | Time zones: places on one line of time, found by city or country. |
+| 2026-12-22 | docs/TESTING.md | 1.12.465 → 1.12.466 | Time zones by place. |
+| 2026-12-22 | DESIGN_SYSTEM.md | 1.9.75 → 1.9.76 | The opening grows out of black; a chosen file goes to every tool picked for it. |
+| 2026-12-22 | docs/TESTING.md | 1.12.464 → 1.12.465 | Picking a second tool for the same file. |
+| 2026-12-22 | DESIGN_SYSTEM.md | 1.9.74 → 1.9.75 | Wide windows, a local filter on Tools, and music instead of sound effects in the opening. |
+| 2026-12-22 | docs/TESTING.md | 1.12.463 → 1.12.464 | Wide-window, local-filter and music checks. |
+| 2026-12-22 | DESIGN_SYSTEM.md | 1.9.73 → 1.9.74 | A short first open about every tool: bars over private text break up into them. The paper film is gone. |
+| 2026-12-22 | docs/TESTING.md | 1.12.462 → 1.12.463 | The new opening's checks, and how to check the sound. |
+| 2026-12-21 | DESIGN_SYSTEM.md | 1.9.72 → 1.9.73 | A new first-open film (one sheet of paper with a folded ear); opening a tool glides its drawing instead of zooming the page. |
+| 2026-12-21 | docs/TESTING.md | 1.12.461 → 1.12.462 | The new film's checks; no captured film screens any more. |
+| 2026-12-21 | DESIGN_SYSTEM.md | 1.9.71 → 1.9.72 | The new look (owner-approved): top bar instead of the sidebar, Home for the whole app, tools one group at a time with a drawing each, plain names, values on hover, Copied beside the value, one Mac per license. |
+| 2026-12-21 | docs/TESTING.md | 1.12.460 → 1.12.461 | `new-look.spec.mjs` replaces the pixel and motion comparisons with the retired prototype; `go-tool.mjs`; recapturing the first-open film's screens. |
+| 2026-12-20 | DESIGN_SYSTEM.md | 1.9.65 → 1.9.66 | The shipped window is the redesign (no review harness); the first-open intro plays once, then the crash notice or setup, then Home (approved mock `officekit-first-open`). |
+| 2026-12-20 | docs/TESTING.md | 1.12.453 → 1.12.454 | The redesigned window's tests: shipped and fixture bundles, the /fixture/ route, spec families, the intro, the headphone-motion lockfile. |
+| 2026-12-20 | DESIGN_SYSTEM.md | 1.9.64 → 1.9.65 | Start becomes Home: favorites row, pick up where you left off, slim drop bar, recent tools, This Mac; a separate first page for someone new (owner-approved mock). |
 | 2026-12-23 | docs/TESTING.md | 1.12.467 → 1.12.468 | The app tour is checked on the desktop Storage page. Author: Claude, for the owner. |
 | 2026-12-23 | DESIGN_SYSTEM.md | 1.9.70 → 1.9.71 | App tour: solid card on top, the app visible behind it (owner approval). Author: Claude, for the owner. |
 | 2026-12-23 | docs/TESTING.md | 1.12.466 → 1.12.467 | The app tour is checked on every step. Author: Claude, for the owner. |
@@ -2692,3 +2805,16 @@
 | 2026-12-10 | docs/hld/pending-tools-and-ergonomics.md | 1.0.10 → 1.0.11 | Review round 1: sleep measured with `CLOCK_MONOTONIC`; stalls and clock changes. |
 | 2026-12-10 | docs/lld/screenshot-mask-pii.md | 1.1.1 → 1.1.2 | Review round 2 (PM nit): card copy matches the build. |
 | 2026-12-10 | docs/hld/screenshot-capture-bar.md | 1.3.3 → 1.3.4 | Hover card 300 × 368 pt with the Privacy row and ⌘M. |
+| 2026-12-19 | API-CONTRACT.md | 1.123.2 → 1.123.3 | Start's This Mac reading routes (`/api/system/metrics`, `/info`, `/processes`, `/api/storage-scans/latest`) are free routes (owner). |
+| 2026-12-19 | DESIGN_SYSTEM.md | 1.9.63 → 1.9.64 | Start's readings are free; Temperature keeps the thermal state (owner). |
+| 2026-12-20 | DESIGN_SYSTEM.md | 1.9.66 → 1.9.67 | Recorder Start and Stop share one button in the card; redraws never replay a result's entrance; Settings › General › Sidebar (owner). |
+| 2026-12-20 | DESIGN_SYSTEM.md | 1.9.67 → 1.9.68 | The first launch fades the Mac's screen to black, plays a film of the app's own screens and lands on the real Home, with the setup card over it (owner-approved; the mock file is removed, the prototype's First open scene runs the app's own page). |
+| 2026-12-20 | docs/TESTING.md | 1.12.454 → 1.12.455 | The new first-open film's tests. |
+| 2026-12-20 | DESIGN_SYSTEM.md | 1.9.68 → 1.9.69 | The 62 free tools work in full without a license, calculator downloads included; only Markdown to PDF asks (owner decision). |
+| 2026-12-20 | docs/TESTING.md | 1.12.455 → 1.12.456 | The locked free-tools sweep. |
+| 2026-12-20 | DESIGN_SYSTEM.md | 1.9.69 → 1.9.70 | No app sounds, quieter finished-job notices, a top bar that drags the window, no empty settings cards (owner). |
+| 2026-12-20 | docs/TESTING.md | 1.12.456 → 1.12.457 | Window frame spec, silent-app and drag-region checks. |
+| 2026-12-21 | DESIGN_SYSTEM.md | 1.9.70 → 1.9.71 | Settings › Menu bar changes the real menu bar: switches, style, label, icon, colour, order (owner). |
+| 2026-12-21 | docs/TESTING.md | 1.12.457 → 1.12.458 | Menu bar looks: Node, browser and Swift checks. |
+| 2026-12-21 | docs/TESTING.md | 1.12.458 → 1.12.459 | Patched Tauri, startup tool and replayed-motion checks. |
+| 2026-12-21 | docs/TESTING.md | 1.12.459 → 1.12.460 | macOS ping prints `nan` for the deviation of near-equal times; the ping keeps its times and shows zero jitter instead of dropping them |

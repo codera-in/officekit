@@ -5,8 +5,13 @@ import test from 'node:test';
 import vm from './helpers/vm.mjs';
 import { fileURLToPath } from 'node:url';
 
+// The password client the new generator runs on: scripts/build-app-ui.mjs cuts createOfficekitPasswordClient out of
+// legacy/index.html into the bundle (OfficeKitPrivacyCode.passwords) and ui/wire/privacy.js calls it. The cases about
+// the old screen are in tests/app-password-parity.test.mjs, against the new one (docs/parity/test-migration).
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const html = readFileSync(path.join(root, 'index.html'), 'utf8');
+const html = readFileSync(path.join(root, 'legacy/index.html'), 'utf8');
+const build = readFileSync(path.join(root, 'scripts/build-app-ui.mjs'), 'utf8');
+const wire = readFileSync(path.join(root, 'ui/wire/privacy.js'), 'utf8');
 const registry = readFileSync(path.join(root, 'officekit/engines/engine_comms.py'), 'utf8');
 const apiClientSource = html.match(/function createOfficekitPasswordClient\([\s\S]*?\n        \}\n/)?.[0];
 
@@ -19,17 +24,6 @@ function loadClient(fetchImpl, readResponse = async (response) => {
   vm.runInNewContext(`${apiClientSource}\nglobalThis.client = createOfficekitPasswordClient({ fetchImpl, readResponse, apiUrl: officekitApiUrl });`, context);
   return context.client;
 }
-
-test('password screen is searchable and has a stable screen destination', () => {
-  assert.match(html, /id="tab-password"/);
-  assert.match(html, /password_generator: \{ tab: 'password' \}/);
-  assert.match(registry, /"password_generator": \[[^\]]*passphrase/);
-  assert.match(html, /const shellTabs = \[[^\]]*'password', 'color', 'network', 'system', 'quick-stats', 'ergonomics', \.\.\.officekitExtensionShellTabs\]/);
-  assert.match(html, /id="password-generate-button"/);
-  assert.match(html, /toolId:'password_generator',title:'Password & Passphrase Generator',text:result\.value/);
-  assert.ok(html.includes("querySelector('.officekit-result-download')?.setAttribute('hidden', '')"));
-  assert.match(html, /id="passphrase-generate-button"/);
-});
 
 test('password generator calls the bounded local API without retaining the result', async () => {
   let request;
@@ -65,75 +59,9 @@ test('invalid bounds and malformed API success payloads fail closed', async () =
   await assert.rejects(client.generatePassphrase({ wordCount: 6, separator: '-' }), /separator/);
 });
 
-test('screen exposes explicit copy and clear actions, and never invokes persistence or telemetry', () => {
-  assert.match(html, /id="password-copy-button"/);
-  assert.match(html, /id="password-clear-button"/);
-  assert.match(html, /id="passphrase-copy-button"/);
-  assert.match(html, /id="passphrase-clear-button"/);
-  const screen = html.match(/<section id="tab-password"[\s\S]*?(?=\n\n        <section id="tab-screenshot")/)?.[0];
-  assert.ok(screen, 'password workbench screen exists');
-  assert.match(screen, /never saved to recents, favorites, bookmarks or telemetry/i);
-  assert.doesNotMatch(screen, /localStorage|recordRecent|saveResult|telemetry\s*\(/i);
-});
-
-test('changing password settings clears a stale or in-flight secret and its copy action', () => {
-  const clearHandler = html.match(/function clearPasswordSecret\([\s\S]*?\n        \}/)?.[0];
-  const invalidateHandler = html.match(/function officekitInvalidatePasswordSettings\([\s\S]*?\n        \}/)?.[0];
-  assert.ok(clearHandler, 'secret clearing handler exists');
-  assert.ok(invalidateHandler, 'settings invalidation handler exists');
-  assert.match(html, /password-symbols'\)\.addEventListener\('change', \(\) => \{\s*officekitInvalidatePasswordSettings\(\)/);
-
-  for (const { secret, generating } of [
-    { secret: 'redacted-test-secret', generating: false },
-    { secret: '', generating: true },
-  ]) {
-    const removedActions = [];
-    const output = { textContent: 'secret still visible', parentElement: { querySelector: () => ({ remove: () => removedActions.push(true) }) } };
-    const copy = { disabled: false };
-    const clear = { disabled: false, hidden: false };
-    const generate = { disabled: generating };
-    const status = {};
-    const nodes = {
-      'password-output': output,
-      'password-copy-button': copy,
-      'password-clear-button': clear,
-      'password-generate-button': generate,
-      'password-generator-status': status,
-    };
-    const messages = [];
-    const context = {
-      officekitPasswordRequest: 1,
-      officekitPasswordSecret: secret,
-      document: { getElementById: (id) => nodes[id] },
-      officekitOutcome: { show: (_node, outcome) => messages.push(outcome) },
-    };
-    vm.runInNewContext(`${clearHandler}\n${invalidateHandler}\nofficekitInvalidatePasswordSettings();`, context);
-
-    assert.equal(context.officekitPasswordSecret, '');
-    assert.equal(output.textContent, 'Generate to show your password here.');
-    assert.equal(copy.disabled, true);
-    assert.equal(clear.disabled, true);
-    assert.equal(clear.hidden, true);
-    assert.equal(generate.disabled, false);
-    assert.deepEqual(removedActions, [true]);
-    assert.equal(messages.at(-1).text, 'Settings changed. Generate again to use the selected options.');
-  }
-});
-
-test('clipboard denial is presented without logging the generated secret', async () => {
-  const clickHandler = html.match(/async function copyPasswordSecret\([\s\S]*?\n        \}/)?.[0];
-  assert.ok(clickHandler, 'explicit copy handler exists');
-  const writes = [];
-  const messages = [];
-  const context = {
-    navigator: { clipboard: { writeText: async (value) => { writes.push(value); throw new Error('denied'); } } },
-    officekitPasswordSecret: 'Sensitive-password-42!',
-    officekitPassphraseSecret: '',
-    document: { getElementById: () => ({ set textContent(value) { messages.push(value); } }) },
-  };
-  vm.runInNewContext(`${clickHandler}\ncopyPasswordSecret();`, context);
-  await new Promise((resolve) => setImmediate(resolve));
-  assert.deepEqual(writes, ['Sensitive-password-42!']);
-  assert.equal(messages.join(' ').includes('Sensitive-password-42!'), false);
-  assert.match(messages.join(' '), /clipboard permission/i);
+test('the generator is searchable, and the new page generates through this client', () => {
+  assert.match(registry, /"password_generator": \[[^\]]*passphrase/);
+  assert.match(build, /const passwords=createOfficekitPasswordClient\(\{fetchImpl:\(\.\.\.a\)=>globalThis\.fetch\(\.\.\.a\),readResponse:officekitReadApiResponse,apiUrl:p=>globalThis\.OfficeKitApi\.url\(p\)\}\);/);
+  assert.match(wire, /await PV\.passwords\.generatePassword\(\{length:Number\(PW\.length\),includeSymbols:PW\.symbols\}\)/);
+  assert.match(wire, /await PV\.passwords\.generatePassphrase\(\{wordCount:PW\.words,separator:PW\.separator\}\)/);
 });

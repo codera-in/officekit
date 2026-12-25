@@ -48,8 +48,8 @@ test('the card is 368 points tall and the rows sit in order between the details 
   assert.match(swift, /place\(compressionControl, x: 10, top: 252, width: 280, height: 22\)/);
   assert.match(swift, /place\(privacyLabel, x: 16, top: 283, width: 46, height: 16\)/);
   assert.match(swift, /place\(privacyControl, x: 62, top: 280, width: 228, height: 22\)/);
-  assert.match(swift, /place\(copyButton, x: 10, top: 310, width: 136, height: 26\)/);
-  assert.match(swift, /place\(editButton, x: 154, top: 310, width: 136, height: 26\)/);
+  assert.match(swift, /place\(copyButton, x: 10, top: 310, width: 136, height: CGFloat\(OfficeKitPanelSpec\.Capture\.buttonHeight\)\)/);
+  assert.match(swift, /place\(editButton, x: 154, top: 310, width: 136, height: CGFloat\(OfficeKitPanelSpec\.Capture\.buttonHeight\)\)/);
   assert.match(swift, /place\(divider, x: 10, top: 346, width: 280, height: 1\)/);
   assert.match(swift, /place\(legendLabel, x: 10, top: 352, width: 280, height: 14\)/);
 });

@@ -139,9 +139,9 @@
 
   /** Reads any supported syntax. Returns {ok, format, alpha, color:{r,g,b,a}} or {ok:false, message}. */
   function parseColor(input) {
-    if (typeof input !== 'string') return fail('Type or paste a colour: HEX, rgb(), hsl() or hsv().');
+    if (typeof input !== 'string') return fail('Type or paste a color: HEX, rgb(), hsl() or hsv().');
     const raw = input.trim();
-    if (!raw) return fail('Type or paste a colour: HEX, rgb(), hsl() or hsv().');
+    if (!raw) return fail('Type or paste a color: HEX, rgb(), hsl() or hsv().');
     if (raw.length > MAX_INPUT_LENGTH) return fail(`That's longer than ${MAX_INPUT_LENGTH} characters.`);
     if (raw.startsWith('#')) return parseHex(raw, raw.slice(1));
     if (/^(?:[0-9a-f]{6}|[0-9a-f]{8})$/i.test(raw)) return parseHex(raw, raw);
@@ -152,7 +152,7 @@
       if (!call[2].trimEnd().endsWith(')')) return fail(`${name}(: close the bracket`);
       return parseFunction(raw, name, call[2].trimEnd().slice(0, -1));
     }
-    return fail(`${shown(raw)} isn't a colour this reads. Use HEX, rgb(), hsl() or hsv().`);
+    return fail(`${shown(raw)} isn't a color this reads. Use HEX, rgb(), hsl() or hsv().`);
   }
 
   function describe(parsed) {
@@ -176,12 +176,13 @@
       return `${format}(${h % 360} ${s}% ${x}%${tail})`;
     }
     if (format === 'swift') return `Color(red: ${trim(r / 255, 3)}, green: ${trim(g / 255, 3)}, blue: ${trim(b / 255, 3)}, opacity: ${trim(a, 2)})`;
-    throw new Error(`Unknown colour format: ${format}`);
+    throw new Error(`Unknown color format: ${format}`);
   }
 
   const formatAll = color => FORMATS.map(format => ({ ...format, value: formatColor(color, format.id) }));
 
-  // ── WCAG 2 contrast (solid colour; opacity ignored) ──
+  // ── WCAG 2 contrast. A see-through color is scored as it looks: blended over white. ──
+  const onWhite = ({ r, g, b, a = 1 }) => Object.fromEntries(Object.entries({ r, g, b }).map(([key, value]) => [key, Math.round(value * a + 255 * (1 - a))]));
   function relativeLuminance({ r, g, b }) {
     const [red, green, blue] = [r, g, b].map(value => {
       const channel = value / 255;
@@ -200,15 +201,15 @@
 
   function contrastChecks(color) {
     const white = { r: 255, g: 255, b: 255 };
-    const ratio = contrastRatio({ ...color, a: 1 }, white);
+    const ratio = contrastRatio(onWhite(color), white);
     const verdict = { ratio, text: ratioText(ratio), pass: ratio >= AA_RATIO };
     return [
-      { id: 'text', label: 'Text on this colour', ...verdict },
-      { id: 'white', label: 'This colour on white', ...verdict },
+      { id: 'text', label: 'Text on this color', ...verdict },
+      { id: 'white', label: 'This color on white', ...verdict },
     ];
   }
 
-  // ── Recent colours (last 12, kept on this Mac) ──
+  // ── Recent colors (last 12, kept on this Mac) ──
   const RECENT_PATTERN = /^#[0-9A-F]{6}(?:[0-9A-F]{2})?$/;
   function addRecent(list, hex) {
     const value = String(hex || '').toUpperCase();
@@ -233,7 +234,7 @@
   const model = {
     RECENT_LIMIT, DEBOUNCE_MS, AA_RATIO, RECENT_KEY, FORMATS,
     parseColor, describe, formatColor, formatAll, rgbToHsl, rgbToHsv, hslToRgb, hsvToRgb,
-    relativeLuminance, contrastRatio, contrastChecks, ratioText, addRecent, loadRecent, saveRecent,
+    relativeLuminance, contrastRatio, contrastChecks, onWhite, ratioText, addRecent, loadRecent, saveRecent,
   };
   global.OfficeKitColor = model;
   if (typeof module === 'object' && module.exports) module.exports = model;
@@ -296,7 +297,7 @@
   }
 
   function renderContrast() {
-    const solid = `rgb(${state.color.r} ${state.color.g} ${state.color.b})`;
+    const shown = onWhite(state.color), solid = `rgb(${shown.r} ${shown.g} ${shown.b})`;
     for (const check of contrastChecks(state.color)) {
       const box = el(`color-contrast-${check.id}`);
       if (!box) continue;
@@ -364,7 +365,7 @@
     if (!parsed.ok) {
       input?.setAttribute('aria-invalid', 'true');
       if (detect) { detect.textContent = ''; detect.dataset.tone = 'error'; }
-      if (hint) { hint.textContent = `${parsed.message.replace(/\.$/, '')}. The last valid colour stays shown.`; hint.dataset.tone = 'error'; }
+      if (hint) { hint.textContent = `${parsed.message.replace(/\.$/, '')}. The last valid color stays shown.`; hint.dataset.tone = 'error'; }
       return false;
     }
     input?.removeAttribute('aria-invalid');
@@ -416,13 +417,13 @@
     if (!invoke) return;
     const button = el('color-pick-screen');
     if (button) button.disabled = true;
-    showStatus('Click anywhere on screen to pick a colour. Esc cancels.', 'info');
+    showStatus('Click anywhere on screen to pick a color. Esc cancels.', 'info');
     try {
       const picked = await invoke('color_sample_screen');
       if (!picked) { showStatus('Pick cancelled.', 'info'); return; }
       const valid = ['red', 'green', 'blue'].every(key => Number.isInteger(picked[key]) && picked[key] >= 0 && picked[key] <= 255)
         && typeof picked.alpha === 'number' && picked.alpha >= 0 && picked.alpha <= 1;
-      if (!valid) throw new Error('That colour could not be read. Try another spot.');
+      if (!valid) throw new Error('That color could not be read. Try another spot.');
       setColor({ r: picked.red, g: picked.green, b: picked.blue, a: picked.alpha }, { remember: true });
       showStatus(`Picked ${formatColor(state.color, 'hex')} from the screen.`, 'success');
     } catch (error) {
@@ -459,7 +460,7 @@
       state.recent = [];
       saveRecent(storage, state.recent);
       renderRecent();
-      showStatus('Recent colours cleared.', 'info');
+      showStatus('Recent colors cleared.', 'info');
     });
     page.addEventListener('click', event => {
       const target = event.target instanceof Element ? event.target : null;

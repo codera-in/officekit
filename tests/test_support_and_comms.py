@@ -285,6 +285,9 @@ def test_in_app_announcement_banner_api():
     assert "active" in data
     assert "message" in data
     assert "banner_type" in data # info, warning, success
+    # The withdrawn "100% offline" claim is not announced (it was untrue: licence, updates and reports go online).
+    assert data["active"] is False
+    assert "offline" not in data["message"]
 
 def test_support_and_bug_report_lifecycle(monkeypatch, tmp_path):
     import officekit.engines.engine_comms as engine_comms

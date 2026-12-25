@@ -13,7 +13,7 @@
     "build:sidecar:dry-run": "node scripts/build-backend-sidecar.mjs --dry-run",
     "tauri": "tauri",
     "start:python": "python3 desktop_main.py",
-    "test": "npm run build:ui && node --test && node scripts/run-macos-dictation-hotkey-tests.mjs && node scripts/run-macos-global-tests.mjs && node scripts/run-macos-desktops-tests.mjs && node scripts/run-macos-capture-bar-tests.mjs && node scripts/run-macos-glass-tests.mjs && node scripts/run-macos-drawers-tests.mjs && node scripts/run-macos-remove-background-tests.mjs && node scripts/run-macos-vision-ocr-tests.mjs && node scripts/run-macos-file-namer-tests.mjs && node scripts/run-python-tests.mjs",
+    "test": "npm run build:ui && node --test && node scripts/run-macos-dictation-hotkey-tests.mjs && node scripts/run-macos-global-tests.mjs && node scripts/run-macos-launcher-tests.mjs && node scripts/run-macos-desktops-tests.mjs && node scripts/run-macos-capture-bar-tests.mjs && node scripts/run-macos-glass-tests.mjs && node scripts/run-macos-drawers-tests.mjs && node scripts/run-macos-remove-background-tests.mjs && node scripts/run-macos-vision-ocr-tests.mjs && node scripts/run-macos-file-namer-tests.mjs && node scripts/run-python-tests.mjs",
     "test:process-manager:coverage": "node scripts/check-process-manager-coverage.mjs",
     "test:invoices:coverage": "node scripts/check-invoice-coverage.mjs",
     "test:sidecar": "node scripts/smoke-backend-sidecar.mjs",
@@ -24,6 +24,7 @@
     "test:sidecar:similar-images": "node scripts/smoke-backend-sidecar.mjs --only-similar-images",
     "test:macos-hotkey": "node scripts/run-macos-dictation-hotkey-tests.mjs",
     "test:macos-global": "node scripts/run-macos-global-tests.mjs",
+    "test:macos-launcher": "node scripts/run-macos-launcher-tests.mjs",
     "test:macos-drawers": "node scripts/run-macos-drawers-tests.mjs",
     "test:macos-glass": "node scripts/run-macos-glass-tests.mjs",
     "test:macos-remove-background": "node scripts/run-macos-remove-background-tests.mjs",
@@ -36,8 +37,11 @@
     "test:ui": "npm run build:ui && node scripts/ui-browser-preflight.mjs && playwright test"
   },
   "devDependencies": {
+    "@fontsource-variable/bricolage-grotesque": "5.3.2",
+    "@fontsource-variable/instrument-sans": "5.3.1",
     "@fontsource-variable/jetbrains-mono": "5.3.1",
     "@fontsource-variable/plus-jakarta-sans": "5.3.1",
+    "@fontsource-variable/spline-sans-mono": "5.3.1",
     "@fortawesome/fontawesome-free": "7.3.1",
     "@playwright/test": "1.66.0",
     "@tailwindcss/cli": "4.3.5",

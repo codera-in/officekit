@@ -50,6 +50,15 @@ struct MacOSGlassLogicTests {
                 require(amber >= 3, "The warming amber on \(level.name) glass (dark \(dark)) is \(String(format: "%.2f", amber)):1, needs 3:1")
             }
         }
+        // The capture card's format badge (PNG, JPEG…) sits on the soft accent chip: its text must still read at 4.5:1 on
+        // the worst glass of every level.
+        for level in OfficeKitGlassLevel.allCases {
+            for dark in [true, false] {
+                let chip = officeKitGlassComposite(OfficeKitPanelSpec.accentSoft(dark: dark), over: officeKitGlassWorstSurface(level, dark: dark))
+                let badge = officeKitGlassContrast(officeKitGlassInk(officeKitCaptureBadgeInk, dark: dark), on: chip)
+                require(badge >= 4.5, "The capture badge on \(level.name) glass (dark \(dark)) is \(String(format: "%.2f", badge)):1, needs 4.5:1")
+            }
+        }
         // The colour that failed in the report: the light-mode link colour on dark glass.
         let oldLink = OfficeKitGlassRGBA(hex: 0x0068DA, alpha: 1)
         require(officeKitGlassContrast(oldLink, on: officeKitGlassWorstDarkSurface) < 3, "The old dark-blue link is below 3:1 on dark glass")
@@ -73,6 +82,24 @@ struct MacOSGlassLogicTests {
         require(officeKitGlassFrame(x: 0, y: 0, width: 40, height: .infinity, radius: 4, containerHeight: 100, flipped: false) == nil, "An infinite frame is refused")
         require(officeKitGlassFrame(x: 0, y: 0, width: 9000, height: 20, radius: 4, containerHeight: 100, flipped: false) == nil, "A huge frame is refused")
         require(officeKitGlassFrame(x: 0, y: 0, width: 40, height: 20, radius: 4, containerHeight: 0, flipped: false) == nil, "A window with no height is refused")
+
+        // Redesign panel spec (prototype 2026-12-19): the values the panels draw with.
+        require(officeKitGlassInk(.link, dark: false) == OfficeKitGlassRGBA(hex: 0x463ECC, alpha: 1), "Light links are the prototype accent ink")
+        require(officeKitGlassInk(.link, dark: true) == OfficeKitGlassRGBA(hex: 0xA3AFFF, alpha: 1), "Dark links are the prototype accent ink")
+        for dark in [true, false] {
+            let surface = officeKitGlassWorstSurface(.clear, dark: dark)
+            require(officeKitGlassContrast(OfficeKitPanelSpec.accent(dark: dark), on: surface) >= 3, "The accent mark keeps 3:1 on the worst glass (dark \(dark))")
+            require(OfficeKitPanelSpec.accentSoft(dark: dark).alpha == (dark ? 0.2 : 0.12), "Accent soft is 12% light, 20% dark")
+        }
+        require(OfficeKitPanelSpec.accent(dark: false).hex == 0x4F49DF, "The light accent is the prototype's")
+        require(OfficeKitPanelSpec.Launcher.width == 720 && OfficeKitPanelSpec.Launcher.radius == 20 && OfficeKitPanelSpec.Launcher.searchFont == 22, "The launcher is 720 wide with 20 corners and 22 pt search")
+        require(OfficeKitPanelSpec.Picker.width == 800 && OfficeKitPanelSpec.Picker.height == 512, "Clipboard and Snippets are 800 × 512")
+        require(OfficeKitPanelSpec.Drawer.radius == 14 && OfficeKitPanelSpec.Drawer.trackHeight == 4, "Drawers have 14 corners and 4 pt meter tracks")
+        require(OfficeKitPanelSpec.Desktops.drawerWidth == 320 && OfficeKitPanelSpec.Desktops.bannerRadius == 16, "Desktops drawer 320, banner 16")
+        require(OfficeKitPanelSpec.Capture.radius == 14 && OfficeKitPanelSpec.Capture.width == 220, "Capture cards are 220 wide with 14 corners")
+        require(OfficeKitPanelSpec.Capture.olderWidth < OfficeKitPanelSpec.Capture.width && OfficeKitPanelSpec.Capture.width < OfficeKitPanelSpec.Capture.hoverWidth, "Older cards shrink, hovered cards grow")
+        require(OfficeKitPanelSpec.HUD.height == 44 && OfficeKitPanelSpec.HUD.radius == 22, "The HUD is a 44 pt pill")
+        require(OfficeKitPanelSpec.HUD.coachWidth == 300 && OfficeKitPanelSpec.HUD.coachRadius == 16, "The Coach HUD is 300 wide with 16 corners")
 
         print("macOS glass logic tests passed: \(passed)")
     }

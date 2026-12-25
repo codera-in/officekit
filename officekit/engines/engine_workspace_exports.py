@@ -60,5 +60,5 @@ def render_folder_comparison_csv(report: dict[str, Any]) -> bytes:
         ))
     content = output.getvalue().encode("utf-8")
     if len(content) > MAX_FOLDER_COMPARISON_CSV_BYTES:
-        raise WorkspaceExportLimitError("The folder-comparison export exceeds the supported 4 MiB limit")
+        raise WorkspaceExportLimitError("The folder-comparison export exceeds the supported 4 MB limit")
     return content

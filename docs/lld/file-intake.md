@@ -1,6 +1,8 @@
 # Shared file intake for window drop and Finder Open With — LLD
 
-**Version:** 1.0.8 · 2026-10-25 · Record review fixes, pre-stream validation, and regression cases. Earlier: 1.0.7.
+**Version:** 1.1.1 · Note on test files of the 1.0.190 window named here, 2026-12-25. Earlier: 1.1.0 · 2026-12-23 · Drops on a Mac that is not activated. Earlier: 1.0.8 · 2026-10-25 · Record review fixes, pre-stream validation, and regression cases. Earlier: 1.0.7.
+
+Test files (2026-12-25): tests named here that are no longer in the tree were the 1.0.190 window's. They were migrated to the redesigned window and deleted; `docs/parity/test-migration/README.md` lists each one with the test files that hold its cases now.
 Parent contract: `docs/hld/file-intake.md` (all API work implements §7).
 Requirements: `review/file-open-and-drop/requirements.md`.
 
@@ -86,6 +88,8 @@ Native queue entries retain paths internally until selection registration succee
 | Tauri event `officekit-file-intake` | `{ intake_id }` notice | none | Wake-up only; carries no paths or file bytes. |
 | `file_intake_pending` | none | `FileIntakeItem[]` (maximum 8 batches, 30 files each) | Returns registered, unacknowledged items in FIFO order. Repeat reads are safe. |
 | `file_intake_ack` | `{ intake_id }` | `{ accepted: true }` or fixed error | Removes that pending item only after the UI accepts it into the Open files view; idempotent for an already-acked ID. |
+| Tauri event `officekit-file-drop-locked` | `{ files: [{ id, name, size_bytes }] }` | none | A drop on a Mac that is not activated. Carries no paths; the list is empty for a folder and for Finder's Open With. |
+| `dropped_file_take` | `{ id }` | the file's bytes, at most 64 MB | Free. Reads one file of the last locked drop, once. A drop no open free tool can take is not read and asks to activate. |
 | `file_intake_release` | `{ selection_id }` | `{ released: true }` | Revokes/releases the selection through the existing local API. Must not accept paths. |
 
 Native command registration must be included in the same `invoke_handler!` build as current workspace commands. The UI installs its event listener before its first pending drain. Event delivery is advisory; the pending command is the source of truth.

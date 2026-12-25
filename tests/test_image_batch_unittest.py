@@ -294,6 +294,22 @@ def test_photo_details_hide_the_location_until_asked():
     assert '12.5' not in str(hidden)
 
 
+def test_the_estimate_counts_the_photos_that_hold_details_when_only_those_are_removed(tmp_path):
+    pictures = [('a.jpg', located_photo()), ('b.jpg', photo(60, 40, 1)), ('broken.jpg', b'not an image')]
+    jobs, _s, ref, _o = make_jobs(tmp_path, pictures, folder=True)
+    key, status = run(jobs, 'image-estimate', ref, [{'type': 'strip'}])
+    assert status['state'] == 'ready' and jobs.result(key)['with_details'] == 1
+    key, _status = run(jobs, 'image-estimate', ref, EMAIL)
+    assert 'with_details' not in jobs.result(key)
+    jobs.close()
+    # "None" is never said while a photo could not be read.
+    (tmp_path / 'unread').mkdir()
+    jobs, _s, ref, _o = make_jobs(tmp_path / 'unread', pictures[1:], folder=True)
+    key, _status = run(jobs, 'image-estimate', ref, [{'type': 'strip'}])
+    assert 'with_details' not in jobs.result(key)
+    jobs.close()
+
+
 def test_photo_details_are_empty_for_things_that_are_not_photos(tmp_path):
     assert batch.photo_details('a.jpg', b'not an image') is None
     jobs, selections, ref, _o = make_jobs(tmp_path, [('note.txt', b'hello'), ('p.jpg', located_photo())], folder=True)
@@ -316,3 +332,95 @@ def test_heic_is_refused_cleanly_off_a_mac(monkeypatch):
         batch.readable_bytes('x.heic', b'data')
     assert batch.is_supported('IMG_1.HEIC') and not batch.is_supported('doc.pdf')
     assert os.path.basename('a/b.jpg') == 'b.jpg'
+
+
+def with_orientation(content, orientation):
+    exif = Image.Exif()
+    exif.load(Image.open(io.BytesIO(content)).info.get('exif', b''))
+    exif[0x0112] = orientation
+    return exif.tobytes()
+
+
+def test_removing_details_keeps_the_jpeg_picture_bytes_as_they_were():
+    source = located_photo() + b'EXTRA PICTURE 12.5 77.0'
+    stripped = batch.render('a.jpg', source, batch.plan_steps([{'type': 'strip'}])).content
+    assert len(stripped) < len(source) and b'iPhone' not in stripped and b'EXTRA' not in stripped
+    with Image.open(io.BytesIO(source)) as before, Image.open(io.BytesIO(stripped)) as after:
+        assert before.tobytes() == after.tobytes() and not after.getexif()
+    # The same scan data, not a new encode of it.
+    scan = source[source.index(b'\xff\xda'):source.rindex(b'\xff\xd9') + 2]
+    assert stripped.endswith(scan)
+
+
+def test_removing_details_keeps_a_turned_photo_the_right_way_up():
+    base = located_photo()
+    buffer = io.BytesIO()
+    Image.open(io.BytesIO(base)).save(buffer, 'JPEG', exif=with_orientation(base, 6), progressive=True, comment=b'my secret note')
+    result = batch.render('a.jpg', buffer.getvalue(), batch.plan_steps([{'type': 'strip'}]))
+    with Image.open(io.BytesIO(result.content)) as image:
+        assert dict(image.getexif()) == {0x0112: 6}
+        image.load()
+    assert b'secret' not in result.content and (result.width, result.height) == (48, 64)
+
+
+def test_removing_details_from_png_and_webp_keeps_the_pixels():
+    from PIL.PngImagePlugin import PngInfo
+    picture = Image.open(io.BytesIO(photo(320, 200, 4)))
+    exif = Image.open(io.BytesIO(located_photo())).info['exif']
+    text = PngInfo()
+    text.add_text('Comment', 'my secret note')
+    for fmt, extra in (('PNG', {'pnginfo': text}), ('WEBP', {'quality': 70})):
+        buffer = io.BytesIO()
+        picture.save(buffer, fmt, exif=exif, **extra)
+        source = buffer.getvalue()
+        stripped = batch.render(f'a.{fmt.lower()}', source, batch.plan_steps([{'type': 'strip'}])).content
+        assert len(stripped) < len(source) and b'secret' not in stripped and b'iPhone' not in stripped
+        with Image.open(io.BytesIO(source)) as before, Image.open(io.BytesIO(stripped)) as after:
+            assert before.convert('RGB').tobytes() == after.convert('RGB').tobytes() and not after.getexif()
+
+
+def test_a_photo_nothing_changes_in_is_copied_byte_for_byte():
+    source = photo(800, 400, exif=True)
+    for steps in ([{'type': 'resize', 'max_edge': 1600}], [{'type': 'format', 'format': 'jpeg'}], [{'type': 'adjust'}]):
+        assert batch.render('a.jpg', source, batch.plan_steps(steps)).content == source
+
+
+def test_a_compress_step_never_makes_the_same_photo_bigger():
+    buffer = io.BytesIO()
+    Image.open(io.BytesIO(photo(800, 400))).save(buffer, 'JPEG', quality=30)
+    assert batch.render('a.jpg', buffer.getvalue(), batch.plan_steps([{'type': 'compress', 'quality': 95}])).content == buffer.getvalue()
+
+
+def test_an_edited_jpeg_keeps_its_own_quality_and_does_not_double_in_size():
+    buffer = io.BytesIO()
+    Image.open(io.BytesIO(photo(1200, 800))).save(buffer, 'JPEG', quality=70)
+    turned = batch.render('a.jpg', buffer.getvalue(), batch.plan_steps([{'type': 'rotate_flip', 'degrees_cw': 180}]))
+    assert len(turned.content) < len(buffer.getvalue()) * 1.15
+    assert Image.open(io.BytesIO(turned.content)).quantization == Image.open(io.BytesIO(buffer.getvalue())).quantization
+
+
+def test_the_preview_says_what_removing_details_finds_and_what_is_left(tmp_path):
+    result = batch.preview('a.jpg', located_photo(), batch.plan_steps([{'type': 'strip'}]))
+    assert [row['kind'] for row in result['details']['found']] == ['location', 'date', 'camera']
+    assert result['details']['found'][0]['text'] == '' and '12.5' not in str(result['details'])
+    assert result['details']['found'][2]['text'].startswith('Apple iPhone 16 Pro')
+    assert result['details']['left'] == []
+    plain = io.BytesIO()
+    Image.new('RGB', (64, 48)).save(plain, 'JPEG')
+    assert batch.preview('b.jpg', plain.getvalue(), batch.plan_steps([{'type': 'strip'}]))['details'] == {'found': [], 'left': []}
+    assert 'details' not in batch.preview('a.jpg', located_photo(), batch.plan_steps([{'type': 'grayscale'}]))
+    jobs, _s, ref, _o = make_jobs(tmp_path, [('a.jpg', located_photo()), ('b.jpg', plain.getvalue())], folder=True)
+    key, _status = run(jobs, 'image-batch', ref, [{'type': 'strip'}])
+    assert [row['removed'] for row in jobs.result(key)['files']] == [['location', 'date', 'camera'], []]
+    jobs.close()
+
+
+def test_the_new_folder_can_be_shown_in_finder_until_it_is_moved(tmp_path):
+    jobs, _s, ref, _o = make_jobs(tmp_path, [('a.jpg', photo(800, 600))], folder=True)
+    key, _status = run(jobs, 'image-batch', ref, EMAIL)
+    folder_id = jobs.result(key)['folder_id']
+    assert jobs.reveal_path(key, folder_id) == str(tmp_path / 'Photos (smaller)')
+    (tmp_path / 'Photos (smaller)').rename(tmp_path / 'elsewhere')
+    with pytest.raises((FileNotFoundError, FileExistsError)):
+        jobs.reveal_path(key, folder_id)
+    jobs.close()

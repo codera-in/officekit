@@ -37,7 +37,9 @@ Options that are JSON objects (for example `options` of `pdf watermark`) go insi
   If a path is refused, ask the user to add its folder in OfficeKit (Settings → AI agents →
   Read from → Change…); do not copy the file elsewhere.
 - Redaction is two steps: `privacy pii-scan`, show the user the findings (type, location, masked
-  hint), then `privacy pii-redact` with only the ids they approve.
+  hint), then `privacy pii-redact` with only the ids they approve. If the scan says
+  `column_values_skipped: true`, tell the user that names in columns were not searched in a file
+  this large, so they are not among the findings.
 - Clipboard history, snippets, dictation and transcripts are never available; do not ask the
   user to paste them in.
 - A password you pass to `protect`/`unlock` is visible to the model provider; ask first. So are

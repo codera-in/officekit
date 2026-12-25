@@ -12,6 +12,7 @@ pytest.importorskip("PIL")
 pytest.importorskip("pandas")
 
 from fastapi.testclient import TestClient
+from PIL import Image
 
 from app import app
 from officekit.engines.engine_pdf_advanced import AdvancedPdfEngine
@@ -315,7 +316,7 @@ def test_page_management_routes_return_413_without_partial_output(
 
     assert response.status_code == 413
     assert response.json() == {
-        "detail": "The processed PDF exceeds the supported 64 MiB output limit."
+        "detail": "The processed PDF exceeds the supported 64 MB output limit."
     }
 
 
@@ -384,6 +385,28 @@ def test_page_thumbnails_route_returns_ordered_local_images_in_bounded_window(cl
         assert item["width_points"] > 0
         assert item["height_points"] > 0
         assert base64.b64decode(item["data_base64"]).startswith(b"\x89PNG\r\n\x1a\n")
+
+
+@pytest.mark.parametrize("edge, size", [(None, (240, 180)), (560, (560, 420)), (64, (64, 48))])
+def test_page_thumbnails_are_as_sharp_as_the_board_asks(client, edge, size):
+    response = client.post(
+        "/api/pdf/page-thumbnails",
+        files={"file": ("source.pdf", make_pdf([(800, 600)]), "application/pdf")},
+        data={"page_numbers": "1", **({"max_edge": edge} if edge else {})},
+    )
+    assert response.status_code == 200
+    with Image.open(io.BytesIO(base64.b64decode(response.json()["pages"][0]["data_base64"]))) as picture:
+        assert picture.size == size
+
+
+@pytest.mark.parametrize("edge", [63, 2401, "big"])
+def test_page_thumbnails_refuse_sizes_outside_the_bounds(client, edge):
+    response = client.post(
+        "/api/pdf/page-thumbnails",
+        files={"file": ("source.pdf", make_pdf([(800, 600)]), "application/pdf")},
+        data={"page_numbers": "1", "max_edge": edge},
+    )
+    assert response.status_code == 422
 
 
 @pytest.mark.parametrize("page_numbers", ["4", "0", "1,1", "1-2", ",1", ",".join(map(str, range(1, 26)))])
@@ -547,7 +570,7 @@ def test_split_groups_route_stops_before_zip_output_cap_and_returns_no_partial_a
     assert response.status_code == 413
     assert response.headers["content-type"].startswith("application/json")
     assert not response.content.startswith(b"PK\x03\x04")
-    assert response.json()["detail"] == "The processed PDF exceeds the supported 64 MiB output limit."
+    assert response.json()["detail"] == "The processed PDF exceeds the supported 64 MB output limit."
 
 
 def test_compress_route_accepts_named_presets_and_reports_actual_size_ratio(client):
@@ -807,7 +830,7 @@ def test_protect_and_unlock_routes_reject_generated_pdf_over_output_limit(client
 
     for response in (protected, unlocked):
         assert response.status_code == 413
-        assert response.json()["detail"] == "The processed PDF exceeds the supported 64 MiB output limit."
+        assert response.json()["detail"] == "The processed PDF exceeds the supported 64 MB output limit."
 
 
 def test_merge_split_compress_and_metadata_routes_bound_generated_pdf_outputs(client, monkeypatch):
@@ -831,7 +854,7 @@ def test_merge_split_compress_and_metadata_routes_bound_generated_pdf_outputs(cl
 
     for response in responses:
         assert response.status_code == 413
-        assert response.json()["detail"] == "The processed PDF exceeds the supported 64 MiB output limit."
+        assert response.json()["detail"] == "The processed PDF exceeds the supported 64 MB output limit."
 
 
 def test_merge_rejects_more_than_twenty_files_before_processing(client):
@@ -905,7 +928,7 @@ def test_page_counts_route_rejects_combined_input_overflow(client, monkeypatch):
 
     assert len(source) < MAX_API_UPLOAD_BYTES
     assert response.status_code == 413
-    assert response.json()["detail"] == "Combined PDF inputs exceed the 64 MiB processing limit."
+    assert response.json()["detail"] == "Combined PDF inputs exceed the 64 MB processing limit."
 
 
 def test_page_counts_route_requires_one_to_twenty_files(client):

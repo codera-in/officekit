@@ -18,6 +18,39 @@ const UPLOAD_LIMIT_BYTES: u64 = 64 * 1024 * 1024;
 /// Media operations listed by the service, at most; the list is small, this bounds a bad answer.
 const MAX_MEDIA_ROWS: usize = 64;
 
+/// The everyday jobs, most used first (the window's "Most used", ui/look/look.js TOPS). They lead the list; single
+/// media operations come after the whole tools.
+const EVERYDAY: &[&str] = &[
+    "pdf_merge",
+    "pdf_compress",
+    "pdf_editor",
+    "pdf_split",
+    "pdf_table_extractor",
+    "pdf_protect",
+    "image_batch",
+    "screenshot_editor",
+    "voice_transcription",
+    "meeting_notes",
+    "data_converter",
+    "pii_redaction",
+];
+
+/// Whole tools go by name; media operations keep the service's order, which starts with the common ones.
+fn by_name(tool: &CatalogueTool) -> &str {
+    if tool.key.starts_with("media_toolkit:") {
+        ""
+    } else {
+        &tool.label
+    }
+}
+
+fn everyday_rank(key: &str) -> usize {
+    EVERYDAY
+        .iter()
+        .position(|known| *known == key)
+        .unwrap_or(EVERYDAY.len() + usize::from(key.starts_with("media_toolkit:")))
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct CatalogueTool {
     /// What the window opens: the tool id, or `media_toolkit:<operation>` for a media operation.
@@ -116,8 +149,8 @@ pub fn media_tools(capabilities: &Value) -> Vec<CatalogueTool> {
         for operation in group["operations"].as_array().into_iter().flatten() {
             let (Some(id), Some(label), Some(formats)) = (
                 operation["id"].as_str(),
-                operation["label"].as_str(),
-                operation["formats"].as_array(),
+                operation["task"].as_str(),
+                operation["inputs"].as_array(),
             ) else {
                 continue;
             };
@@ -134,10 +167,10 @@ pub fn media_tools(capabilities: &Value) -> Vec<CatalogueTool> {
             tools.push(CatalogueTool {
                 key: format!("media_toolkit:{id}"),
                 label: label.to_string(),
-                description: format!(
-                    "Open {} settings for this operation.",
-                    group_label.to_lowercase()
-                ),
+                description: operation["summary"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_string(),
                 group: group_label.to_string(),
                 extensions,
                 min: 1,
@@ -251,15 +284,17 @@ pub fn drop_choices(files: &[DroppedFile], tools: &[CatalogueTool]) -> Vec<DropC
             a.unmet.is_some(),
             a.tool.takes_any_file(),
             !a.tool.lead,
+            everyday_rank(&a.tool.key),
             &a.tool.group,
-            &a.tool.label,
+            by_name(&a.tool),
         )
             .cmp(&(
                 b.unmet.is_some(),
                 b.tool.takes_any_file(),
                 !b.tool.lead,
+                everyday_rank(&b.tool.key),
                 &b.tool.group,
-                &b.tool.label,
+                by_name(&b.tool),
             ))
     });
     choices
@@ -504,10 +539,10 @@ mod tests {
     fn media_operations_come_from_the_service_and_bad_entries_are_skipped() {
         let capabilities = json!({"maxInputBytes": 1000, "media": [
             {"label": "Video", "operations": [
-                {"id": "compress", "label": "Compress video", "available": true, "formats": ["MP4", "mov"]},
-                {"id": "off", "label": "Off", "available": false, "formats": ["mp4"]},
-                {"id": "bad id!", "label": "Bad", "available": true, "formats": ["mp4"]},
-                {"id": "empty", "label": "Empty", "available": true, "formats": []}
+                {"id": "compress", "label": "Optimize video", "task": "Make a video smaller", "summary": "Fewer MB.", "available": true, "formats": ["m4v"], "inputs": ["MP4", "mov"]},
+                {"id": "off", "task": "Off", "available": false, "inputs": ["mp4"]},
+                {"id": "bad id!", "task": "Bad", "available": true, "inputs": ["mp4"]},
+                {"id": "empty", "task": "Empty", "available": true, "inputs": []}
             ]}
         ]});
         let tools = media_tools(&capabilities);
@@ -515,8 +550,8 @@ mod tests {
         assert_eq!(tools[0].key, "media_toolkit:compress");
         assert_eq!(tools[0].extensions, ["mp4", "mov"]);
         assert_eq!(
-            tools[0].description,
-            "Open video settings for this operation."
+            (tools[0].label.as_str(), tools[0].description.as_str()),
+            ("Make a video smaller", "Fewer MB.")
         );
         assert_eq!((tools[0].max, tools[0].max_total_bytes), (30, Some(1000)));
         assert!(
@@ -526,6 +561,29 @@ mod tests {
         assert_eq!(
             choices[0].unmet.as_deref(),
             Some("A file is over this tool’s 0 MiB limit")
+        );
+    }
+
+    #[test]
+    fn everyday_tools_lead_and_single_media_operations_follow_the_whole_tools() {
+        let mut tools = catalogue().to_vec();
+        tools.extend(media_tools(
+            &json!({"maxInputBytes": 9_000_000, "media": [{"label": "Images", "operations": [
+            {"id": "image-watermark", "task": "Add a watermark", "summary": "Text.", "available": true, "inputs": ["jpg"]},
+            {"id": "image-crop", "task": "A crop", "summary": "Part.", "available": true, "inputs": ["jpg"]}
+        ]}]}),
+        ));
+        let listed = keys(&drop_choices(&files(&["photo.jpg"]), &tools), true);
+        let at = |key: &str| listed.iter().position(|known| known == key).unwrap();
+        assert_eq!(&listed[..2], ["image_batch", "screenshot_editor"]);
+        assert!(at("pii_redaction") < at("media_toolkit:image-watermark"));
+        assert!(
+            at("media_toolkit:image-watermark") < at("media_toolkit:image-crop"),
+            "the service's order, not the alphabet"
+        );
+        assert_eq!(
+            keys(&drop_choices(&files(&["a.pdf"]), catalogue()), true)[0],
+            "pdf_compress"
         );
     }
 

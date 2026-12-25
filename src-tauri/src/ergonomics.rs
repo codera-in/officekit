@@ -17,6 +17,8 @@ use std::{
 };
 use tauri::{AppHandle, Emitter, Manager, Runtime as TauriRuntime};
 const KINDS: [&str; 3] = ["break", "eyes", "water"];
+pub(crate) const CALENDAR_PRIVACY: &str =
+    "x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars";
 const READY_SECONDS: u64 = 60;
 // Reminder timers count active time only. The person is away once there has been no hardware
 // keyboard, mouse or trackpad input (and no dictation) for this long; while away the timers hold
@@ -600,6 +602,30 @@ impl Core {
             call_app: None,
             deadline: 0,
         })
+    }
+    fn next_break(&self, now: u64) -> crate::launcher_widgets::Break {
+        use crate::launcher_widgets::Break;
+        let reminders = self.settings.reminders();
+        if !reminders.iter().any(|reminder| reminder.enabled) {
+            return Break::Off;
+        }
+        if self.settings.quick_controls_paused || self.paused_until.is_some() || self.quiet {
+            return Break::Paused;
+        }
+        KINDS
+            .iter()
+            .zip(&self.due)
+            .zip(reminders.iter())
+            .filter_map(|((kind, due), reminder)| {
+                let left = (*due)?.saturating_sub(now);
+                let every = u64::from(reminder.interval_minutes) * 60;
+                Some(Break::Due((*kind).into(), left, every))
+            })
+            .min_by_key(|next| match next {
+                Break::Due(_, left, _) => *left,
+                _ => u64::MAX,
+            })
+            .unwrap_or(Break::Off)
     }
     fn snapshot(&self, now: u64, motion: MotionSnapshot) -> Snapshot {
         Snapshot {
@@ -1275,7 +1301,7 @@ pub(crate) fn return_to_previous_app<R: TauriRuntime>(_app: &AppHandle<R>) {}
 /// Runs AppKit work so that an Objective-C exception becomes an error instead of unwinding into
 /// Rust, where it aborts the process.
 #[cfg(target_os = "macos")]
-fn guard_appkit<T>(work: impl FnOnce() -> T) -> Result<T, String> {
+pub(crate) fn guard_appkit<T>(work: impl FnOnce() -> T) -> Result<T, String> {
     objc2::exception::catch(std::panic::AssertUnwindSafe(work)).map_err(|exception| {
         exception
             .map(|e| format!("AppKit exception: {e:?}"))
@@ -1283,7 +1309,7 @@ fn guard_appkit<T>(work: impl FnOnce() -> T) -> Result<T, String> {
     })
 }
 #[cfg(not(target_os = "macos"))]
-fn guard_appkit<T>(work: impl FnOnce() -> T) -> Result<T, String> {
+pub(crate) fn guard_appkit<T>(work: impl FnOnce() -> T) -> Result<T, String> {
     Ok(work())
 }
 /// Actions that leave the user in OfficeKit on purpose: Record and Coach show OfficeKit's
@@ -1319,6 +1345,17 @@ fn current(r: &Runtime) -> Result<Snapshot, String> {
         wall_now(),
         minute(),
     ))
+}
+/// The reminder that comes next, for the launcher's widget.
+pub fn next_break<R: TauriRuntime>(app: &AppHandle<R>) -> crate::launcher_widgets::Break {
+    use crate::launcher_widgets::Break;
+    let Some(core) = app
+        .try_state::<Runtime>()
+        .and_then(|runtime| runtime.core.lock().ok().map(|core| core.next_break(now())))
+    else {
+        return Break::Off;
+    };
+    core
 }
 fn with_calendar(
     mut snapshot: Snapshot,
@@ -1597,13 +1634,30 @@ pub fn quick_controls_enabled(state: &Runtime) -> Result<bool, String> {
     state
         .core
         .lock()
-        .map(|core| !core.settings.quick_controls_paused)
+        .map(|core| quick_controls_on(&core.settings))
         .map_err(|_| "Reminder scheduler unavailable".into())
 }
 
-/// Quick controls only has something to do when the requested state differs from the saved one.
-fn quick_controls_change_needed(paused: bool, enabled: bool) -> bool {
-    paused == enabled
+/// On while something would remind: not paused, with at least one reminder switched on.
+fn quick_controls_on(settings: &Settings) -> bool {
+    !settings.quick_controls_paused
+        && (settings.reminders().iter().any(|r| r.enabled)
+            || settings.posture.enabled
+            || settings.meetings.enabled)
+}
+
+/// The settings after the Quick controls switch, or None when it already is that way. Switching on with every reminder
+/// off starts the eye breaks, so the switch always does what it says.
+fn quick_controls_switched(settings: &Settings, enabled: bool) -> Option<Settings> {
+    if quick_controls_on(settings) == enabled {
+        return None;
+    }
+    let mut next = settings.clone();
+    next.quick_controls_paused = !enabled;
+    if enabled && !quick_controls_on(&next) {
+        next.eyes.enabled = true;
+    }
+    Some(next)
 }
 
 #[tauri::command]
@@ -1627,20 +1681,16 @@ pub async fn ergonomics_quick_controls_set_enabled<R: TauriRuntime>(
         .delivery
         .lock()
         .map_err(|_| "Reminder scheduler unavailable")?;
-    let (mut settings, changed) = {
+    let switched = {
         let core = state
             .core
             .lock()
             .map_err(|_| "Reminder scheduler unavailable")?;
-        (
-            core.settings.clone(),
-            quick_controls_change_needed(core.settings.quick_controls_paused, enabled),
-        )
+        quick_controls_switched(&core.settings, enabled)
     };
-    if !changed {
+    let Some(settings) = switched else {
         return current(&state);
-    }
-    settings.quick_controls_paused = !enabled;
+    };
     settings.validate()?;
     save(
         state
@@ -1751,7 +1801,7 @@ fn coach_is_offered(prompt: Option<&Prompt>, reminder_id: &str) -> bool {
         .is_some_and(|p| p.id == reminder_id && !p.preview && (p.kind == "call" || p.record_offer))
 }
 /// Opens a meeting's video link in the default browser or app. The link is checked again here, not only before.
-fn open_meeting_link(url: &str) -> Result<(), String> {
+pub(crate) fn open_meeting_link(url: &str) -> Result<(), String> {
     if !meeting_calendar::meeting_link_allowed(url) {
         return Err("This meeting has no link OfficeKit can open".into());
     }
@@ -1771,7 +1821,7 @@ fn open_meeting_link(url: &str) -> Result<(), String> {
 }
 
 /// Opens the Calendar app. OfficeKit's own window is not involved.
-fn open_calendar() -> Result<(), String> {
+pub(crate) fn open_calendar() -> Result<(), String> {
     #[cfg(all(target_os = "macos", not(test)))]
     {
         return std::process::Command::new("/usr/bin/open")
@@ -1918,7 +1968,7 @@ pub async fn ergonomics_calendar_action<R: TauriRuntime>(
         "privacy" => {
             #[cfg(target_os = "macos")]
             std::process::Command::new("/usr/bin/open")
-                .arg("x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars")
+                .arg(CALENDAR_PRIVACY)
                 .spawn()
                 .map_err(|_| "Cannot open calendar privacy settings")?;
             #[cfg(not(target_os = "macos"))]
@@ -2425,16 +2475,20 @@ mod tests {
 
     #[test]
     fn quick_controls_switch_acts_in_both_directions_and_skips_a_repeat() {
+        let mut water = Settings::default();
+        water.water.enabled = true;
+        assert!(quick_controls_on(&water) && quick_controls_switched(&water, true).is_none());
+        let paused = quick_controls_switched(&water, false).expect("switching off must act");
         assert!(
-            quick_controls_change_needed(false, false),
-            "switching an enabled tool off must act"
+            paused.quick_controls_paused && paused.water.enabled && !quick_controls_on(&paused)
         );
-        assert!(
-            quick_controls_change_needed(true, true),
-            "switching a paused tool on must act"
-        );
-        assert!(!quick_controls_change_needed(false, true), "already on");
-        assert!(!quick_controls_change_needed(true, false), "already off");
+        assert!(quick_controls_switched(&paused, false).is_none());
+        assert_eq!(quick_controls_switched(&paused, true), Some(water));
+        // A new install has no reminder on: the switch is off, and switching it on starts one.
+        let fresh = Settings::default();
+        assert!(!quick_controls_on(&fresh) && quick_controls_switched(&fresh, false).is_none());
+        let started = quick_controls_switched(&fresh, true).expect("switching on must act");
+        assert!(started.eyes.enabled && quick_controls_on(&started));
     }
 
     #[test]
@@ -3209,6 +3263,23 @@ mod tests {
         assert!(local_minute < 1440);
     }
 
+    #[test]
+    fn the_launcher_shows_the_reminder_that_comes_next() {
+        use crate::launcher_widgets::Break;
+        let mut c = Core::new(enabled(), 0);
+        c.settings.eyes.enabled = true;
+        c.rearm(0);
+        assert!(matches!(c.next_break(60), Break::Due(kind, 1140, 1200) if kind == "eyes"));
+        c.paused_until = Some(500);
+        assert!(matches!(c.next_break(60), Break::Paused));
+        c.paused_until = None;
+        (
+            c.settings.breaks.enabled,
+            c.settings.eyes.enabled,
+            c.settings.water.enabled,
+        ) = (false, false, false);
+        assert!(matches!(c.next_break(60), Break::Off));
+    }
     #[test]
     fn snapshots_report_countdown_pause_and_quiet_deadlines() {
         let mut c = Core::new(enabled(), 0);

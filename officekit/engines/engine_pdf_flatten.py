@@ -9,6 +9,7 @@ import io
 
 import pikepdf
 
+from officekit.engines import engine_work
 from officekit.engines.engine_pdf_advanced import AdvancedPdfEngine
 from officekit.engines.engine_pdf_tool_common import (
     inherited_value,
@@ -90,7 +91,7 @@ class PdfFlattenEngine:
             flattened_fields = 0
             flattened_annotations = 0
             serial = 0
-            for page in pdf.pages:
+            for page in engine_work.track(pdf.pages, "Flattening pages"):
                 kept = []
                 draws = []
                 for annotation in list(page.obj.get("/Annots", [])):
@@ -123,6 +124,7 @@ class PdfFlattenEngine:
 
             output = save_bounded(pdf, cls.MAX_OUTPUT_BYTES)
 
+        engine_work.phase("Checking the new PDF")
         cls._verify_structure(output, scope)
         return output, flattened_fields, flattened_annotations
 

@@ -150,7 +150,7 @@ function officekitFormatRate(value, compact, fallback = '—') {
   if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return fallback;
   const units = ['B', 'K', 'M', 'G', 'T'];
   let amount = value, index = 0;
-  while (amount >= 1024 && index < units.length - 1) { amount /= 1024; index += 1; }
+  while (amount >= 999.5 && index < units.length - 1) { amount /= 1024; index += 1; }
   const digits = index === 0 || (compact && amount >= 10) ? 0 : 1;
   const text = amount.toFixed(digits);
   return compact ? `${text}${units[index]}` : `${text} ${index === 0 ? 'B' : `${units[index]}B`}/s`;
@@ -437,24 +437,19 @@ function officekitBuildDrawers(data, applications, { groupApplications = false }
   const cpuCores = coreLoads.map((percent, index) => ({ percent, ...(splitCores ? { tone: index < efficiencyCount ? 'teal' : 'violet' } : {}) }));
 
   const diskSummary = disk ? [
-    { label: 'Write', value: fullRate(disk.write_bytes_per_second), tone: 'red' },
     { label: 'Read', value: fullRate(disk.read_bytes_per_second), tone: 'blue' },
+    { label: 'Write', value: fullRate(disk.write_bytes_per_second), tone: 'red' },
   ] : [];
   const diskUsed = disk && disk.total_bytes > 0 && typeof disk.used_bytes === 'number' ? share(disk.used_bytes, disk.total_bytes) : null;
-  const diskGb = bytes => `${(bytes / OFFICEKIT_GIGABYTE).toFixed(1)} GB`;
-  const diskDetails = diskUsed === null ? [] : [
-    { bar: [{ percent: diskUsed, tone: 'blue' }, { percent: 100 - diskUsed, tone: 'grey' }] },
-    { label: 'Used', value: diskGb(disk.used_bytes) },
-    { label: 'Free', value: diskGb(Math.max(0, disk.total_bytes - disk.used_bytes)) },
-    { label: 'Total', value: diskGb(disk.total_bytes) },
-    ...diskSummary,
-  ];
+  // Disks are counted in decimal GB, as Finder and the Home page count them.
+  const diskGb = bytes => (bytes >= 1e12 ? `${(bytes / 1e12).toFixed(2)} TB` : `${(bytes / 1e9).toFixed(1)} GB`);
+  const diskDetails = diskUsed === null ? [] : [...diskSummary];
   const diskRings = typeof data.storage_percent === 'number' ? [{ label: whole(data.storage_percent), percent: Math.min(100, data.storage_percent), tone: 'blue' }] : [];
   if (disk && typeof disk.read_total_bytes === 'number' && typeof disk.write_total_bytes === 'number') {
     diskDetails.push({ heading: 'Since start-up' }, { label: 'Read', value: officekitFormatSize(disk.read_total_bytes) }, { label: 'Written', value: officekitFormatSize(disk.write_total_bytes) });
   }
   if (Array.isArray(disk?.volumes) && disk.volumes.length > 1) {
-    diskDetails.push({ heading: 'Volumes' }, ...disk.volumes.map(volume => ({ label: volume.name, value: `${officekitFormatSize(volume.used_bytes)} of ${officekitFormatSize(volume.total_bytes)}` })));
+    diskDetails.push({ heading: 'Volumes' }, ...disk.volumes.map(volume => ({ label: volume.name, value: `${diskGb(volume.used_bytes)} of ${diskGb(volume.total_bytes)}` })));
   }
 
   const power = hardware?.power_w || null;
@@ -499,6 +494,8 @@ function officekitBuildDrawers(data, applications, { groupApplications = false }
     { label: 'Sent', value: officekitFormatSize(network.sent_total_bytes) },
   ] : [];
 
+  // How the charge is going, in words (`mood` from the metrics; the face for it is drawn in ui/proto/polish.js and macos-drawers.swift).
+  const moods = { battery: 'On battery', charging: 'Charging', fast: 'Fast charging', slow: 'Charging slowly', holding: 'Not charging', full: 'Fully charged', low: 'Low', empty: 'Almost empty' };
   const battery = data.battery && typeof data.battery.percent === 'number' ? data.battery : null;
   const batteryRings = battery ? [{ label: whole(battery.percent), percent: battery.percent, tone: 'teal', title: 'Level' }] : [];
   if (battery && typeof battery.health_percent === 'number') batteryRings.push({ label: whole(battery.health_percent), percent: battery.health_percent, tone: 'blue', title: 'Health' });
@@ -561,8 +558,8 @@ function officekitBuildDrawers(data, applications, { groupApplications = false }
         meters: memoryMeters,
         rings: memoryRings, historyTitle: 'Usage history', history: series('memory'), details: memoryDetails,
         rowsTitle: groupApplications ? 'Top applications' : 'Top processes', rows: byMemory.map(p => row(p, p.memory_mb >= 1024 ? `${(p.memory_mb / 1024).toFixed(1)} GB` : `${p.memory_mb.toFixed(0)} MB`, (p.memory_bytes || 0) / topMemory * 100)) },
-      { id: 'ssd', bar: `SSD ${precise(data.storage_percent)}`, heading: 'Disk', big: '', sub: `${String(data.volume_label || 'Storage').slice(0, 60)}${diskUsed === null ? '' : ` · ${diskGb(disk.used_bytes)} of ${diskGb(disk.total_bytes)} used`}`,
-        head: { text: whole(data.storage_percent), aside: String(data.volume_label || 'Storage').slice(0, 60) },
+      { id: 'ssd', bar: `SSD ${whole(data.storage_percent)}`, heading: 'Disk', big: '', sub: `${String(data.volume_label || 'Storage').slice(0, 60)}${diskUsed === null ? '' : ` · ${diskGb(disk.used_bytes)} of ${diskGb(disk.total_bytes)} used`}`,
+        head: { text: whole(data.storage_percent), aside: diskUsed === null ? String(data.volume_label || 'Storage').slice(0, 60) : `${diskGb(Math.max(0, disk.total_bytes - disk.used_bytes))} free` },
         meters: diskUsed === null ? [] : [{ label: 'Used', value: `${diskGb(disk.used_bytes)} of ${diskGb(disk.total_bytes)}`, percent: diskUsed, tone: 'blue' }],
         rings: diskRings, historyTitle: 'Activity history', history: series('disk'), details: diskDetails, storage: true },
       // No Quit buttons here: network use is not tied to one killable process.
@@ -573,8 +570,9 @@ function officekitBuildDrawers(data, applications, { groupApplications = false }
         details: networkDetails, historyTitle: 'Traffic history', history: series('network'),
         networkHealth: officekitMenuNetworkHealth, networkCheck: true, networkCheckBusy: officekitNetworkCheckBusy,
         networkCheckAuto: !officekitNetworkCheckBusy && Date.now() - officekitNetworkCheckedAt > OFFICEKIT_NETWORK_CHECK_MAX_AGE_MS },
-      ...(battery ? [{ id: 'battery', bar: `Battery ${whole(battery.percent)}`, heading: 'Battery', big: '', sub: battery.state === 'unknown' ? 'Power state unavailable' : battery.state,
-        head: { text: whole(battery.percent), ...(battery.state === 'unknown' ? {} : { aside: String(battery.state).slice(0, 40) }) },
+      ...(battery ? [{ id: 'battery', bar: `Battery ${whole(battery.percent)}`, heading: 'Battery', big: '', sub: moods[battery.mood] || 'Power state unavailable',
+        ...(moods[battery.mood] ? { mood: battery.mood } : {}),
+        head: { text: whole(battery.percent), ...(moods[battery.mood] ? { aside: moods[battery.mood] } : {}) },
         ...(finite(battery.health_percent) ? { meters: [{ label: 'Health', value: whole(battery.health_percent), percent: battery.health_percent, tone: 'blue' }] } : {}),
         rings: batteryRings, details: batteryDetails, historyTitle: 'Charge history', history: series('battery'), battery: true }] : []),
       ...(devices.length ? [{ id: 'bluetooth', bar: `BT ${lowest}%`, heading: 'Bluetooth', big: '', sub: 'Connected devices', settings: 'bluetooth',

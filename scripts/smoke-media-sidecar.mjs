@@ -154,7 +154,7 @@ async function verifyNativeArtifact(origin, token, job, mimePrefix, signature, l
     signal: AbortSignal.timeout(15_000),
   });
   requireCondition(artifact.status === 200 && artifact.headers.get('cache-control') === 'no-store' &&
-    artifact.headers.get('content-type')?.startsWith(mimePrefix), `The packaged ${label} artifact response violated its local contract.`);
+    artifact.headers.get('content-type')?.startsWith(mimePrefix), `The packaged ${label} artifact response violated its local contract (${artifact.status}, ${artifact.headers.get("content-type")}, ${artifact.headers.get("cache-control")}).`);
   const bytes = Buffer.from(await artifact.arrayBuffer());
   requireCondition(bytes.length === job.items[0].outputBytes && bytes.length > 0 && signature(bytes),
     `The packaged ${label} artifact was incomplete or had an unexpected container signature.`);
@@ -240,7 +240,7 @@ async function smoke(binary) {
       ...auth, nativeToken: randomUUID(), method: 'POST', expectedStatus: 403,
       body: { paths: [source], access: 'read' },
     });
-    requireCondition(deniedSelection.payload.detail.includes('granted'), 'Native file access did not require its scoped grant.');
+    requireCondition(deniedSelection.payload.detail.includes('allowed to use this file'), 'Native file access did not require its scoped grant.');
 
     const { payload: pipeline } = await request(origin, '/api/media-pipelines', {
       ...auth, method: 'POST', expectedStatus: 201,
@@ -302,7 +302,7 @@ async function smoke(binary) {
       ...auth, method: 'POST', expectedStatus: 413,
       body: { items: [{ source: { kind: 'selection', selectionId: oversizedSelection.id, fileId: oversizedManifest.files[0].id }, operations: [{ operationId: 'image-optimize', options: {} }] }] },
     });
-    requireCondition(tooLarge.payload.detail.includes('64 MiB'), 'The packaged sidecar did not enforce its input resource bound.');
+    requireCondition(tooLarge.payload.detail.includes('64 MB'), 'The packaged sidecar did not enforce its input resource bound.');
     await request(origin, `/api/file-selections/${oversizedSelection.id}`, { ...auth, method: 'DELETE', expectedStatus: 204 });
 
     const audioSource = path.join(tempRoot, 'tone.wav');

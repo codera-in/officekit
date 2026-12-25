@@ -1,14 +1,15 @@
 @import '../design/officekit-tokens.css';
+@import './officekit-shell.css';
 @import "tailwindcss" source(none);
 
-@source "../index.html";
+@source "../legacy/index.html";
 @source "../quick-controls.html";
 @source "./ergonomics-companion.html";
 @source "./**/*.js";
 
 @theme {
-  --font-sans: "Plus Jakarta Sans", system-ui, sans-serif;
-  --font-mono: "JetBrains Mono", monospace;
+  --font-sans: "Instrument Sans Variable", -apple-system, system-ui, sans-serif;
+  --font-mono: "Spline Sans Mono Variable", ui-monospace, monospace;
   --color-brand-50: #eef2ff;
   --color-brand-100: #e0e7ff;
   --color-brand-500: #6366f1;
@@ -24,22 +25,22 @@
   name: "light";
   default: true;
   color-scheme: light;
-  --color-primary: #16749a;
+  --color-primary: oklch(51% .22 277);
   --color-primary-content: #ffffff;
-  --color-secondary: #e2f0f7;
-  --color-secondary-content: #20303c;
-  --color-accent: #16749a;
+  --color-secondary: oklch(51% .22 277 / .12);
+  --color-secondary-content: oklch(21% .01 270);
+  --color-accent: oklch(51% .22 277);
   --color-accent-content: #ffffff;
-  --color-neutral: #20303c;
-  --color-neutral-content: #eef4f8;
+  --color-neutral: oklch(21% .01 270);
+  --color-neutral-content: oklch(98.8% .002 270);
   --color-base-100: #ffffff;
-  --color-base-200: #eef3f6;
-  --color-base-300: #d8e2e8;
-  --color-base-content: #20303c;
-  --color-info: #16749a;
-  --color-success: #216742;
-  --color-warning: #81520d;
-  --color-error: #a02f39;
+  --color-base-200: oklch(98.8% .002 270);
+  --color-base-300: oklch(93.4% .004 270);
+  --color-base-content: oklch(21% .01 270);
+  --color-info: oklch(51% .22 277);
+  --color-success: oklch(55% .13 150);
+  --color-warning: oklch(62% .14 70);
+  --color-error: oklch(55% .19 27);
   --radius-box: 1rem;
   --radius-field: 0.75rem;
   --radius-selector: 0.5rem;
@@ -50,22 +51,22 @@
 @plugin "daisyui/theme" {
   name: "dark";
   color-scheme: dark;
-  --color-primary: #86c8eb;
-  --color-primary-content: #173246;
-  --color-secondary: #234154;
-  --color-secondary-content: #eef4f8;
-  --color-accent: #86c8eb;
-  --color-accent-content: #173246;
-  --color-neutral: #1c2a39;
-  --color-neutral-content: #eef4f8;
-  --color-base-100: #131f29;
-  --color-base-200: #1c2a39;
-  --color-base-300: #233344;
-  --color-base-content: #eef4f8;
-  --color-info: #86c8eb;
-  --color-success: #91d5ad;
-  --color-warning: #f1c777;
-  --color-error: #ffacb4;
+  --color-primary: oklch(64% .19 277);
+  --color-primary-content: oklch(18% .02 277);
+  --color-secondary: oklch(64% .19 277 / .2);
+  --color-secondary-content: oklch(95% .004 270);
+  --color-accent: oklch(64% .19 277);
+  --color-accent-content: oklch(18% .02 277);
+  --color-neutral: oklch(23% .006 270);
+  --color-neutral-content: oklch(95% .004 270);
+  --color-base-100: oklch(23% .006 270);
+  --color-base-200: oklch(19.5% .006 270);
+  --color-base-300: oklch(12% .006 270);
+  --color-base-content: oklch(95% .004 270);
+  --color-info: oklch(64% .19 277);
+  --color-success: oklch(72% .14 150);
+  --color-warning: oklch(78% .13 75);
+  --color-error: oklch(70% .16 27);
   --radius-box: 1rem;
   --radius-field: 0.75rem;
   --radius-selector: 0.5rem;
@@ -73,12 +74,22 @@
   --noise: 0;
 }
 
-.ok-app { width: 100vw; min-width: 0; height: 100dvh; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr); overflow: hidden; font-family: var(--ok-font); background: var(--ok-bg); color: var(--ok-text); }
+.ok-app { width: 100vw; min-width: 0; height: 100dvh; min-height: 0; display: grid; grid-template-columns: var(--ok-sidebar-width) minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr); overflow: hidden; font-family: var(--ok-font); background: var(--ok-bg); color: var(--ok-text); }
 /* Each part keeps its own row, so a hidden announcement banner never lets the footer take the stretchy row. */
-.ok-app > header { grid-row: 1; }
-.ok-app > #inapp-announcement-banner { grid-row: 2; }
-.ok-app > #app-shell { grid-row: 3; }
-.ok-app > header { position: static; width: 100%; min-width: 0; background: var(--ok-surface); }
+/* The sidebar takes the first column from the window top; the title bar, banner and content share the second. */
+.ok-app > #officekit-sidebar { grid-column: 1; grid-row: 1 / -1; }
+.ok-app > header { grid-column: 2; grid-row: 1; }
+.ok-app > #inapp-announcement-banner { grid-column: 2; grid-row: 2; }
+.ok-app > #app-shell { grid-column: 2; grid-row: 3; }
+/* Narrower than the window's 1100 px minimum (200% zoom, small screens): the sidebar becomes a row above the title bar. */
+@media (max-width: 1099px) {
+  .ok-app { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto auto minmax(0, 1fr); }
+  .ok-app > #officekit-sidebar { grid-column: 1; grid-row: 1; }
+  .ok-app > header { grid-column: 1; grid-row: 2; }
+  .ok-app > #inapp-announcement-banner { grid-column: 1; grid-row: 3; }
+  .ok-app > #app-shell { grid-column: 1; grid-row: 4; }
+}
+.ok-app > header { position: static; width: 100%; min-width: 0; background: var(--ok-bg); }
 .ok-image-converter-preview { display: grid; min-width: 0; gap: 8px; }
 .ok-image-converter-preview[hidden] { display: none; }
 .ok-image-converter-preview__stage { display: grid; width: 100%; min-width: 0; min-height: 180px; max-height: 360px; place-items: center; overflow: hidden; border: 1px solid var(--ok-line); border-radius: 0.75rem; background-color: var(--ok-surface-raised); background-image: conic-gradient(var(--ok-line) 25%, transparent 0 50%, var(--ok-line) 0 75%, transparent 0); background-size: 20px 20px; background-position: 0 0, 10px 10px; }
@@ -365,7 +376,7 @@
 #screenshot-options-bar > * { flex: 0 0 auto; }
 #screenshot-options-bar > #screenshot-tool-description { flex: 0 0 auto; }
 #screenshot-options-bar label { height: 28px; line-height: 1; }
-#screenshot-options-bar :is(input, select, button):not(:where(.toggle)) { height: 28px !important; min-height: 28px !important; font-size: 12px !important; }
+#screenshot-options-bar :is(input, select, button):not(:where(.toggle, .ok-swatch)) { height: 28px !important; min-height: 28px !important; font-size: 12px !important; }
 /* A switch keeps its own proportions on the strip's 28 px line (approved mock screenshot-panel-crop, 2026-12-13). */
 #screenshot-options-bar .toggle { --size: 18px; align-self: center; }
 #screenshot-options-bar .screenshot-seg { height: 26px !important; min-height: 26px !important; padding: 0 8px; font-size: 12px; color: var(--ok-text); background: var(--ok-surface); }
@@ -374,7 +385,8 @@
 #screenshot-options-bar .ok-control-group { display: inline-flex; align-items: center; gap: 6px; }
 #screenshot-options-bar .ok-control-label { color: var(--ok-muted); font-size: 12px; }
 #screenshot-options-bar .ok-swatches { display: inline-flex; gap: 4px; }
-#screenshot-options-bar .ok-swatch { width: 18px; height: 18px; border-radius: 999px; border: 1px solid var(--ok-control-line); cursor: pointer; padding: 0; display: inline-grid; place-items: center; }
+/* min-width/min-height: the swatches are buttons, and .ok-app button would stretch them to 40 px. */
+#screenshot-options-bar .ok-swatch { min-width: 0; min-height: 0; width: 18px; height: 18px; border-radius: 999px; border: 1px solid var(--ok-control-line); cursor: pointer; padding: 0; display: inline-grid; place-items: center; }
 #screenshot-options-bar .ok-swatch[aria-checked="true"] { box-shadow: 0 0 0 2px var(--ok-surface), 0 0 0 4px var(--ok-accent); }
 /* When the strip runs out of width (fitStrip), a swatch row keeps only its selected swatch; the custom picker stays beside it. */
 #screenshot-options-bar .ok-swatches[data-collapsed="true"] > .ok-swatch:not([aria-checked="true"]) { display: none; }
@@ -884,6 +896,30 @@
   font-weight: 100 800;
   font-display: swap;
   src: url('./fonts/jetbrains-mono-latin-wght-normal.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Instrument Sans Variable';
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url('./fonts/instrument-sans-latin-wght-normal.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Bricolage Grotesque Variable';
+  font-style: normal;
+  font-weight: 200 800;
+  font-display: swap;
+  src: url('./fonts/bricolage-grotesque-latin-wght-normal.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Spline Sans Mono Variable';
+  font-style: normal;
+  font-weight: 300 700;
+  font-display: swap;
+  src: url('./fonts/spline-sans-mono-latin-wght-normal.woff2') format('woff2');
 }
 
 .ok-saved-result {
@@ -1419,33 +1455,25 @@
   align-items: center;
   gap: 8px;
   box-sizing: border-box;
-  height: 40px;
-  min-height: 40px;
-  padding: 0 12px;
+  height: 52px;
+  min-height: 52px;
+  padding: 0 16px;
   border-bottom: 1px solid var(--ok-line);
-  background: var(--ok-surface);
+  background: var(--ok-bg);
   -webkit-backdrop-filter: var(--ok-backdrop-blur);
   backdrop-filter: var(--ok-backdrop-blur);
   -webkit-user-select: none;
   user-select: none;
 }
-/* The overlay title bar puts the macOS window buttons over the left of this row. */
-html.ok-native-titlebar .ok-topbar { padding-left: 82px; }
 .ok-topbar button { box-sizing: border-box; min-width: 0; min-height: 0; padding: 0; border: 0; background: transparent; color: var(--ok-text); font: inherit; cursor: pointer; }
 .ok-topbar button:focus-visible { outline: 2px solid var(--ok-focus); outline-offset: 1px; }
-.ok-topbar__brand { display: inline-flex; align-items: center; gap: 8px; height: 28px; padding: 0 6px !important; border-radius: var(--ok-radius-control); font-size: 13px; font-weight: 700; letter-spacing: -.01em; flex: none; }
-.ok-topbar__brand svg { width: 22px; height: 22px; flex: none; }
-.ok-topbar__brand:hover, .ok-topbar__icon:hover { background: var(--ok-accent-wash); }
-.ok-topbar__beta { margin-left: 2px; padding: 1px 6px; border: 1px solid var(--ok-line); border-radius: var(--ok-radius-pill); color: var(--ok-muted); font-size: 10px; font-weight: 600; }
-.ok-topbar__nav, .ok-topbar__end { display: flex; align-items: center; gap: 2px; flex: none; }
+.ok-topbar__icon:hover { background: var(--ok-hover); }
+.ok-topbar__title { flex: none; min-width: 0; max-width: 32%; margin: 0; overflow: hidden; color: var(--ok-ink); font-size: 14px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.ok-topbar__back[hidden] { display: none; }
+.ok-topbar__end { display: flex; align-items: center; gap: 2px; flex: none; }
 .ok-topbar__end { margin-left: auto; gap: 4px; }
 .ok-topbar__icon { position: relative; display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: var(--ok-radius-control); color: var(--ok-muted) !important; font-size: 14px; flex: none; }
-.ok-topbar__icon:hover, .ok-topbar__icon[aria-current="page"], .ok-topbar__icon[aria-expanded="true"] { color: var(--ok-accent) !important; }
-.ok-topbar__icon[aria-current="page"] { background: var(--ok-accent-wash); }
-.ok-topbar__icon .ok-activity-badge { position: absolute; top: -3px; right: -4px; margin: 0; min-width: 14px; height: 14px; font-size: 9px; }
-/* A locked Settings button keeps a small lock mark instead of the word "Locked". */
-.ok-topbar__icon .ok-lock-chip { position: absolute; top: 1px; right: 0; width: 10px; height: 10px; min-height: 0; padding: 0; justify-content: center; border-radius: 50%; font-size: 0; }
-.ok-topbar__icon .ok-lock-chip i { font-size: 6px; margin: 0; }
+.ok-topbar__icon:hover, .ok-topbar__icon[aria-expanded="true"] { color: var(--ok-accent) !important; }
 .ok-topbar__dot { position: absolute; top: 3px; right: 3px; width: 8px; height: 8px; border-radius: 50%; background: var(--ok-success, #216742); box-shadow: 0 0 0 2px var(--ok-surface-opaque); }
 .ok-topbar__dot.hidden { display: none; }
 .ok-topbar__search { display: flex; flex: 1 1 auto; justify-content: center; min-width: 0; }
@@ -1660,10 +1688,15 @@ html.ok-native-titlebar .ok-topbar { padding-left: 82px; }
   --ok-surface-raised: var(--ok-surface-opaque);
   /* Inputs, drop zones and read-only outputs use this; on glass they must not let the wallpaper through. */
   --ok-surface-glass: var(--ok-surface-opaque);
-  --ok-muted: #4a5d6c;
-  --ok-accent: #0f5d7e;
-  --ok-focus: #0f5d7e;
-  --ok-warning: #6b4409;
+  /* Inks a step deeper than on solid surfaces: the clear glass over a bright wallpaper is the worst case. */
+  --ok-ink-2: oklch(36% .02 270);
+  --ok-ink-3: oklch(42% .02 270);
+  --ok-muted: oklch(42% .02 270);
+  --ok-accent: oklch(42% .2 277);
+  --ok-focus: oklch(42% .2 277);
+  --ok-success: oklch(38% .1 150);
+  --ok-warning: oklch(40% .09 65);
+  --ok-error: oklch(42% .17 27);
 }
 :root[data-window-glass="tinted"] { --ok-window: rgb(240 245 248 / 80%); --ok-pane: rgb(255 255 255 / 80%); }
 :root[data-theme="dark"]:is([data-window-glass="clear"], [data-window-glass="tinted"]) {
@@ -1671,10 +1704,14 @@ html.ok-native-titlebar .ok-topbar { padding-left: 82px; }
   --ok-pane: rgb(22 33 44 / 62%);
   --ok-pane-rim: rgb(255 255 255 / 14%);
   --ok-pane-sheen: rgb(255 255 255 / 22%);
-  --ok-muted: #afbdc9;
-  --ok-accent: #86c8eb;
-  --ok-focus: #86c8eb;
-  --ok-warning: #f1c777;
+  --ok-ink-2: oklch(84% .008 270);
+  --ok-ink-3: oklch(80% .01 270);
+  --ok-muted: oklch(80% .01 270);
+  --ok-accent: oklch(78% .12 277);
+  --ok-focus: oklch(78% .12 277);
+  --ok-success: oklch(80% .13 150);
+  --ok-warning: oklch(84% .12 75);
+  --ok-error: oklch(78% .13 27);
 }
 :root[data-theme="dark"][data-window-glass="tinted"] { --ok-window: rgb(17 27 37 / 82%); --ok-pane: rgb(22 33 44 / 80%); }
 /* Dialogs, popovers and menus sit over the page, not the glass: everything inside them stays fully solid. */

@@ -1,6 +1,8 @@
 # Copy text (OCR) — low-level design
 
-**Version:** 1.0.2 · Copy text reads HEIC and HEIF photos, converted on this Mac by the system codec, 2026-12-14. Earlier: 1.0.1 · Review round 1: `recognize_text` converts modes and passes on oversize images; `start_copy_text`, `store_card_info`, `clear_card_note`, `COPY_TEXT_ACTION`; `captureBarHoverKeys` and the fitted dimensions line; modal-tool hooks; the docked-group blur fix, 2026-12-13. Earlier: 1.0.0 · New: files, interfaces and tests for Copy text, 2026-12-13. Design: [docs/hld/ocr-copy-text.md](../hld/ocr-copy-text.md).
+**Version:** 1.0.3 · Note on test files of the 1.0.190 window named here, 2026-12-25. Earlier: 1.0.2 · Copy text reads HEIC and HEIF photos, converted on this Mac by the system codec, 2026-12-14. Earlier: 1.0.1 · Review round 1: `recognize_text` converts modes and passes on oversize images; `start_copy_text`, `store_card_info`, `clear_card_note`, `COPY_TEXT_ACTION`; `captureBarHoverKeys` and the fitted dimensions line; modal-tool hooks; the docked-group blur fix, 2026-12-13. Earlier: 1.0.0 · New: files, interfaces and tests for Copy text, 2026-12-13. Design: [docs/hld/ocr-copy-text.md](../hld/ocr-copy-text.md).
+
+Test files (2026-12-25): tests named here that are no longer in the tree were the 1.0.190 window's. They were migrated to the redesigned window and deleted; `docs/parity/test-migration/README.md` lists each one with the test files that hold its cases now.
 
 ## Files
 

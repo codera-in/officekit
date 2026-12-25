@@ -154,7 +154,9 @@ GROUPS = {
             "split-groups": _form("/api/pdf/split/groups", "Split into groups of pages",
                                   hint="params: groups (JSON string of page-range groups)"),
             "delete-pages": _form("/api/pdf/pages/delete", "Delete pages", hint="params: page_ranges"),
-            "reorder-pages": _form("/api/pdf/pages/reorder", "Reorder pages", hint="params: page_order"),
+            "reorder-pages": _form("/api/pdf/pages/reorder", "Reorder pages, and turn or leave out some in the same pass",
+                                   hint="params: page_order (e.g. 3,1-2), removed (page ranges left out), rotations "
+                                        "(JSON object of page number to 90, 180 or 270)"),
             "rotate-pages": _form("/api/pdf/page-rotations", "Rotate pages",
                                   options=(("options", f"{_PDF_TOOLS}:RotationOptions"),)),
             "resize-pages": _form("/api/pdf/page-sizes", "Resize pages to A4, Letter or a custom size",
@@ -290,6 +292,7 @@ NOT_FOR_AGENTS = (
     ("*", "/api/release", _APP_PLUMBING),
     ("*", "/api/runtime-holds", _APP_PLUMBING),
     ("*", "/api/runtime-shutdowns", _APP_PLUMBING),
+    ("*", "/api/running-work/*", "Progress and Cancel for a request the app itself is waiting on."),
     ("*", "/api/communications/*", _APP_PLUMBING),
     ("*", "/api/system/check-update", "Update checks belong to the app."),
     ("*", "/api/tools/search", "The app's own tool search; agents list actions with `help <group>`."),
@@ -317,6 +320,7 @@ NOT_FOR_AGENTS = (
     ("*", "/api/pdf-workspace-*", "The PDF editor and signing are stateful sessions; signing uses the user's keys."),
     ("*", "/api/pdf/*/previews", _PREVIEW),
     ("*", "/api/pdf/page-thumbnails", _PREVIEW),
+    ("*", "/api/privacy/pii/review", "Holds the document's full text for the app's own review page; agents use pii-scan, which returns masked hints."),
     ("*", "/api/pdf/comparisons/page-images", _PREVIEW),
 )
 

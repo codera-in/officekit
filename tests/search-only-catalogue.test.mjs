@@ -1,13 +1,9 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
 import test from 'node:test';
-import vm from 'node:vm';
-import { fileURLToPath } from 'node:url';
 import { loadToolCatalog } from '../scripts/tool-catalog.mjs';
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+// The catalogue's own flag (officekit/engines/engine_comms.py). That the redesigned window browses by it is in
+// tests/app-search-parity.test.mjs ("browsing leaves out the search-only tools by their catalogue flag…").
 
 // Catalogue entries found by search but not listed when browsing ("search_only": True in the catalogue).
 // Pinned from the id list index.html held before the flag moved to the catalogue records.
@@ -32,15 +28,4 @@ test('the catalogue marks exactly the pinned search-only entries, with a boolean
   const ids = tools.filter(tool => tool.search_only).map(tool => tool.id);
   assert.deepEqual([...ids].sort(), [...SEARCH_ONLY_IDS].sort());
   for (const tool of tools) assert.ok(tool.search_only === undefined || tool.search_only === true, `${tool.id} search_only is true or absent`);
-});
-
-test('browsing hides search-only entries by their catalogue flag, not an id list', () => {
-  assert.doesNotMatch(html, /OFFICEKIT_SEARCH_ONLY_TOOL_IDS/);
-  const source = html.match(/const officekitBrowsableTools = [^\n]+/)?.[0];
-  assert.ok(source);
-  const context = {};
-  vm.runInNewContext(`${source}\nthis.browse = officekitBrowsableTools;`, context);
-  const browsed = context.browse(loadToolCatalog().tools).map(tool => tool.id);
-  for (const id of SEARCH_ONLY_IDS) assert.equal(browsed.includes(id), false, `${id} is not browsed`);
-  assert.equal(browsed.length, loadToolCatalog().tools.length - SEARCH_ONLY_IDS.length);
 });

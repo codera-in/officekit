@@ -190,7 +190,7 @@ class RenameScan:
         stem = name_from_description(answer, text, is_table=basis == 'table') if answer else ''
         if stem:
             return self._suggest(item, stem, 'ai' if basis in {'text', 'email'} else basis, random)
-        return self._suggest(item, with_date(first_line_title(text), text), 'heading' if basis in {'text', 'email'} else basis, random)
+        return self._suggest(item, with_date(first_line_title(text, is_table=basis == 'table'), text), 'heading' if basis in {'text', 'email'} else basis, random)
 
     # ------------------------------------------------------------ lanes
     def _lane(self, source, handle, after=None):

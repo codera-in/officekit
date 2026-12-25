@@ -172,7 +172,7 @@
 "unpack zip": ["archive_manager", "zip_extract"],
 "Compress Images": ["image_compress", "image_batch", "image_converter", "image_resize", "media_toolkit"],
 "compress image": ["image_compress", "image_batch", "image_converter", "image_resize", "media_toolkit"],
-"image file size": ["image_compress", "file_inspector", "image_icon_pack"],
+"image file size": ["image_compress", "file_inspector"],
 "JSON & YAML Formatter": ["devtools_format"],
 "json formatter": ["devtools_format"],
 "base64 decode": ["devtools_format"],

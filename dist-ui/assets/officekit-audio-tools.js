@@ -164,6 +164,14 @@
     return rates.map((rate, index) => `${Math.round(index * step)},${Math.round(height - 4 - (rate / max) * (height - 8))}`).join(' ');
   }
 
+  /** The same last sessions as numbers, oldest first: [{ rate, when }]. */
+  function trendRates(sessions) {
+    return (Array.isArray(sessions) ? sessions : []).map(session => {
+      const date = new Date(session?.startedAt || '');
+      return { rate: fillerRate(session), when: Number.isNaN(date.getTime()) ? '' : date.toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) };
+    }).filter(item => item.rate !== null).slice(-TREND_SESSIONS);
+  }
+
   /** The change in fillers per 100 words between the last five sessions and the five before; null without both. */
   function fillerChange(sessions) {
     const list = Array.isArray(sessions) ? sessions : [];
@@ -1183,8 +1191,10 @@
     notesReady, renderCoach, render, refresh: readNative, view: () => state.view, panel: () => state.panels[state.view],
     resultTab: () => state.resultTab, result: () => (state.result ? { ...state.result } : null),
     // Pure helpers, exported for tests.
-    sourceWarning, interruptedText, setupSteps, readyLine, relatedLinks, historyKind, durationText, clockText, trendPoints, fillerChange, paceNote, sessionRow, viewFor, panelFor,
+    sourceWarning, interruptedText, setupSteps, readyLine, relatedLinks, historyKind, durationText, clockText, trendPoints, trendRates, fillerChange, paceNote, sessionRow, viewFor, panelFor,
     coachingRows, coachingSummary, coachingText,
+    // The own-notes drafts, shared with the redesigned page (ui/wire/audio.js).
+    readDrafts, writeDraft, draftOf,
   });
   if (!global.document) return;
   if (global.document.readyState === 'loading') global.document.addEventListener('DOMContentLoaded', bind);

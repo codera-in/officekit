@@ -280,7 +280,7 @@ class ResultExportTests(unittest.TestCase):
 
         candidate = dict(self.snapshot)
         candidate["assumptions"] = ["|" * 10_000] * 100
-        with self.assertRaisesRegex(ValueError, "4 MiB"):
+        with self.assertRaisesRegex(ValueError, "4 MB"):
             ResultExportEngine.markdown(candidate, self.exported_at)
 
     def test_rejects_extra_keys_invalid_values_and_table_shape_mismatch(self):

@@ -100,8 +100,8 @@ private func dictationContextFrontmostApplication() -> NSRunningApplication? {
 }
 
 func dictationReadFocusContext(includeFieldText: Bool) -> [String: String]? {
-    guard AXIsProcessTrusted() else { return nil }
     let application = dictationContextFrontmostApplication()
+    guard officekitMayControl(application?.bundleIdentifier) else { return nil }
     let system = AXUIElementCreateSystemWide()
     AXUIElementSetMessagingTimeout(system, dictationContextMessagingTimeout)
     var focused: CFTypeRef?

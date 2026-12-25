@@ -20,6 +20,7 @@ from typing import Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from .engine_file_selections import folder_flags
 from .engine_storage_cleaner import PROTECTED
 
 RESTORE_GRANT_TTL_SECONDS = 600
@@ -137,7 +138,7 @@ def _open_directory(path):
     try:
         for component in path.split(os.sep):
             if component:
-                child = os.open(component, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=descriptor)
+                child = os.open(component, folder_flags(component), dir_fd=descriptor)
                 os.close(descriptor)
                 descriptor = child
         return descriptor
@@ -163,6 +164,12 @@ def _trash_item_matches(trash_fd, record):
     except OSError:
         return False
     return (value.st_dev, value.st_ino) == tuple(record['trash_identity'])
+
+
+def _own_folder(value):
+    """This user's folder, or one macOS owns and shares with administrators, as /Applications is: an app OfficeKit moved
+    from there goes back there. Whether this user may write in it is macOS's answer when the item moves."""
+    return value.st_uid == os.getuid() or value.st_uid == 0 and value.st_gid in os.getgroups() and bool(value.st_mode & 0o020)
 
 
 def _name_exists(name, parent_fd):
@@ -312,7 +319,7 @@ class TrashRestorer:
             parent_value = os.fstat(hold.parent_fd)
             if ((parent_value.st_dev, parent_value.st_ino) != expected
                     or not _same_volume(os.fstat(hold.trash_fd), parent_value)
-                    or parent_value.st_uid != os.getuid()):
+                    or not _own_folder(parent_value)):
                 hold.reason = 'changed'
                 return hold
             hold.target = target

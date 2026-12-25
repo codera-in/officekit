@@ -1,0 +1,82 @@
+/* Settings parity (slice A) */
+.ssub{font-size:11.5px;font-weight:600;letter-spacing:.02em;color:var(--ink-3,var(--ink-2));padding:14px 12px 4px}
+.snote{font-size:12.5px;line-height:18px;color:var(--ink-2);padding:2px 12px 10px;max-width:640px}
+.scard>.snote:last-child{padding-top:8px}
+.srow+.ssub::before,.ssub+.srow::before{display:none}
+/* A master switch hides (or dims) the rest of its card while off: today's app does the same */
+.scard .master.hide[aria-checked=false]~*:not(.snote){display:none}
+.scard .master.dim[aria-checked=false]~*{opacity:.45;pointer-events:none;transition:opacity .2s var(--ease)}
+.scard .master.dim~*{transition:opacity .2s var(--ease)}
+.srow .pseg{margin-left:auto;flex:none}
+.srow .pseg button{height:24px;padding:0 10px;font-size:12.5px}
+.srow .t select.isel{height:20px;font-size:12px;padding:0 20px 0 6px;background-position:right 5px center;margin:0 1px;vertical-align:baseline}
+.srow .t span:has(.isel){line-height:24px}
+.pnum{display:inline-flex;align-items:center;gap:6px;margin-left:auto;flex:none;font-size:12.5px;color:var(--ink-2)}
+.pnum input,.ptext{border:0;outline:0;-moz-appearance:textfield;height:26px;border-radius:6px;background:var(--popup,var(--raised));box-shadow:inset 0 0 0 1px var(--line);padding:0 8px;font:13px var(--font);color:var(--ink);text-align:right}
+.pnum input{width:72px}
+.ptext{width:200px;text-align:left;margin-left:auto;flex:none}
+.ptext.mono{font-family:var(--mono);font-size:12.5px}
+.pnum input:focus,.ptext:focus{outline:none;box-shadow:inset 0 0 0 1px var(--accent),0 0 0 3px var(--accent-soft)}
+.pchecks{display:inline-flex;gap:14px;margin-left:auto;flex:none}
+.pck{display:inline-flex;align-items:center;gap:6px;font-size:13px;cursor:pointer;border-radius:4px}
+.pck .ck{width:16px;height:16px;border-radius:4px;display:grid;place-items:center;box-shadow:inset 0 0 0 1px var(--line-2);background:var(--card);transition:background-color .15s var(--ease)}
+.pck .ck svg{width:11px;height:11px;color:#fff;opacity:0;transition:opacity .12s var(--ease)}
+.pck[aria-checked=true] .ck{background:var(--accent);box-shadow:none}
+.pck[aria-checked=true] .ck svg{opacity:1}
+.pck:focus-visible,.pcorner i:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.plist{align-items:flex-start}
+.plist .t{flex:0 0 220px}
+.pchips{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end;align-items:center;flex:1;min-width:0}
+.pchip{display:inline-flex;align-items:center;gap:4px;height:22px;padding:0 4px 0 8px;border-radius:6px;background:var(--raised);box-shadow:inset 0 0 0 1px var(--line);font-size:12px;color:var(--ink)}
+.pchip .px{position:static;background:none;width:16px;height:16px;border-radius:4px;display:grid;place-items:center;color:var(--ink-2);cursor:pointer;font-size:13px;line-height:1}
+.pchip .px:hover{background:var(--line);color:var(--ink)}
+.pnone{font-size:12.5px;color:var(--ink-2)}
+.pkgrid{display:grid;grid-template-columns:1fr 1fr;column-gap:24px;padding:4px 12px 8px}
+.pk{display:flex;align-items:center;justify-content:space-between;min-height:36px;border-top:1px solid var(--line);font-size:13px}
+.pk:nth-child(-n+2){border-top:0}
+.plinks{display:flex;gap:8px;align-items:center;padding:8px 12px 10px}
+.pitem{min-height:44px}
+.pic{width:26px;height:26px;border-radius:7px;background:var(--raised);display:grid;place-items:center;color:var(--ink-2);flex:none}
+.pic svg{width:14px;height:14px}
+.padd{gap:8px}
+.padd .ptext{margin:0;flex:1;width:auto}
+.pperapp{padding:2px 12px 8px;font-size:13px}
+.pperapp>div{display:grid;grid-template-columns:1fr 130px 130px;gap:12px;align-items:center;min-height:38px;border-top:1px solid var(--line)}
+.pperapp>.ph{min-height:26px;border-top:0;font-size:11.5px;font-weight:600;color:var(--ink-2)}
+.pperapp select{width:100%}
+.pcorner{display:grid;grid-template-columns:repeat(2,18px);gap:3px;padding:4px;border-radius:7px;box-shadow:inset 0 0 0 1px var(--line);margin-left:auto;flex:none}
+.pcorner i{width:18px;height:12px;border-radius:3px;background:var(--raised);box-shadow:inset 0 0 0 1px var(--line-2);cursor:pointer;transition:background-color .15s var(--ease)}
+.pcorner i[aria-checked=true]{background:var(--accent);box-shadow:none}
+.pnow .pdot{width:8px;height:8px;border-radius:50%;background:var(--ink-3,var(--line-2));flex:none}
+.pnow select{margin-left:auto}
+.srow>select{max-width:300px}
+/* Parity (app slice): warnings, feature dots, row highlight, expandable rows, glass previews */
+.ps-warn{color:var(--warn)}
+.snote.ps-warn a{margin-left:4px}
+.ps-ok{display:block;color:var(--ok);margin-top:2px}
+.snav .ni .ps-dot{margin-left:auto;width:7px;height:7px;border-radius:50%;background:var(--line-2);flex:none}
+.snav .ni .ps-dot.on{background:var(--ok)}
+.snav .ni .badge+.ps-dot{margin-left:6px}
+.ps-need{white-space:nowrap}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.ps-hchip{vertical-align:middle;margin-left:8px;font-family:var(--font)}
+.ps-hl{border-radius:8px;box-shadow:0 0 0 2px var(--accent-soft);background:var(--accent-soft);transition:background-color .4s var(--ease),box-shadow .4s var(--ease)}
+.ps-exp{margin:0 12px 8px;border-radius:10px;box-shadow:inset 0 0 0 1px var(--line)}
+.ps-exp .plist .t{flex:0 0 200px}
+/* Clipboard › Skip these apps: the installed apps, in a list that scrolls inside the row; a row the search leaves out is not shown */
+.ps-apps{max-height:236px;overflow:auto;margin:0 4px 4px;padding:3px 4px} /* the padding keeps a row's focus ring inside the scrolling box */
+.ps-apps>[hidden]{display:none}
+.ps-unset{font-size:12px}
+.ps-dl{gap:12px}
+.ps-dl .prog{flex:1;margin:0}
+.ps-status{min-height:18px;padding-top:4px}
+.ps-status.err{color:var(--bad)}
+.srow.ps-glrow{display:block;height:auto;padding-bottom:12px}
+.ps-glass{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:10px}
+.ps-glass button{display:grid;gap:2px;width:100%;height:auto;padding:8px;border-radius:10px;background:none;box-shadow:inset 0 0 0 1px var(--line);font-size:12px;text-align:left;color:var(--ink);transition:box-shadow .15s,background-color .15s}
+.ps-glass button:hover{background:var(--hover)}
+.ps-glass button[aria-pressed=true]{box-shadow:inset 0 0 0 2px var(--accent)}
+.ps-glass i{position:relative;height:44px;border-radius:7px;margin-bottom:6px;overflow:hidden;background:repeating-linear-gradient(#fff9 0 3px,#0000 3px 9px) 10px 7px/62% 30px no-repeat,linear-gradient(135deg,var(--chart),var(--chart-2))}
+.ps-glass i::after{content:"";position:absolute;inset:9px 10px 9px 34%;border-radius:6px;background:var(--card);box-shadow:0 0 0 .5px #0003,0 3px 8px -3px #0006}
+.ps-glass .g0 i::after{background:color-mix(in srgb,var(--card) 22%,transparent)}.ps-glass .g1 i::after{background:color-mix(in srgb,var(--card) 68%,transparent);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px)}
+.ps-glass small{font-size:12px;color:var(--ink-2)}

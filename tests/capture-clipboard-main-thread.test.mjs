@@ -50,9 +50,10 @@ test('every NSPasteboard.general access in the capture-bar bridge runs on the ma
 test('every exported bridge function that touches the pasteboard goes through onMainSync', () => {
   const code = codeOnly(source);
   const exported = code.split('@_cdecl(').slice(1);
-  assert.equal(exported.length, 6, 'six bridge functions are exported');
+  assert.equal(exported.length, 7, 'seven bridge functions are exported');
   for (const body of exported) {
     const name = body.match(/func\s+(\w+)/)?.[1];
+    if (name === 'officekitFileIconPng') { assert.doesNotMatch(body.split('\n}')[0], /NSPasteboard/); continue; } // draws an icon only
     assert.match(body, /onMainSync/, `${name} must hop to the main thread`);
   }
 });

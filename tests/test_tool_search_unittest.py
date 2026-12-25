@@ -5,9 +5,41 @@ from pathlib import Path
 from officekit.engines.engine_comms import CommsEngine, TOOL_REGISTRY, TOOL_SEARCH_KEYWORDS
 
 
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def shipped_destinations():
+    """Where the redesigned window opens each tool id (ui/look/catalog.mjs, built into the app bundle).
+
+    A tool has a page of its own (LIST), or opens the page it was folded into (FOLD). The 1.0.190 page kept this
+    in OFFICEKIT_TOOL_DESTINATIONS in index.html, which no longer ships.
+    """
+    source = (ROOT / "ui" / "look" / "catalog.mjs").read_text(encoding="utf-8")
+    listed = re.search(r"export const LIST = \{([\s\S]*?)\n\};", source)
+    folded = re.search(r"export const FOLD = \{([\s\S]*?)\n\};", source)
+    assert listed and folded, "ui/look/catalog.mjs no longer has LIST and FOLD"
+    pages = re.findall(r"[{,]\s*([a-z][a-z0-9_]*): '", listed.group(1))
+    folds = {}
+    for page, ids in re.findall(r"to\('([a-z0-9_]+)', '([a-z0-9_ ]+)'\)", folded.group(1)):
+        for tool_id in ids.split():
+            assert tool_id not in folds, f"{tool_id} is folded twice"
+            folds[tool_id] = page
+    return pages, folds
+
+
 class ToolSearchTests(unittest.TestCase):
     def ids(self, query):
         return [tool["id"] for tool in CommsEngine.search_tools(query)]
+
+    def assertOpens(self, tool_id, page=None):
+        """The shipped window opens `tool_id` on its own page, or on `page` when it was folded into one."""
+        pages, folds = shipped_destinations()
+        if page is None or page == tool_id:
+            self.assertIn(tool_id, pages, f"{tool_id} has no page of its own in the shipped window")
+            self.assertNotIn(tool_id, folds)
+        else:
+            self.assertEqual(folds.get(tool_id), page, f"{tool_id} does not open {page}")
+            self.assertIn(page, pages, f"{page} is not a page of the shipped window")
 
     def test_typing_pdf_editor_letter_by_letter_never_empties_the_list(self):
         # Owner report 2026-12-07: "pdf e" showed "No matching tools found" because a one-letter word
@@ -154,16 +186,14 @@ class ToolSearchTests(unittest.TestCase):
         for query in ("unit converter", "km to miles", "celsius fahrenheit", "bytes to megabytes"):
             with self.subTest(query=query):
                 self.assertIn("units_convert", self.ids(query))
-        html = (Path(__file__).resolve().parents[1] / "index.html").read_text(encoding="utf-8")
-        self.assertIn("math_eval: { tab: 'calculators', calculator: 'scientific' }", html)
-        self.assertIn("units_convert: { tab: 'calculators', calculator: 'units' }", html)
+        self.assertOpens("math_eval")
+        self.assertOpens("units_convert")
 
     def test_url_encode_decode_queries_find_the_local_codec_screen(self):
         for query in ("url encode", "url decode", "percent encode", "URI component"):
             with self.subTest(query=query):
                 self.assertIn("url_codec", self.ids(query))
-        html = (Path(__file__).resolve().parents[1] / "index.html").read_text(encoding="utf-8")
-        self.assertIn("url_codec: { tab: 'converter', converterMode: 'url_codec', focusId: 'devlive-url-plain' }", html)
+        self.assertOpens("url_codec")
 
     def test_financial_utility_queries_find_their_calculator_forms(self):
         queries = {
@@ -176,11 +206,8 @@ class ToolSearchTests(unittest.TestCase):
             for query in terms:
                 with self.subTest(tool=tool_id, query=query):
                     self.assertIn(tool_id, self.ids(query))
-        html = (Path(__file__).resolve().parents[1] / "index.html").read_text(encoding="utf-8")
-        self.assertIn("margin_markup: { tab: 'calculators', calculator: 'margin' }", html)
-        self.assertIn("break_even: { tab: 'calculators', calculator: 'break-even' }", html)
-        self.assertIn("simple_interest: { tab: 'calculators', calculator: 'simple-interest' }", html)
-        self.assertIn("depreciation: { tab: 'calculators', calculator: 'depreciation' }", html)
+        for tool_id in queries:
+            self.assertOpens(tool_id)
 
     def test_pdf_to_query_returns_all_related_pdf_tools_not_one_full_phrase_match(self):
         results = set(self.ids("PDF to"))
@@ -274,11 +301,10 @@ class ToolSearchTests(unittest.TestCase):
             for query in terms:
                 with self.subTest(tool=tool_id, query=query):
                     self.assertIn(tool_id, self.ids(query))
-        html = (Path(__file__).resolve().parents[1] / "index.html").read_text(encoding="utf-8")
-        # JSON & YAML and the JWT inspector open their live views (item 11); hashes stay in the workbench.
-        self.assertIn("devtools_format: { tab: 'converter', converterMode: 'json_formatter'", html)
-        self.assertIn("jwt_inspector: { tab: 'converter', converterMode: 'jwt_inspector'", html)
-        self.assertIn("crypto_hashes: { tab: 'converter', converterMode: 'developer_tools'", html)
+        # JSON & YAML and the JWT inspector have their own pages; hashes open Base64 and hashes.
+        self.assertOpens("devtools_format")
+        self.assertOpens("jwt_inspector")
+        self.assertOpens("crypto_hashes", "developer_utilities")
 
     def test_workspace_checksum_and_file_type_search_open_the_shared_local_workspace(self):
         for tool_id, terms in {
@@ -288,9 +314,9 @@ class ToolSearchTests(unittest.TestCase):
             for query in terms:
                 with self.subTest(tool=tool_id, query=query):
                     self.assertIn(tool_id, self.ids(query))
-        html = (Path(__file__).resolve().parents[1] / "index.html").read_text(encoding="utf-8")
-        self.assertIn("file_hash: { tab: 'workspace', fileTool: 'file_hash' }", html)
-        self.assertIn("file_type: { tab: 'workspace', fileTool: 'file_type' }", html)
+        # Both open Inspect a file in the redesigned window.
+        self.assertOpens("file_hash", "file_inspector")
+        self.assertOpens("file_type", "file_inspector")
 
     def test_image_resize_queries_find_the_dimension_and_batch_workbench(self):
         for query in ("resize image", "batch image resize", "reduce image dimensions", "fit image", "image size pixels"):
@@ -298,9 +324,8 @@ class ToolSearchTests(unittest.TestCase):
                 self.assertIn("image_resize", self.ids(query))
         record = {tool["id"]: tool for tool in CommsEngine.search_tools("resize image")}['image_resize']
         self.assertIn("never upscaling", record["desc"])
-        html = (Path(__file__).resolve().parents[1] / "index.html").read_text(encoding="utf-8")
-        # UI item 20: the old entry opens Resize, convert & compress with only its Resize step.
-        self.assertIn("image_resize: { tab: 'image-batch', slice: 'image', sliceView: 'batch:resize' }", html)
+        # UI item 20: the old entry opens Resize, convert & compress.
+        self.assertOpens("image_resize", "image_batch")
         self.assertIn("image_batch", self.ids("resize image"))
 
     def test_file_split_join_is_searchable_and_routes_to_its_local_workspace(self):
@@ -309,8 +334,7 @@ class ToolSearchTests(unittest.TestCase):
                 self.assertIn("file_split_join", self.ids(query))
         record = {tool["id"]: tool for tool in CommsEngine.search_tools("split large file")}['file_split_join']
         self.assertIn("SHA-256", record["desc"])
-        html = (Path(__file__).resolve().parents[1] / "index.html").read_text(encoding="utf-8")
-        self.assertIn("file_split_join: { tab: 'workspace', fileTool: 'split_join' }", html)
+        self.assertOpens("file_split_join")
 
     def test_screenshot_editor_is_searchable_and_routes_to_local_editor(self):
         for query in ("paste screenshot", "blur screenshot", "redact screenshot", "crop screenshot",
@@ -318,24 +342,19 @@ class ToolSearchTests(unittest.TestCase):
             self.assertIn("screenshot_editor", self.ids(query))
         record = {tool["id"]: tool for tool in CommsEngine.search_tools("paste screenshot")}['screenshot_editor']
         self.assertIn("metadata-free", record["desc"].casefold())
-        html = (Path(__file__).resolve().parents[1] / "index.html").read_text()
-        self.assertIn("screenshot_editor: { tab: 'screenshot' }", html)
+        self.assertOpens("screenshot_editor")
 
     def test_password_and_passphrase_queries_find_the_local_generator(self):
         for query in ("password", "random password", "passphrase", "diceware", "secure password"):
             with self.subTest(query=query):
                 self.assertIn("password_generator", self.ids(query))
-        html = (Path(__file__).resolve().parents[1] / "index.html").read_text(encoding="utf-8")
-        self.assertIn("password_generator: { tab: 'password' }", html)
-        self.assertIn('id="tab-password"', html)
+        self.assertOpens("password_generator")
 
     def test_color_format_directions_and_css_aliases_find_the_color_converter(self):
         for query in ("HEX to RGB", "RGB to HEX", "rgba to hex", "CSS color", "color alpha"):
             with self.subTest(query=query):
                 self.assertIn("color_converter", self.ids(query))
-        html = (Path(__file__).resolve().parents[1] / "index.html").read_text(encoding="utf-8")
-        self.assertIn("color_converter: { tab: 'color' }", html)
-        self.assertIn('id="tab-color"', html)
+        self.assertOpens("color_converter")
 
     def test_network_diagnostic_queries_find_each_user_triggered_screen(self):
         queries = {
@@ -347,11 +366,10 @@ class ToolSearchTests(unittest.TestCase):
             for query in terms:
                 with self.subTest(tool=tool_id, query=query):
                     self.assertIn(tool_id, self.ids(query))
-        html = (Path(__file__).resolve().parents[1] / "index.html").read_text(encoding="utf-8")
+        # The three are one page, Network diagnostics, in the redesigned window.
         for tool_id in queries:
             with self.subTest(tool=tool_id):
-                self.assertIn(f"{tool_id}: {{ tab: 'network'", html)
-        self.assertIn('id="tab-network"', html)
+                self.assertOpens(tool_id, "network_diagnostics")
 
     def test_system_report_and_resource_queries_find_the_system_overview(self):
         queries = {
@@ -362,17 +380,17 @@ class ToolSearchTests(unittest.TestCase):
             for query in terms:
                 with self.subTest(tool=tool_id, query=query):
                     self.assertIn(tool_id, self.ids(query))
-        html = (Path(__file__).resolve().parents[1] / "index.html").read_text(encoding="utf-8")
-        self.assertIn("system_info: { tab: 'system' }", html)
-        self.assertIn("system_resources: { tab: 'system' }", html)
+        # Both names open the one System overview page.
+        self.assertOpens("system_info", "system_resources")
+        self.assertOpens("system_resources")
 
     def test_burst_and_similar_photo_queries_route_to_selected_copy_workspace(self):
         for query in ("similar images", "find similar photos", "burst photos", "camera burst", "near duplicate photos"):
             with self.subTest(query=query):
                 self.assertIn("similar_images", self.ids(query))
-        html = (Path(__file__).resolve().parents[1] / "index.html").read_text(encoding="utf-8")
-        self.assertIn("similar_images: { tab: 'workspace', fileTool: 'similar_images' }", html)
-        self.assertIn("/similar-image-reports", html)
+        # The redesigned window shows similar photos in the storage results (tests/app-similar-images-parity.test.mjs);
+        # it no longer calls the workspace route /similar-image-reports that the 1.0.190 page used.
+        self.assertOpens("similar_images")
 
     def test_folder_comparison_is_searchable_and_routes_to_workspace(self):
         for query in ("compare folders", "directory compare", "find changed files between folders"):
@@ -381,8 +399,7 @@ class ToolSearchTests(unittest.TestCase):
         record = {tool["id"]: tool for tool in CommsEngine.search_tools("compare folders")}['folder_compare']
         self.assertIn("folders", record["desc"])
         self.assertIn("structure", record["desc"])
-        html = (Path(__file__).resolve().parents[1] / "index.html").read_text()
-        self.assertIn("folder_compare: { tab: 'workspace', fileTool: 'folder_compare' }", html)
+        self.assertOpens("folder_compare")
 
     def test_qbo_search_does_not_advertise_the_disabled_export(self):
         self.assertEqual(self.ids("QBO"), [])
@@ -419,63 +436,28 @@ class ToolSearchTests(unittest.TestCase):
         self.assertLessEqual(set(TOOL_SEARCH_KEYWORDS), set(tool_ids))
         self.assertEqual({tool["id"] for tool in CommsEngine.search_tools("")}, set(tool_ids))
 
-        html = (Path(__file__).resolve().parents[1] / "index.html").read_text(encoding="utf-8")
-        destination_source = re.search(
-            r"const OFFICEKIT_TOOL_DESTINATIONS = Object\.freeze\(\{([\s\S]*?)\n        \}\);",
-            html,
-        )
-        self.assertIsNotNone(destination_source, "the stable-ID destination map is missing")
-        # A destination line may end with a nested `preset: { … }` object (tools batch 1, TB-11).
-        destination_pattern = r"^\s+([a-z][a-z0-9_]*): \{ tab: '([^']+)'(.*)\},?$"
-        destination_records = re.findall(destination_pattern, destination_source.group(1), re.MULTILINE)
-        # Slice extensions register their destinations one line each in their own assets file.
-        for slice_script in sorted((Path(__file__).resolve().parents[1] / "assets").glob("officekit-slice-*.js")):
-            destination_records += re.findall(destination_pattern, slice_script.read_text(encoding="utf-8"), re.MULTILINE)
-        self.assertTrue(destination_records)
-        destinations = {tool_id: (tab, attributes) for tool_id, tab, attributes in destination_records}
-        self.assertEqual(len(destinations), len(destination_records), "destination IDs must be unique")
-        self.assertLessEqual(set(destinations), set(tool_ids), "the UI must not route unknown registry IDs")
+        # The redesigned window: every searchable tool has a page of its own or opens the page it was folded
+        # into, and no page or fold names an id the registry does not have.
+        # (1.0.190 checked OFFICEKIT_TOOL_DESTINATIONS, its tab sections and form ids in index.html, which no
+        # longer ships. The window's own check of the same map is check() in ui/look/catalog.mjs.)
+        pages, folds = shipped_destinations()
+        self.assertEqual(len(pages), len(set(pages)), "a page is listed twice")
+        self.assertFalse(set(pages) & set(folds), "a tool is both a page and folded into one")
+        # Two pages of the design are not tools of this app. They are never in a catalogue the API sends, and the
+        # window keeps them closed (tests/app-wiring.test.mjs, "every tool the app can open is wired").
+        design_only = {"color_reader", "window_layouts"}
+        routed = (set(pages) | set(folds)) - design_only
+        self.assertEqual((set(pages) | set(folds)) - set(tool_ids), design_only, "the UI must not route unknown registry IDs")
         self.assertEqual(
-            set(destinations),
+            routed,
             set(tool_ids),
-            f"every searchable tool needs an actual UI destination; missing: {sorted(set(tool_ids) - set(destinations))}",
+            f"every searchable tool needs an actual UI destination; missing: {sorted(set(tool_ids) - routed)}",
         )
-
-        section_ids = set(re.findall(r'<section id="tab-([^"]+)"', html))
-        # Slice destinations may mount their tool tab dynamically instead of declaring a
-        # static section in index.html. Require the registered extension to create it.
-        for slice_script in sorted((Path(__file__).resolve().parents[1] / "assets").glob("officekit-slice-*.js")):
-            section_ids.update(re.findall(r"screen\.id\s*=\s*'tab-([^']+)'", slice_script.read_text(encoding="utf-8")))
-        # Resize, convert & compress (UI item 20) mounts its own section from its core asset.
-        batch_script = Path(__file__).resolve().parents[1] / "assets" / "officekit-image-batch.js"
-        section_ids.update(re.findall(r"ROOT_ID\s*=\s*'tab-([^']+)'", batch_script.read_text(encoding="utf-8")))
-        workspace_source = re.search(
-            r"const WORKSPACE_TOOL_COPY = Object\.freeze\(\{([\s\S]*?)\n        \}\);",
-            html,
-        )
-        self.assertIsNotNone(workspace_source, "the local workspace operation registry is missing")
-        workspace_actions = set(re.findall(r"^\s+([a-z_]+): \{", workspace_source.group(1), re.MULTILINE))
-        for tool_id, (tab, attributes) in destinations.items():
+        # That every page is drawn from a tool spec, and every spec is wired, is held by tests/app-ui-build.test.mjs
+        # ("every one of the 170 tool specs is in the bundle…") and tests/app-wiring.test.mjs.
+        for tool_id, page in folds.items():
             with self.subTest(tool_id=tool_id):
-                self.assertIn(tab, section_ids, f"{tool_id} points at a missing tab")
-                option_pairs = dict(re.findall(r"([a-zA-Z]+): '([^']+)'", attributes))
-                if "pdfTool" in option_pairs:
-                    self.assertRegex(html, re.escape(f'data-pdf-tool="{option_pairs["pdfTool"]}"'))
-                if "fileTool" in option_pairs:
-                    self.assertIn(
-                        option_pairs["fileTool"],
-                        workspace_actions,
-                        f"{tool_id} points at a missing local file operation",
-                    )
-                if "calculator" in option_pairs:
-                    self.assertRegex(html, re.escape(f'id="calc-form-{option_pairs["calculator"]}"'))
-                if "focusId" in option_pairs:
-                    # The Timestamp, Text and UUID views (UI item 21) build their fields when first opened.
-                    views_script = (Path(__file__).resolve().parents[1] / "assets" / "officekit-dev-views.js").read_text(encoding="utf-8")
-                    self.assertTrue(
-                        f'id="{option_pairs["focusId"]}"' in html or f"'{option_pairs['focusId']}'" in views_script or option_pairs["focusId"] in views_script,
-                        f"{tool_id} focuses a missing field",
-                    )
+                self.assertIn(page, pages, f"{tool_id} is folded into a page that does not exist")
 
     def test_two_character_prefix_finds_pdf_tools(self):
         pdf_ids = self.ids('pd')

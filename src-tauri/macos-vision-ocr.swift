@@ -20,6 +20,7 @@ let maxHelperOutputBytes = 4 * 1024 * 1024
 let maxPiiOutputBytes = maxHelperOutputBytes
 let maxTextOutputBytes = maxHelperOutputBytes
 private let maxLineBytes = 4096
+private let maxNamesInputBytes = 8 * 1024 * 1024
 
 private func fail(_ code: Int32) -> Never {
     exit(code)
@@ -110,12 +111,15 @@ enum HelperMode: Equatable {
     case pii(faces: Bool, barcodes: Bool)
     /// `--text`: lines with top-left pixel boxes and the dominant language, for copying text.
     case text
+    /// `--names`: UTF-8 text on stdin; the people and street addresses in it.
+    case names
 }
 
 /// Fixed flags only; anything else (a path, a repeat, an unknown flag) is invalid input.
 func parseHelperArguments(_ arguments: [String]) -> HelperMode? {
     guard !arguments.isEmpty else { return .words }
     if arguments == ["--text"] { return .text }
+    if arguments == ["--names"] { return .names }
     guard Set(arguments).count == arguments.count,
           arguments.contains("--pii"),
           arguments.allSatisfy({ ["--pii", "--faces", "--barcodes"].contains($0) }) else { return nil }
@@ -356,6 +360,34 @@ private func textOutput(from image: CGImage) -> Data {
     return output
 }
 
+// MARK: - Names mode
+
+/// The people and street addresses a text names, each once, in the order they first appear.
+func namesInText(_ text: String) -> [[String: String]] {
+    var seen = Set<String>(), found: [[String: String]] = []
+    func add(_ kind: String, _ part: Substring) {
+        let value = part.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !value.isEmpty, found.count < maxPiiEntities, seen.insert("\(kind)\n\(value)").inserted else { return }
+        found.append(["kind": kind, "text": value])
+    }
+    let tagger = NLTagger(tagSchemes: [.nameType])
+    tagger.string = text
+    tagger.enumerateTags(
+        in: text.startIndex..<text.endIndex,
+        unit: .word,
+        scheme: .nameType,
+        options: [.omitWhitespace, .omitPunctuation, .joinNames]
+    ) { tag, range in
+        if tag == .personalName { add("person", text[range]) }
+        return true
+    }
+    dataDetector?.enumerateMatches(in: text, options: [], range: NSRange(text.startIndex..<text.endIndex, in: text)) { match, _, _ in
+        guard let match, match.resultType == .address, let range = Range(match.range, in: text) else { return }
+        add("address", text[range])
+    }
+    return found
+}
+
 // MARK: - Program
 
 // Built with -parse-as-library; the tests compile this file without the entry point.
@@ -367,6 +399,14 @@ struct OfficeKitVisionOcr {
             fail(invalidInputExit)
         }
         let input = readBoundedInput()
+        if mode == .names {
+            guard input.count <= maxNamesInputBytes, let text = String(data: input, encoding: .utf8) else { fail(invalidInputExit) }
+            let result = reserveResultOutput()
+            guard let output = encodeHelperOutput(["names": namesInText(text)]) else { fail(invalidInputExit) }
+            result.write(output)
+            try? result.close()
+            return
+        }
         guard let source = CGImageSourceCreateWithData(input as CFData, nil),
               let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
               image.width > 0,
@@ -394,6 +434,8 @@ struct OfficeKitVisionOcr {
             result.write(piiOutput(from: image, faces: faces, barcodes: barcodes))
         case .text:
             result.write(textOutput(from: image))
+        case .names:
+            break // answered above: it reads text, not a picture
         }
         try? result.close()
     }

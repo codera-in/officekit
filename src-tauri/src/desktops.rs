@@ -263,7 +263,7 @@ impl GoToRefusal {
         match self {
             Self::Accessibility => (
                 "desktop-accessibility",
-                "Allow Accessibility access so OfficeKit can go to a desktop. Accessibility settings are opening.",
+                "Allow App control so OfficeKit can go to a desktop. System Settings is opening.",
                 Some("accessibility"),
             ),
             Self::ShortcutOff => (
@@ -302,7 +302,7 @@ impl GoToRefusal {
     /// The launcher row's subtitle for a desktop that Go to cannot reach from the launcher.
     pub fn subtitle(self, index: u32) -> String {
         match self {
-            Self::Accessibility => "Accessibility off · Return opens Accessibility settings".into(),
+            Self::Accessibility => "App control is off · Return opens System Settings".into(),
             Self::ShortcutOff => "Shortcut off · Return opens Keyboard settings".into(),
             Self::ShortcutChanged => "Shortcut changed · Return opens Keyboard settings".into(),
             Self::OutOfRange => format!("Desktop {index} · no shortcut past desktop 9"),

@@ -194,7 +194,7 @@ test('each row state shows the mock label, the checkbox state and the row links'
 test('the summary, dock status and counted buttons match the list (E) frame', async () => {
   const ui = await openRestore();
   assert.equal(ui.screen.textContent.includes('5 items moved by OfficeKit in the last 30 days · 2 selected'), true);
-  assert.equal(ui.screen.textContent.includes('2 selected · 3.0 KB'), true);
+  assert.equal(ui.screen.textContent.includes('2 selected · 3.1 KB'), true);
   const counted = countedButtons(ui.screen);
   assert.deepEqual(counted.map(button => button.textContent), ['Restore selected']);
   assert.equal(counted[0].disabled, false);
@@ -255,7 +255,7 @@ test('Restore selected confirms natively, then applies the returned grant to the
   assert.deepEqual(ui.invokes[0].args, { items: [{ id: 'r1', name: 'report-final.pdf', folder: '~/Documents/Work' }, { id: 'r2', name: 'IMG_2041 copy.jpg', folder: '~/Pictures/Trip' }], destinationGrantId: null });
   assert.deepEqual(ui.invokes[1].args, { restoreGrantId: 'grant-1', recordIds: ['r1', 'r2'] });
   assert.equal(ui.screen.textContent.includes('Result'), true);
-  assert.equal(ui.screen.textContent.includes('2 restored to their original folders · 3.0 KB'), true);
+  assert.equal(ui.screen.textContent.includes('2 restored to their original folders · 3.1 KB'), true);
   assert.equal(ui.screen.textContent.includes('Skipped items stay in the list'), false, 'the note is shown only when a row was skipped');
   assert.equal(allNodes(ui.screen).filter(node => node.tagName === 'SPAN' && node.textContent === 'Restored').length, 2);
   assert.deepEqual(countedButtons(ui.screen).map(button => button.textContent), ['Done']);

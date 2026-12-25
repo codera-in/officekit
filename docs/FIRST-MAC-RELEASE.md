@@ -213,7 +213,7 @@ Development-only and absent from private beta. Promotion waits for slice 7 insta
 | `image_border` | Needs an installed check of transparent corners in PNG and fill in JPEG. |
 | `image_palette` | Needs an installed check of the deterministic palette on a real photo. |
 | `image_data_uri` | Needs an installed round-trip check (SHA-256) and an SVG download check. |
-| `image_icon_pack` | Needs installed icon checks in Finder, the Dock and a browser tab; `.icns` is built on a Mac by the user. |
+| `image_icon_pack` | Needs installed icon checks in Finder, the Dock and a browser tab; `macos/icon.icns` must show in Finder at every size. |
 | `image_collage` | Needs an installed check of the canvas limit and a 50-image run. |
 | `image_contact_sheet` | Needs an installed check of PDF pages and filename truncation. |
 | `image_compare` | Needs an installed check of the difference threshold on two real exports. |

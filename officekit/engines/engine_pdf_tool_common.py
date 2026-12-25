@@ -12,7 +12,7 @@ import pypdfium2 as pdfium
 
 from officekit.engines.engine_pdf_advanced import AdvancedPdfEngine
 from officekit.engines.engine_pdf_ranges import parse_page_ranges
-from officekit.engines.engine_pdf_security import BoundedPdfBuffer
+from officekit.engines.engine_pdf_security import BoundedPdfBuffer, save_pdf
 
 MAX_TOOL_PAGES = AdvancedPdfEngine.MAX_PAGE_MANAGEMENT_PAGES
 BUNDLED_FONT_FILE = "NotoSans-Regular.ttf"
@@ -155,7 +155,7 @@ def page_rotation(node) -> int:
 def save_bounded(pdf: pikepdf.Pdf, max_bytes: int, **options) -> bytes:
     """Serialise through the bounded writer so the output cap stops work before it is exceeded."""
     output = BoundedPdfBuffer(max_bytes)
-    pdf.save(output, **options)
+    save_pdf(pdf, output, **options)
     return output.getvalue()
 
 

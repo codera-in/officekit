@@ -54,6 +54,7 @@ enum OfficeKitGlassInk {
     static let primary = dynamic(.primary)
     static let secondary = dynamic(.secondary)
     static let link = dynamic(.link)
+    static let captureBadge = dynamic(officeKitCaptureBadgeInk)
     static let good = dynamic(.good)
     static let bad = dynamic(.bad)
     static let warn = dynamic(.warn)
@@ -73,6 +74,18 @@ enum OfficeKitGlassInk {
     /// The dictation level meter: light violet on dark glass, a deeper violet on light glass.
     static let meter = NSColor(name: nil) { appearance in
         officeKitGlassColor(officeKitGlassMeter(dark: officeKitGlassIsDark(appearance)))
+    }
+    /// The redesign accent as a fill or mark (prototype `--accent`).
+    static let accentFill = NSColor(name: nil) { appearance in
+        officeKitGlassColor(OfficeKitPanelSpec.accent(dark: officeKitGlassIsDark(appearance)))
+    }
+    /// The accent wash behind a selected row or the current desktop (prototype `--accent-soft`).
+    static let accentSoft = NSColor(name: nil) { appearance in
+        officeKitGlassColor(OfficeKitPanelSpec.accentSoft(dark: officeKitGlassIsDark(appearance)))
+    }
+    /// Empty tracks and bars (prototype `--line`).
+    static let track = NSColor(name: nil) { appearance in
+        officeKitGlassColor(OfficeKitPanelSpec.line(dark: officeKitGlassIsDark(appearance)))
     }
     /// The "Getting mic ready…" amber dot, ring and shimmer; darker on light glass.
     static let amber = NSColor(name: nil) { appearance in
@@ -239,7 +252,7 @@ final class OfficeKitGlassBackground: NSView {
     }
 
     /// A stretchable rounded-rect mask for NSVisualEffectView, which ignores layer corner radii.
-    private static func roundedMask(radius: CGFloat) -> NSImage {
+    static func roundedMask(radius: CGFloat) -> NSImage {
         let edge = max(radius, 1) * 2 + 1
         let image = NSImage(size: NSSize(width: edge, height: edge), flipped: false) { rect in
             NSColor.black.setFill()
@@ -252,6 +265,9 @@ final class OfficeKitGlassBackground: NSView {
     }
 }
 
+/// The window that holds a window's page now: its own, except for Quick controls, whose page moves into a panel.
+var officeKitHostWindow: (NSWindow) -> NSWindow = { $0 }
+
 private let officeKitWindowGlassIdentifier = NSUserInterfaceItemIdentifier("officekit-window-glass")
 
 /// Puts glass behind a web card in a transparent Tauri window (Quick Access, the Speech Coach workspace). The frame is
@@ -262,7 +278,7 @@ public func officekitGlassPlace(
     _ window: UnsafeMutableRawPointer?, _ x: Double, _ y: Double, _ width: Double, _ height: Double, _ radius: Double
 ) -> Int32 {
     guard Thread.isMainThread, let window else { return -1 }
-    let nsWindow = Unmanaged<NSWindow>.fromOpaque(window).takeUnretainedValue()
+    let nsWindow = officeKitHostWindow(Unmanaged<NSWindow>.fromOpaque(window).takeUnretainedValue())
     guard let container = nsWindow.contentView,
           let frame = officeKitGlassFrame(
             x: x, y: y, width: width, height: height, radius: radius,

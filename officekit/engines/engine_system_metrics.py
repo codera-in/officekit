@@ -34,6 +34,11 @@ REPORTED_CAPACITY_KEY = "sppower_battery_health_maximum_capacity"
 _reported_capacity_cache: dict = {}
 
 
+def space_in_use(usage) -> int:
+    """Everything that is not free. psutil's own figure leaves out macOS and the other APFS volumes in the pool."""
+    return usage.total - usage.free
+
+
 def data_volume_path(isdir=os.path.isdir) -> str:
     """The macOS user-data volume; "/" is the sealed system volume and reads almost empty."""
     return DATA_VOLUME_PATH if isdir(DATA_VOLUME_PATH) else "/"
@@ -58,15 +63,9 @@ def _run_vm_stat(run) -> str:
 
 
 def macos_memory_used_percent(run=subprocess.run, total_bytes=None) -> float | None:
-    """Memory in use the way macOS monitors report it: everything except free and file-backed (cache) pages."""
-    try:
-        total = total_bytes if total_bytes is not None else psutil.virtual_memory().total
-        page_size, pages = parse_vm_stat(_run_vm_stat(run))
-        total_pages = total // page_size
-        used = total_pages - pages["Pages free"] - pages["File-backed pages"]
-        return max(0.0, min(100.0, round(used / total_pages * 100.0, 1)))
-    except Exception:
-        return None
+    """Activity Monitor's "Memory Used" as a share, from the same split the page shows beside it."""
+    split = macos_memory_breakdown(run, total_bytes)
+    return round(split["used_bytes"] / split["total_bytes"] * 100.0, 1) if split and split["total_bytes"] else None
 
 
 def macos_memory_breakdown(run=subprocess.run, total_bytes=None) -> dict | None:
@@ -272,6 +271,18 @@ def macos_reported_max_capacity(run=subprocess.run, now=time.monotonic) -> int |
     return value
 
 
+def battery_mood(state: str, percent: float | None, rate: float | None) -> str | None:
+    """How the charge is going; the same rules as `battery_mood` in src-tauri/src/system_stats.rs."""
+    left = 100 if percent is None else percent
+    if state == "charging":
+        if rate is not None and rate >= 0.7:
+            return "fast"
+        return "slow" if rate is not None and rate <= 0.2 and left < 80 else "charging"
+    if state == "discharging":
+        return "empty" if left <= 10 else "low" if left <= 20 else "battery"
+    return {"charged": "full", "holding": "holding"}.get(state)
+
+
 def macos_battery_metrics(run=subprocess.run) -> dict | None:
     """Read local charge and health data when macOS exposes an internal battery."""
     records = _ioreg_records("AppleSmartBattery", run)
@@ -288,14 +299,17 @@ def macos_battery_metrics(run=subprocess.run) -> dict | None:
         return None
     match = re.search(r"\b(\d{1,3})%", power)
     percent = int(match.group(1)) if match and int(match.group(1)) <= 100 else None
-    charging = record.get("IsCharging") if type(record.get("IsCharging")) is bool else None
     power_lower = power.lower()
     source = "ac" if "ac power" in power_lower else "battery" if "battery power" in power_lower else None
-    if charging is None and power_lower:
-        if re.search(r"\bdischarging\b|\bnot charging\b", power_lower):
-            charging = False
-        elif re.search(r"\bcharging\b", power_lower):
-            charging = True
+    # The registry entry can be a minute old; `pmset` knows at once when the cable goes in or out.
+    if re.search(r"\bdischarging\b|\bnot charging\b", power_lower):
+        charging = False
+    elif re.search(r"\bcharging\b", power_lower):
+        charging = True
+    elif source == "battery":
+        charging = False
+    else:
+        charging = record.get("IsCharging") if type(record.get("IsCharging")) is bool else None
     if percent is None and source is None:
         return None
 
@@ -322,13 +336,24 @@ def macos_battery_metrics(run=subprocess.run) -> dict | None:
         condition = "Service required"
     remaining = re.search(r"\b(\d+):(\d{2})\s+remaining\b", power, re.IGNORECASE)
     seconds_remaining = int(remaining.group(1)) * 3600 + int(remaining.group(2)) * 60 if remaining else None
-    state = "charging" if charging is True else "discharging" if charging is False and source == "battery" else "charged" if "charged" in power_lower else "discharging" if source == "battery" else "unknown"
+    seconds_remaining = seconds_remaining or None
+    if charging is True:
+        state = "charging"
+    elif source == "battery":
+        state = "discharging"
+    elif "charged" in power_lower or (source == "ac" and percent == 100):
+        state = "charged"
+    else:
+        state = "holding" if source == "ac" and charging is False else "unknown"
     adapter = record.get("AdapterDetails")
     millivolts = _bounded_number(record.get("Voltage"), 1, 40_000, 0)
     amperage = record.get("Amperage")
     if type(amperage) is int and amperage >= 2**63:
         amperage -= 2**64
     milliamps = _bounded_number(amperage, -20_000, 20_000, 0)
+    # For a while after the cable goes in or out macOS still gives 0, or the current from before: no reading yet.
+    if not milliamps or (state == "charging" and milliamps < 0) or (state == "discharging" and milliamps > 0):
+        milliamps = None
     temperature = record.get("Temperature")
     return {
         "adapter_watts": _bounded_number(adapter.get("Watts") if isinstance(adapter, dict) else None, 1, 500, 0),
@@ -339,6 +364,7 @@ def macos_battery_metrics(run=subprocess.run) -> dict | None:
         "percent": percent,
         "power_source": source,
         "state": state,
+        "mood": battery_mood(state, percent, milliamps / full if milliamps and full else None),
         "time_remaining_seconds": seconds_remaining,
         "cycle_count": cycles,
         "designed_capacity_mah": designed,
@@ -361,10 +387,12 @@ def system_battery_metrics(run=subprocess.run) -> dict | None:
     plugged = battery.power_plugged if type(battery.power_plugged) is bool else None
     charging = bool(plugged and battery.percent < 100) if plugged is not None else None
     seconds = battery.secsleft if type(battery.secsleft) is int and battery.secsleft >= 0 else None
+    state = "charging" if charging else "charged" if plugged and battery.percent >= 100 else "discharging" if plugged is False else "unknown"
     return {
         "percent": round(float(battery.percent), 1),
         "power_source": "ac" if plugged else "battery" if plugged is False else None,
-        "state": "charging" if charging else "charged" if plugged and battery.percent >= 100 else "discharging" if plugged is False else "unknown",
+        "state": state,
+        "mood": battery_mood(state, battery.percent, None),
         "time_remaining_seconds": seconds,
         "cycle_count": None,
         "designed_capacity_mah": None,
@@ -487,9 +515,10 @@ class SystemMetricsService:
                     result["reasons"][field] = "Resource information unavailable."
             try:
                 usage = self._disk(self._disk_path)
-                result["storage_percent"] = self._percent(usage.percent)
-                result["disk"] = {"used_bytes": self._byte_count(getattr(usage, "used", None)),
-                                  "total_bytes": self._byte_count(getattr(usage, "total", None)),
+                used = space_in_use(usage)
+                result["storage_percent"] = self._percent(round(used / usage.total * 100, 1))
+                result["disk"] = {"used_bytes": self._byte_count(used),
+                                  "total_bytes": self._byte_count(usage.total),
                                   "read_bytes_per_second": None, "write_bytes_per_second": None}
             except Exception:
                 pass
@@ -563,7 +592,7 @@ class SystemMetricsService:
             if not isinstance(mount, str) or not (mount == "/" or mount.startswith("/Volumes/") or sys.platform != "darwin"):
                 continue
             usage = psutil.disk_usage(data_volume_path() if mount == "/" else mount)
-            total, used = self._byte_count(usage.total), self._byte_count(usage.used)
+            total, used = self._byte_count(usage.total), self._byte_count(space_in_use(usage))
             if not total or used is None:
                 continue
             name = os.path.basename(mount.rstrip("/")) if mount != "/" else "Macintosh HD"

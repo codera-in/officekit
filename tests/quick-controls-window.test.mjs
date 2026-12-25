@@ -13,7 +13,9 @@ test('the transparent Quick controls window has no native shadow, so no black ou
   assert.match(window, /\.transparent\(true\)/);
   assert.match(window, /\.shadow\(false\)/);
   assert.doesNotMatch(window, /\.shadow\(true\)/);
-  assert.match(page, /#quick-controls \{[^}]*box-shadow: var\(--ok-shadow\)/, 'the card keeps its own shadow');
+  // Nor one drawn behind the card: a hairline edge only (owner, 2026-12-21).
+  assert.match(page, /#quick-controls \{/);
+  assert.doesNotMatch(page, /#quick-controls \{[^}]*box-shadow: var\(--ok-shadow\)/);
 });
 
 test('the Quick controls window is granted no event-listen permission', () => {
@@ -33,4 +35,12 @@ test('quick-controls.js does not listen for desktops-changed and polls quick_con
   assert.match(script, /setInterval\(/);
   assert.match(script, /2000/);
   assert.match(script, /visibilitychange/);
+});
+
+test('Quick controls fits a short screen: the panel is placed in the visible frame and the page scrolls its card', () => {
+  const drawers = fs.readFileSync(path.join(root, 'src-tauri/macos-drawers.swift'), 'utf8');
+  // The geometry itself is run in tests/macos-drawers-logic-tests.swift (quickControlsFrame).
+  assert.match(drawers, /panel\.setFrame\(quickControlsFrame\(size: window\.frame\.size, screen: screen\.frame, visible: screen\.visibleFrame,/);
+  // A shorter panel makes the page shorter (100vh); the card then scrolls instead of being cut.
+  assert.match(page, /#quick-controls \{[^}]*max-height: calc\(100vh - 16px\); overflow-y: auto;/);
 });

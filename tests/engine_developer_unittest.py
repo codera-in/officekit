@@ -491,7 +491,9 @@ class TextCaseTests(unittest.TestCase):
         self.assertEqual(self.convert(text, "lower"), "hello world foo_bar")
         self.assertEqual(self.convert(text, "upper"), "HELLO WORLD FOO_BAR")
         self.assertEqual(self.convert(text, "title"), "Hello World Foo_Bar")
-        self.assertEqual(self.convert("hELLO. wORLD", "sentence"), "Hello. world")
+        self.assertEqual(self.convert("hELLO. wORLD", "sentence"), "Hello. World")
+        self.assertEqual(self.convert("version 1.5 IS out! \"who KNEW?\" she said", "sentence"), "Version 1.5 is out! \"Who knew?\" She said")
+        self.assertEqual(self.convert("milk AND eggs\n\n- bread\r\n", "sentence"), "Milk and eggs\n\n- Bread\r\n")  # a new line starts a sentence
         self.assertEqual(self.convert(text, "camel"), "helloWorldFooBar")
         self.assertEqual(self.convert(text, "pascal"), "HelloWorldFooBar")
         self.assertEqual(self.convert(text, "snake"), "hello_world_foo_bar")

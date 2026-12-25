@@ -5,6 +5,10 @@ from typing import Protocol
 
 
 DEFAULT_API_REQUEST_BODY_LIMIT_BYTES = 8 * 1024 * 1024
+# The size of the files the app put in this request (ui/data/api.js). WebKit now and then sends a just-chosen file with
+# no bytes in it; a tool would call it damaged or, worse, answer for an empty file. Refused here, the app sends it again.
+UPLOAD_BYTES_HEADER = "X-OfficeKit-Upload-Bytes"
+SHORT_UPLOAD_STATUS = 425
 
 
 class AsyncByteReader(Protocol):
@@ -48,11 +52,11 @@ class RequestBodyLimitMiddleware:
         return None
 
     @staticmethod
-    async def _reject(send, message: str) -> None:
+    async def _reject(send, message: str, status: int = 413) -> None:
         body = json.dumps({"detail": message}).encode("utf-8")
         await send({
             "type": "http.response.start",
-            "status": 413,
+            "status": status,
             "headers": [
                 (b"content-type", b"application/json"),
                 (b"content-length", str(len(body)).encode("ascii")),
@@ -90,6 +94,10 @@ class RequestBodyLimitMiddleware:
                 return
             if declared_length > limit:
                 await self._reject(send, "Request body exceeds the route upload limit.")
+                return
+            files = dict(headers).get(UPLOAD_BYTES_HEADER.lower().encode("ascii"), b"")
+            if files.isdigit() and len(files) < 16 and declared_length < int(files):
+                await self._reject(send, "The file did not arrive whole. Try again.", SHORT_UPLOAD_STATUS)
                 return
 
         received = 0

@@ -169,35 +169,14 @@ func dictationAudioInputDeviceIsUsable(status: OSStatus, device: AudioDeviceID) 
 /// ready, so the person does not speak into a microphone that is not on yet (P-001).
 let dictationOverlayStartingText = "Getting mic ready…"
 let dictationOverlayListeningText = "Listening — speak now"
+let dictationOverlayTranscribingText = "Transcribing…"
 
-/// The warming pill replaces the full panel only while a dictation waits for its microphone, and
-/// never while Speech Coach shares the HUD.
-func dictationOverlayShowsWarmingPill(shownText: String, dictationVisible: Bool, coachEnabled: Bool) -> Bool {
-    dictationVisible && !coachEnabled && shownText == dictationOverlayStartingText
-}
-
-/// The warming pill: a 220 × 40 pt glass capsule, fading in from 92% scale.
-let dictationOverlayPillSize = CGSize(width: 220, height: 40)
-/// The HUD's corner radius on glass (16 before the glass refresh, approved 2026-12-11).
+/// The HUD's corner radius on glass: the prototype `.hud` (22; 16 before the glass refresh, approved 2026-12-11).
 let dictationOverlayCornerRadius: CGFloat = 22
-let dictationOverlayPillStartScale: CGFloat = 0.92
-/// The panel grows from the pill to full size with a short spring.
-let dictationOverlayReadySpringSeconds: Double = 0.18
-
-/// The warming pill's motion: its fade and scale in, its repeating ring pulse and shimmer, and the
-/// spring into the ready panel. Reduce motion turns all of it off, leaving a steady amber dot and
-/// text that switch to the ready panel in place (DESIGN_SYSTEM.md: motion honours reduced motion).
-struct DictationOverlayMotion: Equatable {
-    let pillEntrance: Bool
-    let pillLoops: Bool
-    let readySpring: Bool
-}
-
-func dictationOverlayMotion(reduceMotion: Bool, animated: Bool) -> DictationOverlayMotion {
-    DictationOverlayMotion(
-        pillEntrance: animated && !reduceMotion, pillLoops: !reduceMotion, readySpring: animated && !reduceMotion)
-}
-
+/// The prototype `.podot`: an 8 pt status dot.
+let dictationOverlayDotSize = CGFloat(OfficeKitPanelSpec.HUD.dot)
+/// The prototype `.pozone`: a 6 pt pace track with a 3 × 12 pt marker.
+let dictationCoachTrackHeight: CGFloat = 6
 /// The audio tap's "first real sound of this dictation" moment, when the overlay switches to
 /// Listening. Meeting recordings and the coach alone never touch the dictation overlay.
 func dictationFirstSignal(hasSignal: Bool, alreadyHeard: Bool, dictationActive: Bool, meetingMode: Bool) -> Bool {
@@ -251,11 +230,9 @@ func meetingCaptureSourceAgeForTesting(_ source: Int32, secondsLater: Double) ->
     OfficeKitAudioCapture.shared.meetingSourceAge(source, atUptime: ProcessInfo.processInfo.systemUptime + secondsLater)
 }
 
-/// Test hooks for the overlay's motion (main thread): stand in for Reduce motion, read the stage.
+/// Test hooks for the overlay's motion (main thread): stand in for Reduce motion, read the capsule.
 func dictationOverlaySetReduceMotionForTesting(_ reduce: Bool?) { OfficeKitDictationOverlay.shared.reduceMotionForTesting = reduce }
-func dictationOverlayStageForTesting() -> (pillShown: Bool, shimmerShown: Bool, animationKeys: [String]) {
-    OfficeKitDictationOverlay.shared.stageForTesting()
-}
+func dictationOverlayCapsuleForTesting() -> DictationCapsuleView? { OfficeKitDictationOverlay.shared.capsule }
 func dictationCaptureCountsAsHeard(hasSignal: Bool, atUptime uptime: Double) -> Bool {
     OfficeKitAudioCapture.shared.countsAsHeard(hasSignal: hasSignal, atUptime: uptime)
 }
@@ -320,12 +297,13 @@ func dictationCoachLevelBarHeights(rms: Float) -> [Int] {
 }
 
 func dictationOverlayChrome(coachEnabled: Bool, dictationVisible: Bool) -> (
-    levelBars: Bool, closeButton: Bool, legacyMeter: Bool, legacyEscHint: Bool, legacyMicrophone: Bool, cancelInCorner: Bool
+    levelBars: Bool, closeButton: Bool, escHint: Bool, cancelInCorner: Bool
 ) {
     let coachOnly = coachEnabled && !dictationVisible
     let both = coachEnabled && dictationVisible
-    // Dictating with coaching on: the pace bar and WPM take the bottom rows, so the meter and microphone go and Stop + Esc move to the top-right corner.
-    return (coachOnly, coachOnly, !coachOnly && !both, !coachOnly, !coachOnly && !both, both)
+    // Dictating with coaching on: the pace bar and WPM take the bottom rows, so Stop and Esc move to the top-right
+    // corner. Dictation on its own is the capsule (macos-dictation-capsule.swift).
+    return (coachOnly, coachOnly, !coachOnly, both)
 }
 
 /// Where the dictation Stop button and Esc hint sit. In the corner they stay clear of the coach rows below the title.
@@ -467,7 +445,7 @@ final class OfficeKitTranscriptPaster {
     static let shared = OfficeKitTranscriptPaster()
 
     func paste(_ text: String, expectedPID: pid_t? = nil) -> Int32 {
-        guard AXIsProcessTrusted() else { return 1 }
+        guard officekitMayControlFrontmostApp() else { return 1 }
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               text.utf8.count <= dictationMaxPasteBytes else { return 2 }
 
@@ -557,7 +535,7 @@ private final class OfficeKitScreenshotShortcut {
             self.global = nil; self.local = nil
             if choice == 0 { return 0 }
             guard choice == 1 || choice == 2 else { return 2 }
-            guard AXIsProcessTrusted() else { return 1 }
+            guard officekitMayControl() else { return 1 }
             let observe = { (event: NSEvent) -> Bool in
                 guard screenshotShortcutMatches(keyCode: event.keyCode, flags: event.modifierFlags, isRepeat: event.isARepeat, choice: choice) else { return false }
                 callback()
@@ -598,19 +576,17 @@ private final class OfficeKitDictationOverlay: NSObject {
     private var coachZoneHigh: NSView?
     private var coachZoneMarker: NSView?
     private var coachPaceValue: NSTextField?
-    private var meter: NSTextField?
     private var escHint: NSTextField?
-    private var microphoneIcon: NSTextField?
     private var coachLevelBars: [NSView] = []
     private var coachHasPaceReading = false
     private var cancelButton: PointerButton?
     private var coachCloseButton: PointerButton?
-    /// The full dark panel (every control above lives in it) and the small warming pill beside it.
+    /// The Speech Coach card (every control above lives in it) and the capsule plain dictation shows.
     /// Main thread only.
     private var card: NSView?
-    private var pill: NSView?
-    private var pillRing: CALayer?
-    private var pillShimmer: CAGradientLayer?
+    private(set) var capsule: DictationCapsuleView?
+    /// The key was released and the words are being written (guarded by `lock`).
+    private var processing = false
     private var readyDot: NSView?
     /// Ready sounds requested so far (guarded by `lock`).
     private var readyTicks = 0
@@ -628,6 +604,8 @@ private final class OfficeKitDictationOverlay: NSObject {
     /// The close button hid the coach HUD; it stays hidden until this coach session ends. A meeting keeps recording.
     private var coachHiddenByUser = false
     private var configured = false
+    /// The visible part of the screen the panel is on, for placing the capsule. Main thread only.
+    private var screenFrame = CGRect.zero
     /// True while positionPanel moves the panel, so only a drag by the person is remembered.
     private var movingProgrammatically = false
     private static let savedOriginKey = "OfficeKitDictationOverlayOrigin"
@@ -664,7 +642,7 @@ private final class OfficeKitDictationOverlay: NSObject {
             else if showCoach { self.showCoachPanel("Speech Coach · Listening", generation: self.current()) }
             else if showDictation {
                 if self.panel == nil { self.show(statusText, generation: value) }
-                else { self.positionPanel(); self.panel?.orderFrontRegardless() }
+                else { self.positionPanel(); self.panel?.orderFrontRegardless(); self.capsule?.panelShown() }
             }
         }
     }
@@ -701,7 +679,7 @@ private final class OfficeKitDictationOverlay: NSObject {
                 self.coachPaceValue?.isHidden = false
                 self.coachLabel?.stringValue = Self.coachIdleText
                 self.applyChrome()
-                self.applyStage(animated: false)
+                self.applyStage()
                 self.positionPanel()
                 self.panel?.orderFrontRegardless()
             }
@@ -724,14 +702,14 @@ private final class OfficeKitDictationOverlay: NSObject {
             self.coachZoneTrack?.isHidden = true
             self.coachPaceValue?.isHidden = true
             self.applyChrome()
-            self.applyStage(animated: false)
+            self.applyStage()
             if shouldHide { self.panel?.orderOut(nil) }
         }
     }
 
     func level(_ rms: Float) {
         lock.lock()
-        guard (dictationVisible || coachEnabled) && !cancelled && Date().timeIntervalSince(lastMeterUpdate) > 0.08 else { lock.unlock(); return }
+        guard (dictationVisible || coachEnabled) && !cancelled && Date().timeIntervalSince(lastMeterUpdate) > 0.04 else { lock.unlock(); return }
         lastMeterUpdate = Date()
         let value = generation
         lock.unlock()
@@ -740,8 +718,6 @@ private final class OfficeKitDictationOverlay: NSObject {
             lastLevelLog = Date()
             dictationDiagnosticLogger.notice("Level meter input rms=\(rms, format: .fixed(precision: 4))")
         }
-        let bars = ["▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"]
-        let height = min(7, max(0, Int(sqrt(max(0, rms)) * 16)))
         let barHeights = dictationCoachLevelBarHeights(rms: rms)
         DispatchQueue.main.async {
             guard self.isVisible(value) else { return }
@@ -749,7 +725,7 @@ private final class OfficeKitDictationOverlay: NSObject {
                 bar.frame = NSRect(x: bar.frame.minX, y: 92, width: 3, height: CGFloat(barHeight))
             }
             self.applyChrome()
-            self.meter?.stringValue = [max(0, height - 3), max(0, height - 1), height, max(0, height - 2), height, max(0, height - 1), max(0, height - 3)].map { bars[$0] }.joined(separator: " ")
+            self.capsule?.level(rms)
         }
     }
 
@@ -762,6 +738,7 @@ private final class OfficeKitDictationOverlay: NSObject {
         active = true
         cancelled = false
         dictationVisible = true
+        processing = false
         targetPID = foregroundPID
         let value = generation
         lock.unlock()
@@ -786,7 +763,7 @@ private final class OfficeKitDictationOverlay: NSObject {
             guard self.isVisible(value), self.shownText() == dictationOverlayListeningText else { return }
             self.label?.stringValue = dictationOverlayListeningText
             self.applyChrome()
-            self.applyStage(animated: true)
+            self.applyStage()
             if playTick { self.playReadyTick() }
         }
     }
@@ -806,164 +783,41 @@ private final class OfficeKitDictationOverlay: NSObject {
         sound.play()
     }
 
-    /// A scale about the view's centre (a view's backing layer is anchored at its corner).
-    private static func scaledAboutCenter(_ scale: CGFloat, size: CGSize) -> CATransform3D {
-        let toOrigin = CATransform3DMakeTranslation(-size.width / 2, -size.height / 2, 0)
-        let scaled = CATransform3DConcat(toOrigin, CATransform3DMakeScale(scale, scale, 1))
-        return CATransform3DConcat(scaled, CATransform3DMakeTranslation(size.width / 2, size.height / 2, 0))
-    }
-
     /// Main thread. System Settings › Accessibility › Display › Reduce motion (tests may override it).
     private var reduceMotion: Bool {
         reduceMotionForTesting ?? NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
     }
 
-    /// Main thread. Shows the warming pill while a dictation waits for its microphone, and the full
-    /// panel otherwise; pill → panel grows with a short spring. With Reduce motion, nothing fades,
-    /// scales, springs or loops (see dictationOverlayMotion).
-    private func applyStage(animated: Bool) {
+    /// Main thread. Plain dictation shows the capsule at the stage its text says; with Speech Coach on, the card shows.
+    private func applyStage() {
         lock.lock()
-        let wantsPill = dictationOverlayShowsWarmingPill(
-            shownText: lastShownText, dictationVisible: dictationVisible, coachEnabled: coachEnabled)
+        let coach = coachEnabled
+        let dictating = dictationVisible
+        let text = lastShownText
+        let stage = dictationCapsuleStage(shownText: text, processing: processing)
         lock.unlock()
-        guard let card, let pill else { return }
-        let motion = dictationOverlayMotion(reduceMotion: reduceMotion, animated: animated)
-        let pillShown = !pill.isHidden
-        if wantsPill {
-            guard !pillShown else { return }
-            card.isHidden = true
-            pill.isHidden = false
-            pillShimmer?.isHidden = !motion.pillLoops
-            if motion.pillLoops { startPillPulse() }
-            if motion.pillEntrance, let layer = pill.layer {
-                let fade = CABasicAnimation(keyPath: "opacity")
-                fade.fromValue = 0
-                fade.toValue = 1
-                let grow = CABasicAnimation(keyPath: "transform")
-                grow.fromValue = NSValue(caTransform3D: Self.scaledAboutCenter(dictationOverlayPillStartScale, size: pill.bounds.size))
-                grow.toValue = NSValue(caTransform3D: CATransform3DIdentity)
-                let group = CAAnimationGroup()
-                group.animations = [fade, grow]
-                group.duration = 0.16
-                group.timingFunction = CAMediaTimingFunction(name: .easeOut)
-                layer.add(group, forKey: "officekit-pill-in")
-            }
-        } else {
-            guard pillShown || card.isHidden else { return }
-            pill.isHidden = true
-            pill.layer?.removeAllAnimations()
-            pillRing?.removeAllAnimations()
-            pillShimmer?.removeAllAnimations()
-            card.isHidden = false
-            if motion.readySpring && pillShown, let layer = card.layer {
-                let spring = CASpringAnimation(keyPath: "transform")
-                spring.mass = 1
-                spring.stiffness = 1000
-                spring.damping = 40
-                spring.fromValue = NSValue(caTransform3D: Self.scaledAboutCenter(0.9, size: card.bounds.size))
-                spring.toValue = NSValue(caTransform3D: CATransform3DIdentity)
-                spring.duration = dictationOverlayReadySpringSeconds
-                let fade = CABasicAnimation(keyPath: "opacity")
-                fade.fromValue = 0
-                fade.toValue = 1
-                fade.duration = 0.12
-                layer.add(spring, forKey: "officekit-ready-spring")
-                layer.add(fade, forKey: "officekit-ready-fade")
-            }
+        guard let card, let capsule else { return }
+        card.isHidden = !coach
+        capsule.isHidden = coach
+        if coach { panel?.alphaValue = 1 }
+        guard dictating, !coach else { return }
+        switch stage {
+        case .failed: capsule.show(.failed, title: String(text.dropFirst(dictationOverlayFailurePrefix.count)))
+        case .warming: capsule.show(.warming, title: text)
+        case .transcribing: capsule.show(.transcribing, title: dictationOverlayTranscribingText, words: text == dictationOverlayTranscribingText ? spokenWords : text)
+        default:
+            spokenWords = text == dictationOverlayListeningText ? "" : text
+            capsule.show(.listening, title: dictationOverlayListeningText, words: spokenWords)
         }
         panel?.invalidateShadow()
     }
 
-    /// Main thread, for the native tests (UX-2): whether the pill shows and which animations each
-    /// layer runs right now.
-    func stageForTesting() -> (pillShown: Bool, shimmerShown: Bool, animationKeys: [String]) {
-        let layers: [CALayer?] = [pill?.layer, pillRing, pillShimmer, card?.layer]
-        let keys = layers.compactMap { $0?.animationKeys() }.flatMap { $0 }
-        return (pill.map { !$0.isHidden } ?? false, pillShimmer.map { !$0.isHidden } ?? false, keys.sorted())
-    }
+    /// Main thread. The words heard live, kept on the capsule while the final text is written.
+    private var spokenWords = ""
 
-    /// Main thread. The amber dot's ring pulses and the thin bar shimmers while the pill shows.
-    private func startPillPulse() {
-        if let ring = pillRing {
-            let scale = CABasicAnimation(keyPath: "transform.scale")
-            scale.fromValue = 0.6
-            scale.toValue = 1.5
-            let fade = CABasicAnimation(keyPath: "opacity")
-            fade.fromValue = 1
-            fade.toValue = 0
-            let group = CAAnimationGroup()
-            group.animations = [scale, fade]
-            group.duration = 1.1
-            group.repeatCount = .infinity
-            group.timingFunction = CAMediaTimingFunction(name: .easeOut)
-            ring.add(group, forKey: "officekit-pill-ring")
-        }
-        if let shimmer = pillShimmer {
-            let sweep = CABasicAnimation(keyPath: "locations")
-            sweep.fromValue = [-1.0, -0.5, 0.0]
-            sweep.toValue = [1.0, 1.5, 2.0]
-            sweep.duration = 1.2
-            sweep.repeatCount = .infinity
-            shimmer.add(sweep, forKey: "officekit-pill-shimmer")
-        }
-    }
-
-    /// Main thread. Builds the warming pill, centred in the panel and hidden until a dictation starts.
-    private func makeWarmingPill(in bounds: NSRect) -> NSView {
-        let size = dictationOverlayPillSize
-        let pill = OfficeKitAppearanceView(frame: NSRect(
-            x: (bounds.width - size.width) / 2, y: (bounds.height - size.height) / 2,
-            width: size.width, height: size.height))
-        pill.wantsLayer = true
-        pill.layer?.cornerRadius = size.height / 2
-        // The same capsule glass as the HUD (approved mock 2026-12-11).
-        pill.addSubview(OfficeKitGlassBackground(cornerRadius: size.height / 2))
-        pill.isHidden = true
-        let dotHolder = NSView(frame: NSRect(x: 14, y: (size.height - 12) / 2, width: 12, height: 12))
-        dotHolder.wantsLayer = true
-        let dot = CALayer()
-        dot.frame = CGRect(x: 0, y: 0, width: 12, height: 12)
-        dot.cornerRadius = 6
-        let ring = CALayer()
-        ring.frame = CGRect(x: -5, y: -5, width: 22, height: 22)
-        ring.cornerRadius = 11
-        ring.borderWidth = 2
-        ring.opacity = 0
-        dotHolder.layer?.addSublayer(ring)
-        dotHolder.layer?.addSublayer(dot)
-        dotHolder.layer?.masksToBounds = false
-        pill.addSubview(dotHolder)
-        let text = NSTextField(labelWithString: dictationOverlayStartingText)
-        text.font = .systemFont(ofSize: 13, weight: .medium)
-        text.textColor = OfficeKitGlassInk.primary
-        text.sizeToFit()
-        text.frame.origin = NSPoint(x: 36, y: (size.height - text.frame.height) / 2)
-        pill.addSubview(text)
-        let shimmerX = min(size.width - 40, text.frame.maxX + 10)
-        let shimmerHolder = NSView(frame: NSRect(x: shimmerX, y: (size.height - 3) / 2, width: size.width - 14 - shimmerX, height: 3))
-        shimmerHolder.wantsLayer = true
-        let shimmer = CAGradientLayer()
-        shimmer.frame = shimmerHolder.bounds
-        shimmer.cornerRadius = 1.5
-        shimmer.startPoint = CGPoint(x: 0, y: 0.5)
-        shimmer.endPoint = CGPoint(x: 1, y: 0.5)
-        shimmer.locations = [0, 0.5, 1]
-        shimmerHolder.layer?.addSublayer(shimmer)
-        pill.addSubview(shimmerHolder)
-        // The amber is darker on light glass; layers keep a CGColor, so it is set again on appearance changes.
-        pill.onAppearanceChange = { view in
-            let amber = officeKitGlassCGColor(OfficeKitGlassInk.amber, in: view)
-            let track = officeKitGlassCGColor(OfficeKitGlassInk.hairline, in: view)
-            dot.backgroundColor = amber
-            ring.borderColor = amber.copy(alpha: 0.55)
-            shimmer.colors = [track, amber.copy(alpha: 0.8) ?? amber, track]
-        }
-        pill.setAccessibilityElement(true)
-        pill.setAccessibilityRole(.staticText)
-        pill.setAccessibilityLabel(dictationOverlayStartingText)
-        pillRing = ring
-        pillShimmer = shimmer
-        return pill
+    /// Main thread. Lets the capsule shrink away; the panel goes when it is gone. Without a capsule it goes at once.
+    private func dismissCapsule() {
+        if let capsule, !capsule.isHidden, capsule.stage != .hidden { capsule.hide() } else { panel?.orderOut(nil) }
     }
 
     func shownText() -> String {
@@ -972,9 +826,14 @@ private final class OfficeKitDictationOverlay: NSObject {
     }
 
     func showTranscript(_ text: String, generation value: UInt64) {
-        let compact = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-        let display = String(compact.prefix(108)) + (compact.count > 108 ? "…" : "")
-        show(display, generation: value)
+        show(dictationOverlayWords(text), generation: value)
+    }
+
+    func transcribing(_ value: UInt64) {
+        lock.lock()
+        if value == generation { processing = true }
+        lock.unlock()
+        show(dictationOverlayTranscribingText, generation: value)
     }
 
     func coachCue(_ text: String, generation value: UInt64) {
@@ -1015,10 +874,11 @@ private final class OfficeKitDictationOverlay: NSObject {
                 targetMax: Int(targetMax),
                 trackWidth: Double(self.coachZoneTrack?.bounds.width ?? 190)
             ) else { return }
-            self.coachZoneLow?.frame = NSRect(x: 0, y: 0, width: geometry.lowWidth, height: 8)
-            self.coachZoneTarget?.frame = NSRect(x: geometry.lowWidth, y: 0, width: geometry.targetWidth, height: 8)
-            self.coachZoneHigh?.frame = NSRect(x: geometry.lowWidth + geometry.targetWidth, y: 0, width: geometry.highWidth, height: 8)
-            self.coachZoneMarker?.frame = NSRect(x: geometry.markerX - 1, y: -4, width: 2, height: 16)
+            let zone = dictationCoachTrackHeight
+            self.coachZoneLow?.frame = NSRect(x: 0, y: 0, width: geometry.lowWidth, height: zone)
+            self.coachZoneTarget?.frame = NSRect(x: geometry.lowWidth, y: 0, width: geometry.targetWidth, height: zone)
+            self.coachZoneHigh?.frame = NSRect(x: geometry.lowWidth + geometry.targetWidth, y: 0, width: geometry.highWidth, height: zone)
+            self.coachZoneMarker?.frame = NSRect(x: geometry.markerX - 1.5, y: -3, width: 3, height: 12)
             self.coachZoneMarker?.isHidden = false
             self.coachPaceValue?.stringValue = "\(paceWpm) WPM"
             self.coachHasPaceReading = true
@@ -1101,24 +961,24 @@ private final class OfficeKitDictationOverlay: NSObject {
         lock.unlock()
         DispatchQueue.main.async {
             if keepCoachVisible { self.showCoachPanel("Speech Coach · Listening", generation: self.current()) }
-            else { self.panel?.orderOut(nil) }
+            else { self.dismissCapsule() }
         }
     }
 
     /// A dictation that could not start says why on the overlay itself, then goes away.
     func fail(_ text: String, generation value: UInt64) {
-        show("⚠︎ " + text, generation: value)
+        show(dictationOverlayFailurePrefix + text, generation: value)
         DispatchQueue.main.async {
             guard self.isVisible(value) else { return }
             self.cancelButton?.isHidden = true
-            self.meter?.isHidden = true
             self.escHint?.isHidden = true
-            self.microphoneIcon?.isHidden = true
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 4) { self.finish(value) }
     }
 
-    func finish(_ value: UInt64) {
+    /// The session is over. `outcome` is what the paste reported: the capsule says so for a moment, after the words
+    /// are already in the app, then leaves. Without one it just leaves.
+    func finish(_ value: UInt64, outcome: Int32? = nil) {
         lock.lock()
         guard generation == value else { lock.unlock(); return }
         active = false
@@ -1131,7 +991,13 @@ private final class OfficeKitDictationOverlay: NSObject {
             if showCoach { self.active = false }
             self.lock.unlock()
             if showCoach { self.showCoachPanel("Speech Coach · Listening", generation: value) }
-            else if shouldHide { self.panel?.orderOut(nil) }
+            else if shouldHide {
+                switch outcome {
+                case 0: self.capsule?.show(.done, title: "Pasted", hold: 0.8)
+                case 4: self.capsule?.show(.done, title: "Copied · paste it where you want it", hold: 2.2)
+                default: self.dismissCapsule()
+                }
+            }
         }
     }
 
@@ -1143,7 +1009,11 @@ private final class OfficeKitDictationOverlay: NSObject {
             guard self.isVisible(value) else { return }
             if self.panel == nil {
                 let panel = DictationOverlayPanel(
-                    contentRect: NSRect(x: 0, y: 0, width: 360, height: 116),
+                    contentRect: NSRect(
+                        origin: .zero,
+                        size: NSSize(
+                            width: dictationOverlaySize.width + 2 * dictationCapsuleMargin.width,
+                            height: dictationOverlaySize.height + 2 * dictationCapsuleMargin.height)),
                     styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
                 panel.level = .floating
                 // The coach HUD is for the speaker only: keep it out of screen shares and recordings.
@@ -1158,7 +1028,8 @@ private final class OfficeKitDictationOverlay: NSObject {
                 panel.isMovableByWindowBackground = true
                 NotificationCenter.default.addObserver(
                     self, selector: #selector(self.panelDidMove(_:)), name: NSWindow.didMoveNotification, object: panel)
-                let content = OfficeKitAppearanceView(frame: NSRect(x: 0, y: 0, width: 360, height: 116))
+                let content = OfficeKitAppearanceView(frame: NSRect(
+                    origin: CGPoint(x: dictationCapsuleMargin.width, y: dictationCapsuleMargin.height), size: dictationOverlaySize))
                 content.wantsLayer = true
                 content.layer?.cornerRadius = dictationOverlayCornerRadius
                 // Liquid Glass behind the HUD (approved mock 2026-12-11); it follows the Glass setting.
@@ -1166,18 +1037,20 @@ private final class OfficeKitDictationOverlay: NSObject {
                 let label = NSTextField(labelWithString: dictationOverlayStartingText)
                 label.frame = NSRect(x: 16, y: 66, width: 328, height: 42)
                 label.textColor = OfficeKitGlassInk.primary
-                label.font = .systemFont(ofSize: 14, weight: .medium)
+                label.font = .systemFont(ofSize: CGFloat(OfficeKitPanelSpec.HUD.font), weight: .medium)
                 label.maximumNumberOfLines = 2
                 label.cell?.wraps = true
                 label.cell?.isScrollable = false
                 content.addSubview(label)
                 // The green dot beside "Listening — speak now": sound is coming in.
-                let readyDot = NSView(frame: NSRect(x: 16, y: 95, width: 10, height: 10))
+                // Prototype `.podot.live`: 8 pt, #33C759 with a soft glow.
+                let live = officeKitGlassColor(OfficeKitPanelSpec.HUD.live)
+                let readyDot = NSView(frame: NSRect(x: 17, y: 96, width: dictationOverlayDotSize, height: dictationOverlayDotSize))
                 readyDot.wantsLayer = true
-                readyDot.layer?.backgroundColor = NSColor(calibratedRed: 0.2, green: 0.78, blue: 0.35, alpha: 1).cgColor
-                readyDot.layer?.cornerRadius = 5
-                readyDot.layer?.shadowColor = NSColor(calibratedRed: 0.2, green: 0.78, blue: 0.35, alpha: 1).cgColor
-                readyDot.layer?.shadowRadius = 3
+                readyDot.layer?.backgroundColor = live.cgColor
+                readyDot.layer?.cornerRadius = dictationOverlayDotSize / 2
+                readyDot.layer?.shadowColor = live.cgColor
+                readyDot.layer?.shadowRadius = 4
                 readyDot.layer?.shadowOpacity = 0.6
                 readyDot.layer?.shadowOffset = .zero
                 readyDot.isHidden = true
@@ -1186,7 +1059,7 @@ private final class OfficeKitDictationOverlay: NSObject {
                 let coachLabel = NSTextField(labelWithString: "")
                 coachLabel.frame = NSRect(x: 16, y: 46, width: 328, height: 16)
                 coachLabel.textColor = OfficeKitGlassInk.accent
-                coachLabel.font = .systemFont(ofSize: 11, weight: .semibold)
+                coachLabel.font = .systemFont(ofSize: CGFloat(OfficeKitPanelSpec.HUD.subFont), weight: .semibold)
                 content.addSubview(coachLabel)
                 self.coachLabel = coachLabel
                 let coachPitchLabel = NSTextField(labelWithString: "Pitch variation · descriptive only")
@@ -1201,9 +1074,9 @@ private final class OfficeKitDictationOverlay: NSObject {
                 coachPaceLabel.font = .systemFont(ofSize: 10, weight: .medium)
                 content.addSubview(coachPaceLabel)
                 self.coachPaceLabel = coachPaceLabel
-                let track = NSView(frame: NSRect(x: 104, y: 17, width: 190, height: 8))
+                let track = NSView(frame: NSRect(x: 104, y: 18, width: 190, height: dictationCoachTrackHeight))
                 track.wantsLayer = true
-                track.layer?.cornerRadius = 4
+                track.layer?.cornerRadius = dictationCoachTrackHeight / 2
                 track.layer?.masksToBounds = true
                 content.addSubview(track)
                 self.coachZoneTrack = track
@@ -1217,13 +1090,14 @@ private final class OfficeKitDictationOverlay: NSObject {
                 self.coachZoneLow = zoneSegment(color: NSColor(calibratedRed: 0.96, green: 0.62, blue: 0.28, alpha: 1))
                 self.coachZoneTarget = zoneSegment(color: NSColor(calibratedRed: 0.22, green: 0.76, blue: 0.56, alpha: 1))
                 self.coachZoneHigh = zoneSegment(color: NSColor(calibratedRed: 0.96, green: 0.62, blue: 0.28, alpha: 1))
-                self.coachZoneLow?.frame = NSRect(x: 0, y: 0, width: 190 * 50 / 180, height: 8)
-                self.coachZoneTarget?.frame = NSRect(x: 190 * 50 / 180, y: 0, width: 190 * 50 / 180, height: 8)
-                self.coachZoneHigh?.frame = NSRect(x: 190 * 100 / 180, y: 0, width: 190 * 80 / 180, height: 8)
-                let marker = NSView(frame: NSRect(x: 0, y: -4, width: 2, height: 16))
+                let zone = dictationCoachTrackHeight
+                self.coachZoneLow?.frame = NSRect(x: 0, y: 0, width: 190 * 50 / 180, height: zone)
+                self.coachZoneTarget?.frame = NSRect(x: 190 * 50 / 180, y: 0, width: 190 * 50 / 180, height: zone)
+                self.coachZoneHigh?.frame = NSRect(x: 190 * 100 / 180, y: 0, width: 190 * 80 / 180, height: zone)
+                let marker = NSView(frame: NSRect(x: 0, y: -3, width: 3, height: 12))
                 marker.wantsLayer = true
                 marker.layer?.backgroundColor = NSColor.white.cgColor
-                marker.layer?.cornerRadius = 1
+                marker.layer?.cornerRadius = 1.5
                 marker.layer?.shadowColor = NSColor.white.cgColor
                 marker.layer?.shadowRadius = 4
                 marker.layer?.shadowOpacity = 0.9
@@ -1234,31 +1108,27 @@ private final class OfficeKitDictationOverlay: NSObject {
                 paceValue.frame = NSRect(x: 298, y: 13, width: 52, height: 16)
                 paceValue.alignment = .right
                 paceValue.textColor = OfficeKitGlassInk.primary
-                paceValue.font = .monospacedDigitSystemFont(ofSize: 9, weight: .semibold)
+                paceValue.font = .monospacedSystemFont(ofSize: 10, weight: .semibold)
                 content.addSubview(paceValue)
                 self.coachPaceValue = paceValue
                 let cancel = PointerButton(title: "■", target: self, action: #selector(self.cancel))
                 cancel.frame = NSRect(x: 8, y: 6, width: 40, height: 40)
-                cancel.bezelStyle = .circular
-                cancel.contentTintColor = .systemPink
+                // Prototype `.pohstop`: a round button on a light fill with a small square.
+                cancel.isBordered = false
+                cancel.wantsLayer = true
+                cancel.layer?.cornerRadius = 12
+                cancel.attributedTitle = NSAttributedString(string: "■", attributes: [
+                    .font: NSFont.systemFont(ofSize: 9), .foregroundColor: OfficeKitGlassInk.primary,
+                ])
                 cancel.setAccessibilityLabel("Cancel dictation")
                 content.addSubview(cancel)
                 self.cancelButton = cancel
-                let meter = NSTextField(labelWithString: "▁ ▁ ▁ ▁ ▁ ▁ ▁")
-                meter.frame = NSRect(x: 105, y: 16, width: 188, height: 20)
-                meter.textColor = OfficeKitGlassInk.meter
-                content.addSubview(meter)
-                self.meter = meter
                 let hint = NSTextField(labelWithString: "Esc")
                 hint.frame = NSRect(x: 56, y: 14, width: 40, height: 22)
                 hint.textColor = OfficeKitGlassInk.secondary
                 hint.font = .systemFont(ofSize: 12)
                 content.addSubview(hint)
                 self.escHint = hint
-                let microphone = NSTextField(labelWithString: "🎙")
-                microphone.frame = NSRect(x: 326, y: 14, width: 22, height: 22)
-                content.addSubview(microphone)
-                self.microphoneIcon = microphone
                 self.coachLevelBars = (0..<5).map { index in
                     let bar = NSView(frame: NSRect(x: dictationCoachLevelBarsOriginX(closeButtonVisible: true) + CGFloat(index) * 6, y: 92, width: 3, height: 2))
                     bar.wantsLayer = true
@@ -1272,24 +1142,37 @@ private final class OfficeKitDictationOverlay: NSObject {
                     for bar in levelBars {
                         bar.layer?.backgroundColor = officeKitGlassCGColor(OfficeKitGlassInk.meter, in: view)
                     }
+                    cancel.layer?.backgroundColor = officeKitGlassCGColor(OfficeKitGlassInk.clearFill, in: view)
                 }
                 let close = PointerButton(title: "✕", target: self, action: #selector(self.closeCoachPanel))
                 close.frame = NSRect(x: 328, y: 85, width: 24, height: 24)
-                close.bezelStyle = .circular
+                // Prototype `.pox`: a plain 22 pt close mark, no bezel.
+                close.isBordered = false
                 close.contentTintColor = OfficeKitGlassInk.secondary
                 close.setAccessibilityLabel("Hide Speech Coach")
                 close.toolTip = "Hide · a meeting keeps recording"
                 content.addSubview(close)
                 self.coachCloseButton = close
-                // A clear root holds the full panel and the warming pill; only one shows at a time.
-                let root = NSView(frame: content.frame)
+                // A clear root holds the coach card and the capsule; only one shows at a time. The room around the card
+                // is empty, so clicks there reach the app underneath.
+                let root = NSView(frame: NSRect(origin: .zero, size: panel.frame.size))
                 root.wantsLayer = true
                 root.addSubview(content)
-                let pill = self.makeWarmingPill(in: root.bounds)
-                root.addSubview(pill)
+                let capsule = DictationCapsuleView(frame: root.bounds)
+                capsule.stop.target = self
+                capsule.stop.action = #selector(self.cancel)
+                capsule.reduceMotion = { self.reduceMotion } // one shared overlay for the life of the app
+                capsule.place = { self.capsuleOrigin($0) }
+                capsule.onFrame = { [weak panel, weak capsule] opacity in
+                    guard capsule?.isHidden == false else { return }
+                    panel?.alphaValue = opacity
+                    panel?.invalidateShadow()
+                }
+                capsule.onHidden = { if self.capsule?.isHidden == false { self.panel?.orderOut(nil) } }
+                root.addSubview(capsule)
                 panel.contentView = root
                 self.card = content
-                self.pill = pill
+                self.capsule = capsule
                 self.panel = panel
                 self.label = label
             }
@@ -1302,10 +1185,11 @@ private final class OfficeKitDictationOverlay: NSObject {
             if self.coachEnabled { self.coachLabel?.stringValue = Self.coachIdleText }
             self.cancelButton?.isHidden = self.coachEnabled && !self.dictationVisible
             self.applyChrome()
-            self.applyStage(animated: true)
-            guard self.overlayVisible, !(self.coachHiddenByUser && !self.dictationVisible) else { return }
             self.positionPanel()
+            self.applyStage()
+            guard self.overlayVisible, !(self.coachHiddenByUser && !self.dictationVisible) else { return }
             self.panel?.orderFrontRegardless()
+            self.capsule?.panelShown()
         }
     }
 
@@ -1326,7 +1210,7 @@ private final class OfficeKitDictationOverlay: NSObject {
             self.coachLabel?.stringValue = Self.coachIdleText
             self.cancelButton?.isHidden = self.coachEnabled && !self.dictationVisible
             self.applyChrome()
-            self.applyStage(animated: false)
+            self.applyStage()
             self.positionPanel()
             self.panel?.orderFrontRegardless()
         }
@@ -1338,13 +1222,12 @@ private final class OfficeKitDictationOverlay: NSObject {
         let chrome = dictationOverlayChrome(coachEnabled: coachEnabled, dictationVisible: dictationVisible)
         let ready = dictationVisible && lastShownText == dictationOverlayListeningText
         lock.unlock()
-        meter?.isHidden = !chrome.legacyMeter
-        escHint?.isHidden = !chrome.legacyEscHint
-        microphoneIcon?.isHidden = !chrome.legacyMicrophone
+        escHint?.isHidden = !chrome.escHint
         coachLevelBars.forEach { $0.isHidden = !chrome.levelBars }
         coachCloseButton?.isHidden = !chrome.closeButton
         let layout = dictationCancelLayout(inCorner: chrome.cancelInCorner)
         cancelButton?.frame = layout.cancel
+        cancelButton?.layer?.cornerRadius = min(layout.cancel.width, layout.cancel.height) / 2
         escHint?.frame = layout.escHint
         escHint?.font = .systemFont(ofSize: chrome.cancelInCorner ? 10 : 12)
         // The ready state puts the green dot before the title.
@@ -1368,6 +1251,8 @@ private final class OfficeKitDictationOverlay: NSObject {
         lock.unlock()
         let screen = NSScreen.screens.first(where: { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) }) ?? NSScreen.main
         guard let frame = screen?.visibleFrame else { return }
+        // New words arrive while the person may be dragging the capsule or looking at another display.
+        if let capsule, !capsule.isHidden, capsule.stage != .hidden, panel?.isVisible == true { return }
         let x: CGFloat
         switch position {
         case 1, 4: x = frame.minX + 24
@@ -1377,15 +1262,38 @@ private final class OfficeKitDictationOverlay: NSObject {
         let y = position >= 3 ? frame.minY + 24 : frame.maxY - 140
         let origin = dictationOverlayOrigin(
             preset: CGPoint(x: x, y: y), saved: savedOrigin, screens: NSScreen.screens.map(\.visibleFrame))
+        let box = CGRect(origin: origin, size: dictationOverlaySize)
+        screenFrame = NSScreen.screens.map(\.visibleFrame).first(where: { $0.contains(box) }) ?? frame
+        placedBox = origin
+        capsule?.entrance = box.midY > screenFrame.midY ? -1 : 1
         movingProgrammatically = true
-        panel?.setFrameOrigin(origin)
+        panel?.setFrameOrigin(CGPoint(x: origin.x - dictationCapsuleMargin.width, y: origin.y - dictationCapsuleMargin.height))
         movingProgrammatically = false
     }
+
+    /// Main thread. The capsule's place inside the panel, from where the box sits on its screen when the panel was placed.
+    private func capsuleOrigin(_ size: CGSize) -> CGPoint {
+        let margin = CGPoint(x: dictationCapsuleMargin.width, y: dictationCapsuleMargin.height)
+        guard screenFrame.width > 0 else { return margin }
+        let spot = dictationCapsuleOrigin(box: placedBox, size: size, screen: screenFrame)
+        return CGPoint(x: spot.x - placedBox.x + margin.x, y: spot.y - placedBox.y + margin.y)
+    }
+
+    /// Main thread. The 360 × 116 box as last placed by `positionPanel` (a drag moves the panel, not this).
+    private var placedBox = CGPoint.zero
 
     /// Main thread. The person dragged the HUD: keep it there for this and later sessions.
     @objc private func panelDidMove(_ notification: Notification) {
         guard !movingProgrammatically, let panel else { return }
-        savedOrigin = panel.frame.origin
+        let box = CGPoint(x: panel.frame.minX + dictationCapsuleMargin.width, y: panel.frame.minY + dictationCapsuleMargin.height)
+        guard let capsule, !capsule.isHidden else { savedOrigin = box; return }
+        // The capsule's own place is what the person chose; save the box that puts it back there.
+        let size = capsule.restingSize
+        let spot = capsuleOrigin(size)
+        let shown = CGRect(origin: CGPoint(x: panel.frame.minX + spot.x, y: panel.frame.minY + spot.y), size: size)
+        let centre = CGPoint(x: shown.midX, y: shown.midY)
+        let screen = NSScreen.screens.first(where: { $0.frame.contains(centre) })?.visibleFrame ?? screenFrame
+        savedOrigin = dictationCapsuleBox(capsule: shown, screen: screen)
     }
 }
 
@@ -1396,7 +1304,7 @@ public func officekitDictationOverlayGeneration() -> UInt64 { OfficeKitDictation
 @_cdecl("officekit_dictation_overlay_valid")
 public func officekitDictationOverlayValid(_ generation: UInt64) -> Int32 { OfficeKitDictationOverlay.shared.valid(generation) ? 1 : 0 }
 @_cdecl("officekit_dictation_overlay_processing")
-public func officekitDictationOverlayProcessing(_ generation: UInt64) { OfficeKitDictationOverlay.shared.show("Transcribing…", generation: generation) }
+public func officekitDictationOverlayProcessing(_ generation: UInt64) { OfficeKitDictationOverlay.shared.transcribing(generation) }
 @_cdecl("officekit_dictation_overlay_transcript")
 public func officekitDictationOverlayTranscript(_ bytes: UnsafePointer<UInt8>?, _ length: UInt64, _ generation: UInt64) {
     guard let bytes, length > 0, length <= 262_144,
@@ -1430,17 +1338,15 @@ private final class OfficeKitFunctionKeyMonitor {
     private var starting = false
 
     func accessibilityStatus() -> Int32 {
-        AXIsProcessTrusted() ? 0 : 1
+        appControlStatus()
     }
 
     func requestAccessibility() -> Int32 {
-        let promptKey = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
-        let options = [promptKey: true] as CFDictionary
-        return AXIsProcessTrustedWithOptions(options) ? 0 : 1
+        appControlRequest()
     }
 
     func start(keyID: Int32, keyCode: Int32, modifierMask: Int32) -> Int32 {
-        guard AXIsProcessTrusted() else { return 2 }
+        guard officekitMayControl() else { return 2 }
         let keyCodeForModifier = keyID == 9 ? nil : dictationNativeKeyCode(for: keyID)
         let customKey: (keyCode: UInt16, flags: NSEvent.ModifierFlags)?
         if keyID == 9 {
@@ -2910,7 +2816,7 @@ public func officekitDictationPasteSession(_ bytes: UnsafePointer<UInt8>?, _ len
         let target = generation == 0 ? nil : OfficeKitDictationOverlay.shared.pasteTarget(generation)
         guard generation == 0 || target != nil else { return Int32(3) }
         let result = OfficeKitTranscriptPaster.shared.paste(text, expectedPID: target)
-        if generation != 0 { OfficeKitDictationOverlay.shared.finish(generation) }
+        if generation != 0 { OfficeKitDictationOverlay.shared.finish(generation, outcome: result) }
         return result
     }
     return Thread.isMainThread ? operation() : DispatchQueue.main.sync(execute: operation)

@@ -95,6 +95,14 @@ IMAGE_EXTENSIONS = frozenset({'.jpg', '.jpeg', '.png', '.webp', '.heic', '.heif'
 BUNDLE_SUFFIXES = ('.app', '.photoslibrary', '.photolibrary', '.aplibrary', '.migratedphotolibrary', '.musiclibrary',
                    '.tvlibrary', '.fcpbundle', '.logicx', '.band', '.framework', '.bundle', '.xcodeproj', '.xcworkspace',
                    '.imovielibrary', '.lrdata', '.lrcat-data')
+# macOS asks before an app looks inside these ("access your photo library", "your music, video activity…"). A storage
+# check never makes it ask: without Full Disk Access they are left out and count as folders that could not be read.
+ASKED_LIBRARIES = ('.photoslibrary', '.photolibrary', '.aplibrary', '.migratedphotolibrary', '.musiclibrary', '.tvlibrary')
+# Folders in the home folder it guards the same way: photos, Apple Music and TV, contacts, calendars and reminders.
+ASKED_PLACES = ('Library/Photos', 'Music/Music', 'Music/iTunes', 'Movies/TV', 'Library/com.apple.iTunesCloud', 'Library/Calendars',
+                'Library/Contacts', 'Library/Application Support/AddressBook', 'Library/Reminders')
+# macOS asks for these one by one the first time; the check opens them first, so its clock runs only after the answers.
+ASKED_FOLDERS = ('Desktop', 'Documents', 'Downloads')
 PERSONAL_FOLDERS = ('Desktop', 'Documents', 'Downloads', 'Pictures', 'Movies', 'Music')
 PHOTO_FOLDERS = ('Pictures', 'Desktop', 'Downloads')
 # Home-relative cache folders, in match order: (prefix, group, unit). A None unit means the next path part.
@@ -111,6 +119,17 @@ GROUP_RULES = (
     ('Library/Caches/', 'app-caches', None),
 )
 GENERATED_FOLDERS = ('node_modules', '.next', '.nuxt', 'target', '__pycache__', '.pytest_cache', '.mypy_cache', '.ruff_cache')
+
+
+def kept_reason(error):
+    """Why one item stayed, in the words the done screen shows beside its name."""
+    if isinstance(error, engine_app_trash.ItemOpenError):
+        return 'Kept: an app has it open.'
+    if isinstance(error, (FileExistsError, FileNotFoundError)):
+        return 'Kept: it changed since the check. Check again.'
+    if isinstance(error, PermissionError):
+        return 'macOS did not allow this.'
+    return 'Could not be cleaned up. Check again.'
 
 
 def candidate_group(path, home, reason, method, category):
@@ -653,9 +672,20 @@ class StoragePlan(BaseModel):
     impact: str
 
 
+class StorageProgressItem(BaseModel):
+    id: str
+    status: Literal['moved', 'deleted', 'cleaned', 'skipped', 'failed']
+    sizeBytes: int = Field(ge=0)
+
+
 class StorageExecutionProgress(BaseModel):
     id: str
     state: Literal['running', 'finished']
+    # checking: asking macOS which files are open. working: the current item is being deleted or moved.
+    phase: Literal['checking', 'working']
+    currentId: str | None
+    currentBytes: int = Field(ge=0)
+    items: list[StorageProgressItem] = Field(max_length=200)
     done: int = Field(ge=0)
     total: int = Field(ge=0)
     movedBytes: int = Field(ge=0)
@@ -1152,6 +1182,8 @@ class StorageCleaner:
             with self.lock:
                 job['safeReady'] = True
                 job['phase'] = 'disk'
+            if not folder_scope:
+                started += self._ask_for_folders(job, skipped)
             # The Downloads pass shares the walk's deadline, so it can never spend the scan's whole budget on its own.
             walk_deadline = started + self.max_seconds * TRAVERSAL_SHARE
             downloads = [] if folder_scope else self._downloads_items(job, candidates, request.olderThanDays, skipped,
@@ -1206,6 +1238,39 @@ class StorageCleaner:
                                 'Android emulators and system images go to the Trash; iOS simulator runtimes and unavailable simulators are removed by Xcode for good. None is selected for you.',
                                 'Claude session history moves only session transcripts older than 24 hours; memory notes are never moved.',
                                 'System Data figures come from this check’s folder walk; what it could not read is shown as not measured.']}
+
+    def _ask_for_folders(self, job, skipped):
+        """Open the folders macOS asks about, one at a time, and return the seconds spent waiting for the answers. A stop
+        does not wait for the answer; a refused folder is simply not read by the walk."""
+        if self.platform != 'darwin':
+            return 0
+        began = time.monotonic()
+
+        def touch():
+            for name in ASKED_FOLDERS:
+                path = os.path.join(self.home, name)
+                if job['cancel'].is_set():
+                    return
+                if not self._skipped(path, skipped):
+                    try:
+                        with os.scandir(path) as entries:
+                            next(entries, None)
+                    except OSError:
+                        pass
+
+        asking = threading.Thread(target=touch, name='storage-ask', daemon=True)
+        asking.start()
+        while asking.is_alive() and not job['cancel'].is_set():
+            asking.join(0.1)
+        return time.monotonic() - began
+
+    def _full_disk_access(self):
+        """Whether macOS lets the check read everything: only then can this file be opened, and trying never asks."""
+        try:
+            with open(os.path.join(self.home, 'Library/Application Support/com.apple.TCC/TCC.db'), 'rb'):
+                return True
+        except OSError:
+            return False
 
     def _devices(self, job, candidates, skipped):
         """Developer devices, Claude session history and old installers, each a never-selected candidate."""
@@ -1461,6 +1526,9 @@ class StorageCleaner:
         download_prefixes = tuple(path + os.sep for path in downloads)
         downloads_folder = os.path.join(self.home, 'Downloads') + os.sep
         now = self.clock()
+        # A folder the user chose is read as chosen.
+        leave_libraries = self.platform == 'darwin' and not folder_scope and not self._full_disk_access()
+        asked_places = {os.path.join(self.home, *place.split('/')) for place in ASKED_PLACES}
         for root in roots:
             try:
                 usage = shutil.disk_usage(root)
@@ -1530,6 +1598,11 @@ class StorageCleaner:
                                 if in_downloads and child.name in {'node_modules', 'vendor'}:
                                     continue
                                 if child.path in skipped or display in skipped:
+                                    continue
+                                if leave_libraries and (display in asked_places or child.name.lower().endswith(ASKED_LIBRARIES)):
+                                    inaccessible += 1
+                                    if len(unreadable) < UNREADABLE_LIMIT:
+                                        unreadable.append(display)
                                     continue
                                 if (child.name in GENERATED_FOLDERS and not self._overlaps_skipped(child.path, skipped)
                                         and self._generated(os.path.join(child.path, '_'))):
@@ -2025,13 +2098,24 @@ class StorageCleaner:
         if self.platform != 'darwin':
             raise PermissionError('Cleanup is not supported on this platform')
         progress = {'id': key, 'state': 'running', 'done': 0, 'total': len(plan['selected']), 'movedBytes': 0,
-                    'stopRequested': False, 'stop': threading.Event()}
+                    'stopRequested': False, 'stop': threading.Event(), 'phase': 'checking', 'currentId': None,
+                    'currentBytes': 0, 'items': []}
         with self.lock:
             while len(self.executions) >= 32:
                 self.executions.pop(next(iter(self.executions)))
             self.executions[key] = progress
         before = shutil.disk_usage(self.home).free
         outcomes = []
+
+        def advance():
+            # Called once per item, whatever became of it: the page reads this while the cleanup runs.
+            latest, freed = outcomes[-1], sum(entry['sizeBytes'] for entry in outcomes)
+            with self.lock:
+                progress['items'].append({name: latest[name] for name in ('id', 'status', 'sizeBytes')})
+                progress.update(done=progress['done'] + 1, movedBytes=freed, currentId=None, currentBytes=0)
+
+        def report(freed):
+            progress['currentBytes'] = freed
         folders = {item['id'] for item, expected in plan['selected'] if item['method'] == 'trash' and _is_folder(item['path'])}
         trash_items = [item['path'] for item, expected in plan['selected'] if item['method'] == 'trash' and item['id'] not in folders]
         # One lsof call for every file replaces one per file (up to 5 s each).
@@ -2047,28 +2131,32 @@ class StorageCleaner:
 
         def open_files():
             if snapshot['at'] is None or time.monotonic() - snapshot['at'] >= OPEN_SNAPSHOT_MAX_AGE_SECONDS:
+                progress['phase'] = 'checking'
                 try:
                     snapshot['files'] = self._open_snapshot()
                 except ValueError:
                     snapshot['files'] = None
                 snapshot['at'] = time.monotonic()
+                progress['phase'] = 'working'
             return snapshot['files']
+        progress['phase'] = 'working'
         retry = {}
         for item, expected in plan['selected']:
             if progress['stop'].is_set():
                 outcomes.append({'id': item['id'], 'status': 'skipped', 'sizeBytes': 0, 'message': 'Stopped before this item.'})
-                progress['done'] += 1
+                advance()
                 continue
             if item.get('setId') and not any(self._unchanged(path, expected_identity)
                                              for path, expected_identity in plan['survivors'].get(item['setId'], [])):
                 outcomes.append({'id': item['id'], 'status': 'skipped', 'sizeBytes': 0,
                                  'message': 'Kept: no other copy of this file is left.'})
-                progress['done'] += 1
+                advance()
                 continue
+            progress['currentId'] = item['id']
             recorded = None  # set only by the two branches below that move one item to the Trash
             try:
                 if item['method'] == 'delete':
-                    outcome = self._purge_outcome(item, expected, open_files(), progress['stop'].is_set)
+                    outcome = self._purge_outcome(item, expected, open_files(), progress['stop'].is_set, report)
                     if outcome.pop('retry', False):
                         retry[item['id']] = outcome['sizeBytes']
                     outcomes.append(outcome)
@@ -2108,9 +2196,8 @@ class StorageCleaner:
                                      'message': 'Moved to Trash.' if recorded else UNRECORDED_TRASH_MESSAGE})
             except (OSError, ValueError, subprocess.TimeoutExpired) as error:
                 outcomes.append({'id': item['id'], 'status': 'skipped' if isinstance(error, (FileExistsError, ValueError)) else 'failed',
-                                 'sizeBytes': 0, 'message': 'File changed, was in use, or could not be moved. Scan again.'})
-            progress['done'] += 1
-            progress['movedBytes'] = sum(entry['sizeBytes'] for entry in outcomes)
+                                 'sizeBytes': 0, 'message': kept_reason(error)})
+            advance()
         progress['state'] = 'finished'
         # A cache folder that could not be emptied completely stays in its check, with what is left, for another try.
         self._forget(plan.get('scanId'), {item['id'] for item in outcomes
@@ -2193,7 +2280,7 @@ class StorageCleaner:
     def _open_snapshot(self):
         return lsof_snapshot()
 
-    def _purge_outcome(self, item, expected, open_files, stopped=None):
+    def _purge_outcome(self, item, expected, open_files, stopped=None, report=None):
         """Empty one cache folder and describe what happened, in the words the done screen shows. retry is True when
         something is left that another run may delete (a failure, or the purge budget or a stop was reached)."""
         if open_files is None:
@@ -2202,7 +2289,8 @@ class StorageCleaner:
         if not self._in_home(item['path']):
             return {'id': item['id'], 'status': 'skipped', 'sizeBytes': 0,
                     'message': 'Only folders in your home folder are deleted.'}
-        tally = purge_unit(item['path'], expected, now=self.clock(), open_files=open_files, stopped=stopped)
+        tally = purge_unit(item['path'], expected, now=self.clock(), open_files=open_files, stopped=stopped,
+                           report=report)
         kept = tally['keptFresh'] + tally['keptOpen']
         retry = bool(tally['failed'] or tally.get('truncated'))
         if not tally['removed']:
@@ -2307,7 +2395,11 @@ class StorageCleaner:
             progress = self.executions.get(key)
             if progress is None:
                 raise FileNotFoundError('Cleanup is not running')
-            return {name: progress[name] for name in ('id', 'state', 'done', 'total', 'movedBytes', 'stopRequested')}
+            current = progress['currentBytes']
+            return {**{name: progress[name] for name in ('id', 'state', 'phase', 'done', 'total', 'stopRequested',
+                                                         'currentId')},
+                    'currentBytes': current, 'movedBytes': progress['movedBytes'] + current,
+                    'items': list(progress['items'])}
 
     def stop_execution(self, key):
         with self.lock:
@@ -2364,7 +2456,7 @@ class StorageCleaner:
         opened = set()
         for start in range(0, len(paths), chunk):
             batch = paths[start:start + chunk]
-            result = subprocess.run([executable, '-Fn', '--', *batch], stdout=subprocess.PIPE,
+            result = subprocess.run([executable, '-n', '-P', '-Fn', '--', *batch], stdout=subprocess.PIPE,
                                     stderr=subprocess.PIPE, shell=False, timeout=30, check=False,
                                     env={'PATH': '/usr/bin:/bin:/usr/sbin:/sbin', 'LANG': 'C'})
             if result.returncode not in (0, 1) or result.stderr:

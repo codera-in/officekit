@@ -1,0 +1,60 @@
+/* Review of 2026-12-21: one drop zone, calmer locked pages, room for long labels, readable status colours. */
+.srow.swrow>span.well:first-child{flex:none}
+/* Status text reads at 4.5:1 on its own tint */
+:root:not([data-theme=dark]){--ok:oklch(46% .12 150);--warn:oklch(50% .12 65)}
+/* A tip's detail sits under its name */
+.rlist .li.tip{align-items:flex-start;gap:8px}
+.li.tip>svg{flex:none;width:15px;height:15px;margin-top:2px;color:var(--ok)}
+.li.tip.warn>svg{color:var(--warn)}
+.li.tip b{display:block}
+.rlist .li.tip span{display:block;font:12.5px/18px var(--font);color:var(--ink-3)}
+/* Calculators: a wider form, and a control that drops under a label too long to share its row */
+.tool.calc{grid-template-columns:340px minmax(0,1fr)}
+.tool.calc .fld:is(:has(>.input.sel),:has(>.seg)){display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center}
+.tool.calc .fld:is(:has(>.input.sel),:has(>.seg))>:is(label,.lbl){flex:1 1 auto}
+.tool.calc .fld:is(:has(>.input.sel),:has(>.seg))>.help{flex:1 0 100%;order:3;margin:0}
+/* One drop zone: icon, words, an optional second choice, then the button */
+.drop .dz-alt{margin:0 0 0 auto;flex:none}
+.drop .dz-alt+.btn{margin-left:0}
+.drop .btn{flex:none}
+/* One width for tools with a single column, so the page does not jump from tool to tool */
+#v-tool .tool:not(.calc,.wide,.work,.dv-wide,.fi-batch,.fi-tools,[style*="max-width:none"]),
+#v-tool .tool.wide:is([style*="980px"],[style*="820px"]){max-width:900px!important}
+/* On a tool page the line above the tool already asks to activate */
+.win:has(#v-tool.on) #notice.pg-ask{display:none}
+.st-sum p{font-size:13px;margin-top:4px}
+.st-big{font:600 30px var(--display);letter-spacing:-.02em}
+/* The narrowest window: the System page keeps its side column inside the page */
+.tool .split[style*="1fr 300px"]{grid-template-columns:minmax(0,1fr) 300px!important}
+.tool .split .dash[style*="repeat(4"]{grid-template-columns:repeat(auto-fit,minmax(140px,1fr))!important}
+/* White on a deeper fill, in both themes */
+.pg-bi{background:oklch(50% .12 65)}
+[data-theme=dark] .badge.ps-need{background:oklch(50% .19 275);color:#fff}
+/* The list of changes under the prototype */
+#notes .rv-list li{margin:0 0 6px}
+.st-only{margin-top:12px}
+/* Beside a settings card the drop zone is narrow: its choices go under the words */
+.drop .di{flex:none}
+.fi-two .drop{flex-wrap:wrap;align-content:center;gap:14px 16px}
+.fi-two .drop>div{flex:1 1 calc(100% - 64px);min-width:0}
+.fi-two .drop :is(.dz-alt,.btn){order:2;margin-left:0}
+.fi-two .drop .dz-alt{order:3}
+.fi-two .drop .btn{margin-left:60px}
+/* System at the narrowest window: two and two, not three and one */
+.tool .split:has(>div>.dash)>div:first-child{container-type:inline-size}
+@container (max-width:600px){.tool .split .dash[style*="repeat(4"]{grid-template-columns:repeat(2,minmax(0,1fr))!important}}
+/* A long tool name shortens before it reaches the search field */
+.crumbs{flex:0 1 auto}
+.crumbs :is(a,.info,svg){flex:none}
+.crumbs b{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.tbar .search{flex:0 3 300px;min-width:150px;white-space:nowrap}
+.tbar .search .s-t{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.tbar .search :is(svg,.kcs){flex:none}
+/* Menu bar settings: rows line up with the card's heading */
+.mbw-list{margin:0 0 6px}
+.mbw-head{padding:4px 14px 4px 16px;border-radius:0}
+.mbw-in{padding-left:46px}
+/* Home tiles at the narrowest window keep their label on one line */
+.tile h3{white-space:nowrap}
+.tile h3 .r{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.answer-empty svg{display:block;margin:0 auto 8px}

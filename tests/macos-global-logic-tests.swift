@@ -56,20 +56,13 @@ struct MacOSGlobalLogicTests {
         require(globalPickerByteLabel(-5) == "0 B", "Negative sizes clamp to zero")
         require(globalPickerPixelLabel(width: 1226, height: 818) == "1226 × 818", "Pixel size uses a times sign")
         require(globalPickerImageCaption(width: 1226, height: 818, byteCount: 412_300, app: "OfficeKit", age: "now")
-                == "1226 × 818 · PNG · 412 KB · copied in OfficeKit, now", "The preview caption matches the approved mock")
+                == "Copied in OfficeKit just now · 1226 × 818 · 412 KB", "The caption says where, when and how large")
         require(globalPickerImageCaption(width: 10, height: 20, byteCount: 1_500, app: "", age: "3h")
-                == "10 × 20 · PNG · 2 KB · 3h", "A missing source app leaves only the age")
-        require(globalPickerImageCaption(width: 10, height: 20, byteCount: 1_500, app: "", age: "")
-                == "10 × 20 · PNG · 2 KB", "No source and no age end the caption at the size")
+                == "Copied 3h ago · 10 × 20 · 2 KB", "A missing source app leaves only the age")
         require(globalPickerSpaceTogglesLargeView(isOpen: false, searchText: "", selectedIsImage: true), "Space opens the larger view on an image row with nothing typed")
         require(!globalPickerSpaceTogglesLargeView(isOpen: false, searchText: "inv", selectedIsImage: true), "Space types a space once something is typed")
         require(!globalPickerSpaceTogglesLargeView(isOpen: false, searchText: "", selectedIsImage: false), "Space on a text row types a space")
         require(globalPickerSpaceTogglesLargeView(isOpen: true, searchText: "", selectedIsImage: true), "Space closes an open larger view")
-        require(globalPickerFooter(readOnly: false, hasImages: true)
-                == "↵ paste   space larger view   ⌘1–9 paste row   ⇥ filter   ⌘P pin   ⌘⌫ delete   esc close", "Image rows add the Space hint")
-        require(globalPickerFooter(readOnly: false, hasImages: false)
-                == "↵ paste   ⌘1–9 paste row   ⇥ filter   ⌘P pin   ⌘⌫ delete   esc close", "Without image rows the footer is unchanged")
-        require(globalPickerFooter(readOnly: true, hasImages: true) == "↵ paste   ⌘1–9 paste row   ⇥ filter   esc close", "A read-only tab keeps its short footer")
         var lru = GlobalPickerLRU(limit: 2)
         require(lru.touch("a").isEmpty && lru.touch("b").isEmpty, "The cache fills up to its limit")
         require(lru.touch("a").isEmpty && lru.keys == ["b", "a"], "Touching a key makes it the newest")
@@ -118,10 +111,6 @@ struct MacOSGlobalLogicTests {
         require(globalPickerFilter(items, query: "mail").map(\.id) == ["a"], "Filter matches subtitles")
         require(globalPickerFilter(items, query: "2m").map(\.id) == ["a"], "Filter matches badges")
         require(globalPickerFilter(items, query: "zzz").isEmpty, "Unmatched query yields nothing")
-        require(globalPickerMoveSelection(current: 0, delta: -1, count: 3) == 0, "Selection clamps at the top")
-        require(globalPickerMoveSelection(current: 2, delta: 1, count: 3) == 2, "Selection clamps at the bottom")
-        require(globalPickerMoveSelection(current: 1, delta: 1, count: 3) == 2, "Selection moves down")
-        require(globalPickerMoveSelection(current: 1, delta: 1, count: 0) == 0, "Empty list selects nothing")
         require(globalPickerQuickRow(forKey: "1", count: 3) == 0, "Command-1 is the first row")
         require(globalPickerQuickRow(forKey: "3", count: 3) == 2, "Command-3 is the third row")
         require(globalPickerQuickRow(forKey: "4", count: 3) == nil, "A number past the list does nothing")
@@ -205,13 +194,10 @@ struct MacOSGlobalLogicTests {
         ]
         require(globalPickerFilter(deskItems, query: "desk", ranked: true).map(\.id) == ["desktop-a", "app-desk"], "A desktop query puts Go to desktop rows first")
         require(globalPickerFilter(deskItems, query: "design", ranked: true).map(\.id) == ["app-design", "desktop-a"], "Other queries keep Go to desktop rows in their normal place")
-        require(globalPickerPanelHeight(style: "", rowCount: 0) == 464, "The standard panel keeps its fixed height")
-        require(globalPickerPanelHeight(style: "", rowCount: 50) == 464, "The standard panel never grows")
-        require(globalPickerPanelHeight(style: "launcher", rowCount: 0) == 220, "An empty launcher leaves room for the message")
-        require(globalPickerPanelHeight(style: "launcher", rowCount: 1) == 220, "One launcher row uses the minimum height")
-        require(globalPickerPanelHeight(style: "launcher", rowCount: 4) == 336, "The launcher grows with its rows")
-        require(globalPickerPanelHeight(style: "launcher", rowCount: 8) == 528, "Eight rows reach the maximum height")
-        require(globalPickerPanelHeight(style: "launcher", rowCount: 200) == 528, "The launcher stops growing at eight rows")
+        require(globalLauncherRowHeight == 46, "Picker rows are the prototype's 46 pt")
+        require(globalOutlineSymbol("doc.text.fill") == "doc.text", "Tool glyphs are drawn as outlines")
+        require(globalOutlineSymbol("person.fill.questionmark") == "person.questionmark", "A fill in the middle is dropped too")
+        require(globalOutlineSymbol("calendar") == "calendar", "An outline name is unchanged")
         require(globalPickerApplicationPath(fromIcon: "app:/Applications/Safari.app") == "/Applications/Safari.app", "App icons carry a path")
         require(globalPickerApplicationPath(fromIcon: "app:/Applications/Safari.app/../../etc/passwd") == nil, "Parent segments are rejected")
         require(globalPickerApplicationPath(fromIcon: "app:/Applications/Notes.txt") == nil, "Only .app bundles are accepted")
@@ -540,6 +526,26 @@ struct MacOSGlobalLogicTests {
         require(globalPickerDropOrder(unavailableFirst).map(\.id) == ["drop-0", "drop-1"], "Rows that fit stay above dimmed ones")
         require(globalPickerFilter(dropList!.items, query: "takes 1 file", ranked: true).map(\.id) == ["drop-1"], "The drop list filters on the reason too")
 
+        // A panel stays on the screen it opens on (review finding 2026-12-25): never under the Dock or off an edge.
+        let near = { (a: CGRect, b: CGRect) in abs(a.minX - b.minX) < 0.01 && abs(a.minY - b.minY) < 0.01 && abs(a.width - b.width) < 0.01 && abs(a.height - b.height) < 0.01 }
+        let inside = { (frame: CGRect, visible: CGRect) in visible.insetBy(dx: -0.01, dy: -0.01).contains(frame) }
+        let clipboard = CGSize(width: 800, height: 512), desk = CGRect(x: 0, y: 80, width: 1512, height: 870)
+        require(near(globalPanelFrame(size: clipboard, visible: desk), CGRect(x: 356, y: 177, width: 800, height: 512)), "On a roomy screen the top edge hangs 70% up, centred")
+        // 1024 × 640 with a menu bar and a Dock: 70% up leaves 382 pt for a 512 pt panel.
+        let short = CGRect(x: 0, y: 70, width: 1024, height: 546), onShort = globalPanelFrame(size: clipboard, visible: short)
+        require(inside(onShort, short), "A panel taller than the room under its top edge moves up, not under the Dock: \(onShort)")
+        require(onShort.size == clipboard && onShort.minY == 70 && onShort.midX == 512, "It keeps its size and sits on the bottom of the visible part")
+        let tiny = CGRect(x: 40, y: 0, width: 700, height: 420)
+        require(near(globalPanelFrame(size: clipboard, visible: tiny), tiny), "A panel larger than the screen is made as large as the screen")
+        let second = CGRect(x: -1280, y: 200, width: 1280, height: 500), onSecond = globalPanelFrame(size: CGSize(width: 720, height: 632), visible: second)
+        require(inside(onSecond, second) && onSecond.height == 500 && onSecond.midX == -640, "On a second screen left of the first, too: \(onSecond)")
+        require(globalPanelFrame(size: CGSize(width: 720, height: 200), visible: short).maxY < short.maxY, "A small panel is not pushed to the top")
+
+        // The Dictation tab searches transcripts, and its hint says so (1.0.190; lost in the redraw).
+        require(globalPickerPlaceholder(chip: "dictation", placeholder: "Search clipboard history") == "Search dictation", "The Dictation tab's hint is its own")
+        require(["all", "text", "image", "link", "pinned", ""].allSatisfy { globalPickerPlaceholder(chip: $0, placeholder: "Search clipboard history") == "Search clipboard history" }, "Every other tab keeps the panel's hint")
+
+        launcherLogicTests { require($0, $1) }
         print("macos-global-logic: all tests passed")
     }
 

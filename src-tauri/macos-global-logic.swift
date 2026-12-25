@@ -64,12 +64,31 @@ struct GlobalPickerItem: Equatable {
     let icon: String
     /// An image clip: the row shows a thumbnail, and selecting it shows the preview pane (approved mock 2026-12-09).
     var preview = false
+    // Launcher rows and tiles (approved mock 2026-12-22).
+    /// The name under a tile, where its group is shown too.
+    var short = ""
+    /// A snippet's text.
+    var detail = ""
+    /// The tool's drawing as SVG text from OfficeKit's own list; `"@name"` stands for a colour.
+    var art = ""
+    var recent = false
+    /// A name that opens part of another tool's page: found by typing it, left out of the full list.
+    var part = false
+    // Clipboard and Snippets (macos-launcher.swift, LauncherPreview).
+    /// The whole text with its line breaks, cut where the pane would never show it, and how long it really is.
+    var full = ""
+    var count = 0
 }
 
 // MARK: - Image rows (approved mock 2026-12-09)
 
 /// Panel action asking Rust for one image row's PNG.
 let globalPickerActionImage: Int32 = 5
+/// Press a widget, put one in or take it out, read them again ("shown" or "all"), and the city for the weather.
+let globalPickerActionWidget: Int32 = 6
+let globalPickerActionWidgetToggle: Int32 = 7
+let globalPickerActionWidgetsRead: Int32 = 8
+let globalPickerActionCity: Int32 = 9
 /// Largest PNG the panel accepts from Rust.
 let globalPickerMaxImageBytes = 6 * 1024 * 1024
 /// Thumbnails kept across openings (the history lists at most 100 clips), and full images kept at once.
@@ -89,26 +108,20 @@ func globalPickerPixelLabel(width: Int, height: Int) -> String {
     "\(width) × \(height)"
 }
 
-/// The line under the preview: "1226 × 818 · PNG · 412 KB · copied in OfficeKit, now".
+/// Where and when something was copied: "Copied in Mail 4m ago".
+func globalPickerSource(app: String, age: String) -> String {
+    (app.isEmpty ? "Copied" : "Copied in \(app)") + (age.isEmpty ? "" : age == "now" ? " just now" : " \(age) ago")
+}
+
+/// The line under a picture's preview: "Copied in OfficeKit just now · 1226 × 818 · 412 KB".
 func globalPickerImageCaption(width: Int, height: Int, byteCount: Int, app: String, age: String) -> String {
-    var parts = [globalPickerPixelLabel(width: width, height: height), "PNG", globalPickerByteLabel(byteCount)]
-    let source = app.isEmpty ? "" : "copied in \(app)"
-    let when = [source, age].filter { !$0.isEmpty }.joined(separator: ", ")
-    if !when.isEmpty { parts.append(when) }
-    return parts.joined(separator: " · ")
+    [globalPickerSource(app: app, age: age), globalPickerPixelLabel(width: width, height: height), globalPickerByteLabel(byteCount)].joined(separator: " · ")
 }
 
 /// Space opens or closes the larger view only when it cannot be meant as typing: the larger view is already open,
 /// or nothing is typed and an image row is selected. Otherwise it types a space in the search field.
 func globalPickerSpaceTogglesLargeView(isOpen: Bool, searchText: String, selectedIsImage: Bool) -> Bool {
     isOpen || (searchText.isEmpty && selectedIsImage)
-}
-
-/// Footer key hints for the clipboard and snippets panels; image rows add "space larger view".
-func globalPickerFooter(readOnly: Bool, hasImages: Bool) -> String {
-    if readOnly { return "↵ paste   ⌘1–9 paste row   ⇥ filter   esc close" }
-    let space = hasImages ? "space larger view   " : ""
-    return "↵ paste   \(space)⌘1–9 paste row   ⇥ filter   ⌘P pin   ⌘⌫ delete   esc close"
 }
 
 /// A small least-recently-used key order: `touch` returns the keys that fall out past the limit.
@@ -128,6 +141,26 @@ struct GlobalPickerLRU: Equatable {
     }
 
     mutating func remove(_ key: String) { keys.removeAll { $0 == key } }
+}
+
+/// How far up the visible part of the screen a panel's top edge hangs (launcher, clipboard, snippets).
+let globalPanelTopShare = 0.70
+
+/// Where a panel of `size` goes on a screen whose visible part (no menu bar, no Dock) is `visible`: centred, its top
+/// edge 70% up, so a growing panel grows downward. A panel too tall for the room under that edge moves up instead of
+/// going under the Dock, and one larger than the visible part is made as large as it (its list scrolls). Bottom-up points.
+func globalPanelFrame(size: CGSize, visible: CGRect) -> CGRect {
+    let width = min(size.width, visible.width), height = min(size.height, visible.height)
+    let top = visible.minY + visible.height * globalPanelTopShare
+    let x = min(max(visible.midX - width / 2, visible.minX), visible.maxX - width)
+    let y = min(max(top - height, visible.minY), visible.maxY - height)
+    return CGRect(x: x, y: y, width: width, height: height)
+}
+
+/// The search field's hint. Rust sends one for the whole panel and the tabs are switched here, so the Dictation tab,
+/// which searches transcripts and not clips, gets its own (as in 1.0.190).
+func globalPickerPlaceholder(chip: String, placeholder: String) -> String {
+    chip == "dictation" ? "Search dictation" : placeholder
 }
 
 /// Only copied text and links can be pinned from the clipboard panel; images, launcher rows and transcripts cannot.
@@ -168,6 +201,10 @@ struct GlobalPickerContent: Equatable {
     var readOnlyChips: [String] = []
     /// Set when the launcher shows the tools for files dropped on it: the line under the search field.
     var drop: GlobalPickerDrop? = nil
+    /// Launcher items shown as tiles while nothing was opened yet.
+    var start: [String] = []
+    /// The launcher's widgets; nil in every other panel.
+    var widgets: LauncherWidgetSet? = nil
 }
 
 /// The slim line over a launcher drop list: the dropped names, and "PDF · 2 files · 3.4 MB".
@@ -199,6 +236,8 @@ let globalPickerDropLineHeight = 30
 let globalPickerMaxItems = 1_000
 let globalPickerMaxChips = 12
 let globalPickerMaxFieldLength = 4_096
+let globalPickerMaxArtLength = 16_384
+let globalPickerMaxFullLength = 2_000
 
 private func clippedField(_ value: Any?) -> String {
     guard let text = value as? String else { return "" }
@@ -238,7 +277,14 @@ func globalPickerContent(fromJSON data: Data) -> GlobalPickerContent? {
             kind: clippedField(raw["kind"]),
             pinned: (raw["pinned"] as? Bool) ?? false,
             icon: clippedField(raw["icon"]),
-            preview: (raw["preview"] as? Bool) ?? false
+            preview: (raw["preview"] as? Bool) ?? false,
+            short: clippedField(raw["short"]),
+            detail: clippedField(raw["detail"]),
+            art: (raw["art"] as? String).flatMap { $0.count <= globalPickerMaxArtLength ? $0 : nil } ?? "",
+            recent: (raw["recent"] as? Bool) ?? false,
+            part: (raw["part"] as? Bool) ?? false,
+            full: String((raw["full"] as? String ?? "").prefix(globalPickerMaxFullLength)),
+            count: max(0, raw["count"] as? Int ?? 0)
         ))
     }
     var quick = GlobalQuickSwitches.all
@@ -268,11 +314,13 @@ func globalPickerContent(fromJSON data: Data) -> GlobalPickerContent? {
         initialChip: clippedField(object["initialChip"]),
         quickResults: quick,
         readOnlyChips: (object["readOnlyChips"] as? [String] ?? []).prefix(globalPickerMaxChips).map { clippedField($0) },
-        drop: drop
+        drop: drop,
+        start: (object["start"] as? [String] ?? []).prefix(16).map { clippedField($0) },
+        widgets: launcherWidgets(from: object["widgets"])
     )
 }
 
-/// Case-insensitive filter over title, subtitle and badge; an empty query keeps every item.
+/// Case-insensitive filter over title, subtitle, badge and the whole text; an empty query keeps every item.
 /// The chip "all" keeps everything, "pinned" keeps pinned rows, any other chip matches the kind.
 /// With `ranked`, a typed query orders matches: title prefix, then title contains, then other fields;
 /// ties keep the incoming order (which the caller uses for recency).
@@ -295,6 +343,7 @@ func globalPickerFilter(_ items: [GlobalPickerItem], query: String, chip: String
         return item.title.lowercased().contains(needle)
             || item.subtitle.lowercased().contains(needle)
             || item.badge.lowercased().contains(needle)
+            || item.full.lowercased().contains(needle)
     }
     guard ranked, !needle.isEmpty else { return matches }
     // "Go to desktop" rows come first only when the query is about desktops; otherwise they keep their place.
@@ -334,19 +383,8 @@ func globalShortcutLabel(keyCode: Int, modifierMask: Int) -> String {
     return label + (globalKeyNames[keyCode] ?? "Key \(keyCode)")
 }
 
-let globalLauncherMaxRows = 8
-let globalLauncherRowHeight = 48
-private let globalLauncherChromeHeight = 144
-private let globalLauncherMinHeight = 220
-private let globalStandardPanelHeight = 464
-
-/// Panel height: the standard panel is fixed; the launcher grows with its rows up to eight.
-func globalPickerPanelHeight(style: String, rowCount: Int) -> Int {
-    guard style == "launcher" else { return globalStandardPanelHeight }
-    let rows = min(max(rowCount, 0), globalLauncherMaxRows)
-    return max(globalLauncherMinHeight, globalLauncherChromeHeight + rows * globalLauncherRowHeight)
-}
-
+/// Rows in every panel: launcher, Clipboard and Snippets.
+let globalLauncherRowHeight = 46
 /// The .app bundle path inside an "app:<path>" icon reference, or nil when it is not a safe absolute path.
 func globalPickerApplicationPath(fromIcon icon: String) -> String? {
     guard icon.hasPrefix("app:") else { return nil }
@@ -391,6 +429,13 @@ private let globalToolSymbols: [String: String] = [
     "fa-user-tie": "person.crop.square.fill",
 ]
 
+/// The outline form of an SF Symbol name (prototype: flat stroke icons): "doc.text.fill" → "doc.text",
+/// "person.badge.shield.checkmark.fill" → "person.badge.shield.checkmark". Names without a fill part are unchanged.
+func globalOutlineSymbol(_ name: String) -> String {
+    let parts = name.split(separator: ".").filter { $0 != "fill" }
+    return parts.isEmpty ? name : parts.joined(separator: ".")
+}
+
 /// SF Symbol and colour family for a launcher tool row. `icon` is "tool" or
 /// "tool|<catalog icon>|<category>"; anything unknown keeps the wrench in the category colour.
 func globalToolGlyph(fromIcon icon: String) -> (symbol: String, tint: String) {
@@ -398,12 +443,6 @@ func globalToolGlyph(fromIcon icon: String) -> (symbol: String, tint: String) {
     let parts = icon.split(separator: "|", omittingEmptySubsequences: false).map(String.init)
     guard parts.count == 3, parts[0] == "tool" else { return (wrench, "indigo") }
     return (globalToolSymbols[parts[1]] ?? wrench, globalToolCategoryTints[parts[2]] ?? "indigo")
-}
-
-/// Next selected row for an arrow key, clamped to the list.
-func globalPickerMoveSelection(current: Int, delta: Int, count: Int) -> Int {
-    guard count > 0 else { return 0 }
-    return min(count - 1, max(0, current + delta))
 }
 
 /// Row for a Command-1 to Command-9 shortcut, or nil when the key is not a digit 1 to 9 or the list is shorter.
@@ -632,6 +671,10 @@ struct MenuDrawerModel: Equatable {
     var facts: [MenuDrawerLine] = []
     /// Grey text at the right of the footer ("Updates every 5 s").
     var footNote: String? = nil
+    /// How the item itself is drawn in the menu bar; nil shows `barText`.
+    var look: MenuBarLook? = nil
+    /// The item's face in its own colours, for the opened panel's header.
+    var face: String? = nil
 }
 
 /// The only System Settings panes a drawer can open: fixed names and addresses, nothing taken from the model.
@@ -639,7 +682,7 @@ let menuDrawerSettingsPanes: [String: (title: String, url: String)] = [
     "battery": ("Open Battery settings", "x-apple.systempreferences:com.apple.Battery-Settings.extension"),
     "bluetooth": ("Open Bluetooth settings", "x-apple.systempreferences:com.apple.BluetoothSettings"),
     "network": ("Open Network settings", "x-apple.systempreferences:com.apple.Network-Settings.extension"),
-    "accessibility": ("Open Accessibility settings", "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"),
+    "accessibility": ("Open System Settings", "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"),
     "keyboard": ("Open Keyboard settings", "x-apple.systempreferences:com.apple.Keyboard-Settings.extension"),
 ]
 
@@ -779,7 +822,9 @@ func menuDrawerModels(fromJSON data: Data) -> [MenuDrawerModel]? {
             note: menuDrawerText(drawer["note"], allowEmpty: false),
             meters: menuDrawerMeters(from: drawer["meters"]),
             facts: (drawer["facts"] as? [[String: Any]] ?? []).prefix(menuDrawerMaxFacts).compactMap(menuDrawerLine),
-            footNote: menuDrawerText(drawer["foot"], allowEmpty: false)
+            footNote: menuDrawerText(drawer["foot"], allowEmpty: false),
+            look: menuBarLook(id: id, from: drawer["look"]),
+            face: menuBarFace(drawer["face"])
         ))
     }
     return models

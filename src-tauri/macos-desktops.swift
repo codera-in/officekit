@@ -17,7 +17,7 @@ public typealias DesktopsReportCallback = @convention(c) () -> Void
 /// Returns 0 while the licence is Active and 1 when it is not; Rust then stops the item.
 public typealias DesktopsLicensedCallback = @convention(c) () -> Int32
 
-private let desktopsDrawerWidth: CGFloat = 320
+private let desktopsDrawerWidth = CGFloat(OfficeKitPanelSpec.Desktops.drawerWidth)
 
 /// Decodes the model Rust pushes. Only `officekit_desktops_update` uses it, on the main thread.
 private let desktopsDecoder = JSONDecoder()
@@ -330,14 +330,15 @@ private final class DesktopRowAreaView: NSView {
     }
 }
 
-/// A colour circle for a swatch. The chosen one has a ring drawn inside it.
+/// A colour circle for a swatch (prototype `.mb-cols`: 16 pt). The chosen one has a ring 2 pt outside it.
 private func swatchImage(color: NSColor, chosen: Bool) -> NSImage {
-    NSImage(size: NSSize(width: 18, height: 18), flipped: false) { rect in
+    let swatch = CGFloat(OfficeKitPanelSpec.Desktops.swatch)
+    return NSImage(size: NSSize(width: swatch + 6, height: swatch + 6), flipped: false) { rect in
         color.setFill()
-        NSBezierPath(ovalIn: rect.insetBy(dx: 2, dy: 2)).fill()
+        NSBezierPath(ovalIn: rect.insetBy(dx: 3, dy: 3)).fill()
         if chosen {
-            NSColor.labelColor.setStroke()
-            let ring = NSBezierPath(ovalIn: rect.insetBy(dx: 0.5, dy: 0.5))
+            NSColor.secondaryLabelColor.setStroke()
+            let ring = NSBezierPath(ovalIn: rect.insetBy(dx: 0.75, dy: 0.75))
             ring.lineWidth = 1.5
             ring.stroke()
         }
@@ -435,15 +436,16 @@ private final class DesktopBannerController {
     }
 
     private func bannerContent(_ item: DesktopBannerItem) -> NSView {
-        let dot = DesktopDotView(size: 14)
+        let dot = DesktopDotView(size: CGFloat(OfficeKitPanelSpec.Desktops.bannerDot))
         dot.fill = item.isFullscreen ? nil : desktopsColor(item.color)
 
         let name = NSTextField(labelWithString: item.name)
-        name.font = .systemFont(ofSize: 26, weight: .bold)
+        // Prototype `#mb-banner`: 22 pt semibold, a 12 pt subtitle in the faint ink, 14 × 22 pt padding.
+        name.font = .systemFont(ofSize: CGFloat(OfficeKitPanelSpec.Desktops.bannerFont), weight: .semibold)
         name.lineBreakMode = .byTruncatingTail
         name.maximumNumberOfLines = 1
         let subtitle = NSTextField(labelWithString: item.subtitle)
-        subtitle.font = .systemFont(ofSize: 12, weight: .semibold)
+        subtitle.font = .systemFont(ofSize: 12)
         subtitle.textColor = .secondaryLabelColor
         let text = NSStackView(views: [name, subtitle])
         text.orientation = .vertical
@@ -453,8 +455,8 @@ private final class DesktopBannerController {
         let row = NSStackView(views: [dot, text])
         row.orientation = .horizontal
         row.alignment = .centerY
-        row.spacing = 12
-        row.edgeInsets = NSEdgeInsets(top: 16, left: 24, bottom: 16, right: 24)
+        row.spacing = 10
+        row.edgeInsets = NSEdgeInsets(top: 14, left: 22, bottom: 14, right: 22)
         row.translatesAutoresizingMaskIntoConstraints = false
 
         let card = NSVisualEffectView()
@@ -462,8 +464,9 @@ private final class DesktopBannerController {
         card.blendingMode = .behindWindow
         card.state = .active
         card.wantsLayer = true
-        card.layer?.cornerRadius = 16
+        card.layer?.cornerRadius = CGFloat(OfficeKitPanelSpec.Desktops.bannerRadius)
         card.layer?.masksToBounds = true
+        card.maskImage = OfficeKitGlassBackground.roundedMask(radius: CGFloat(OfficeKitPanelSpec.Desktops.bannerRadius))
         card.addSubview(row)
         NSLayoutConstraint.activate([
             row.leadingAnchor.constraint(equalTo: card.leadingAnchor),
@@ -521,6 +524,7 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
     private var spaceObserver: NSObjectProtocol?
     private var model: DesktopsModel?
     private var popover: NSPopover?
+    private let outsideClicks = OutsideClicks()
     private var drawerController: NSViewController?
     /// The desktop whose name is being edited, if any. A model push does not rebuild the drawer meanwhile.
     private var editingUUID: String?
@@ -586,7 +590,7 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
 
     /// Reads Accessibility and the shortcut states. They change rarely, so they are not read on each space change.
     func readSettings() {
-        accessibility = AXIsProcessTrusted()
+        accessibility = officekitMayControl()
         shortcuts = symbolicHotkeyStates(DesktopsReader.hotkeys())
     }
 
@@ -717,6 +721,8 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
             return
         }
         guard let button = item?.button else { return }
+        // A stats drawer or Quick controls may be open: a press on this item is not a press outside them.
+        MenuBarPanels.shared.opening("desktops") { [weak self] in self?.closePopover() }
         // A fresh read on open picks up accessibility and shortcut changes made outside OfficeKit.
         readSettings()
         sendReport()
@@ -728,9 +734,10 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
         popover.delegate = self
         popover.contentViewController = controller
         popover.contentSize = NSSize(width: desktopsDrawerWidth, height: drawerHeight(for: view))
-        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        popover.showUnderMenuBar(button)
         self.popover = popover
         drawerController = controller
+        outsideClicks.watch(anchor: button.window?.frame) { [weak self] in self?.closePopover() }
     }
 
     private func closePopover() {
@@ -747,6 +754,10 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
     }
 
     func popoverDidClose(_ notification: Notification) {
+        // A close reported after the drawer was opened again is the old popover's: the new one stays as it is.
+        if let closed = notification.object as? NSPopover, let current = popover, closed !== current { return }
+        outsideClicks.stop()
+        MenuBarPanels.shared.closed("desktops")
         popover = nil
         drawerController = nil
         editingUUID = nil
@@ -802,8 +813,8 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
             // The in-text "Report this" link: opens Help & feedback with the macOS version filled in.
             let report = ClosureButton(title: "Report this", handler: { [weak self] in self?.reportCallback?() })
             report.isBordered = false
-            report.font = .systemFont(ofSize: 11)
-            report.contentTintColor = .controlAccentColor
+            report.font = .systemFont(ofSize: 12)
+            report.contentTintColor = OfficeKitGlassInk.link
             report.setAccessibilityLabel("Report this to OfficeKit support")
             stack.addArrangedSubview(report)
         } else {
@@ -831,7 +842,7 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
             stack.addArrangedSubview(separator())
             // Wraps instead of cutting off "rename it." at the drawer's width.
             let footer = wrapped("Names and colours stay on this Mac. Double-click a name to rename it.", color: .secondaryLabelColor)
-            footer.font = .systemFont(ofSize: 10)
+            footer.font = .systemFont(ofSize: CGFloat(OfficeKitPanelSpec.Desktops.captionFont))
             stack.addArrangedSubview(footer)
         }
         return wrapDrawer(stack)
@@ -841,16 +852,15 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
     /// The scroll view takes the popover's size; the content keeps its own full height.
     private func wrapDrawer(_ stack: NSStackView) -> NSView {
         stack.edgeInsets = NSEdgeInsets(top: 12, left: 14, bottom: 12, right: 14)
+        desktopsFillWidth(stack)
         let visible = (item?.button?.window?.screen ?? NSScreen.main)?.visibleFrame.height ?? .greatestFiniteMagnitude
         return desktopsWrapDrawer(stack, width: desktopsDrawerWidth, visibleScreenHeight: visible)
     }
 
     private func headerRow(title: String, subtitle: String) -> NSView {
-        let stack = NSStackView(views: [label(title, size: 13, weight: .semibold), label(subtitle, size: 11, color: .secondaryLabelColor)])
-        stack.orientation = .horizontal
-        stack.alignment = .firstBaseline
-        stack.spacing = 6
-        return stack
+        let row = desktopsRow([label(title, size: 13, weight: .semibold)], trailing: [label(subtitle, size: 11, color: .secondaryLabelColor)])
+        row.alignment = .firstBaseline
+        return row
     }
 
     /// One desktop: dot, name (a click goes to it, a double-click renames it), the ⌃N hint, then Go to,
@@ -870,7 +880,7 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
             let name = DesktopNameButton(title: space.name, handler: canGo ? { [weak self] in self?.goTo(number) } : nil)
             name.isBordered = false
             name.alignment = .left
-            name.font = .systemFont(ofSize: 12, weight: space.current ? .semibold : .regular)
+            name.font = .systemFont(ofSize: CGFloat(OfficeKitPanelSpec.Desktops.nameFont), weight: space.current ? .semibold : .regular)
             (name.cell as? NSButtonCell)?.lineBreakMode = .byTruncatingTail
             name.setContentHuggingPriority(.defaultLow, for: .horizontal)
             name.onRename = { [weak self] in self?.beginRename(space.uuid) }
@@ -889,7 +899,7 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
             let name = DesktopNameButton(title: space.name, handler: canGoFull ? { [weak self] in self?.goToFullscreen(uuid) } : nil)
             name.isBordered = false
             name.alignment = .left
-            name.font = .systemFont(ofSize: 12, weight: space.current ? .semibold : .regular)
+            name.font = .systemFont(ofSize: CGFloat(OfficeKitPanelSpec.Desktops.nameFont), weight: space.current ? .semibold : .regular)
             (name.cell as? NSButtonCell)?.lineBreakMode = .byTruncatingTail
             name.setContentHuggingPriority(.defaultLow, for: .horizontal)
             name.setAccessibilityLabel("Full-screen app: \(space.name)")
@@ -902,19 +912,21 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
         nameStack.spacing = 0
         let isNew = space.uuid == newDesktopUUID && space.kind == .user
         if space.kind == .fullscreen {
-            nameStack.addArrangedSubview(label("Full-screen app", size: 10, color: .secondaryLabelColor))
+            nameStack.addArrangedSubview(label("Full-screen app", size: CGFloat(OfficeKitPanelSpec.Desktops.captionFont), color: .secondaryLabelColor))
         } else if isNew && !space.current {
-            nameStack.addArrangedSubview(label("New · double-click to name it", size: 10, color: .secondaryLabelColor))
+            nameStack.addArrangedSubview(label("New · double-click to name it", size: CGFloat(OfficeKitPanelSpec.Desktops.captionFont), color: .secondaryLabelColor))
         } else if space.current {
-            nameStack.addArrangedSubview(label("Current desktop", size: 10, color: .secondaryLabelColor))
+            nameStack.addArrangedSubview(label("Current desktop", size: CGFloat(OfficeKitPanelSpec.Desktops.captionFont), color: .secondaryLabelColor))
         }
 
         var trailing: [NSView] = []
         if numbered {
-            trailing.append(clickForwarding(label("⌃\(number)", size: 11, color: .secondaryLabelColor), to: nameButton))
+            let shortcut = label("⌃\(number)", size: 11, color: .secondaryLabelColor)
+            shortcut.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
+            trailing.append(clickForwarding(shortcut, to: nameButton))
         }
         if space.current {
-            trailing.append(label("✓ Here", size: 11, weight: .semibold))
+            trailing.append(label("✓ Here", size: 11.5, weight: .semibold))
         } else if space.kind == .fullscreen {
             let uuid = space.uuid
             trailing.append(goToButton(name: space.name, enabled: model.accessibility) { [weak self] in self?.goToFullscreen(uuid) })
@@ -925,10 +937,9 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
                 trailing.append(label(state == .changed ? "Shortcut changed" : "Shortcut off", size: 11, color: .secondaryLabelColor))
             }
         }
-        let row = NSStackView(views: [clickForwarding(dot, to: nameButton), nameStack] + trailing)
-        row.orientation = .horizontal
-        row.alignment = .centerY
-        row.spacing = 8
+        let row = desktopsRow([clickForwarding(dot, to: nameButton), nameStack], trailing: trailing)
+        // Prototype `.mb-desk`: rows at least 32 pt tall.
+        row.heightAnchor.constraint(greaterThanOrEqualToConstant: CGFloat(OfficeKitPanelSpec.Desktops.rowHeight)).isActive = true
         if isNew && !space.current {
             let outlined = DesktopNewOutlineView()
             pin(row, to: outlined)
@@ -937,8 +948,9 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
         guard space.current else { return row }
         let tinted = NSView()
         tinted.wantsLayer = true
-        tinted.layer?.cornerRadius = 6
-        tinted.layer?.backgroundColor = NSColor.controlAccentColor.withAlphaComponent(0.10).cgColor
+        // Prototype `.mb-desk.cur`: the accent wash, 7 pt corners.
+        tinted.layer?.cornerRadius = CGFloat(OfficeKitPanelSpec.Desktops.rowRadius)
+        tinted.layer?.backgroundColor = officeKitGlassCGColor(OfficeKitGlassInk.accentSoft, in: tinted)
         pin(row, to: tinted)
         return tinted
     }
@@ -956,10 +968,10 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
     private func goToButton(name: String, enabled: Bool, action: @escaping () -> Void) -> NSView {
         let button = ClosureButton(title: "Go to", handler: action)
         button.isBordered = false
-        button.font = .systemFont(ofSize: 11, weight: .medium)
-        button.contentTintColor = enabled ? .controlAccentColor : .tertiaryLabelColor
+        button.font = .systemFont(ofSize: 12, weight: .medium)
+        button.contentTintColor = enabled ? OfficeKitGlassInk.link : .tertiaryLabelColor
         button.isEnabled = enabled
-        button.toolTip = enabled ? nil : "Needs Accessibility access"
+        button.toolTip = enabled ? nil : "Needs App control"
         button.setAccessibilityLabel("Go to \(name)")
         return button
     }
@@ -1001,18 +1013,15 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
     private func newDesktopLink(enabled: Bool) -> NSView {
         let link = ClosureButton(title: addingDesktop ? "Adding a desktop…" : "New desktop", handler: { [weak self] in self?.addDesktop() })
         link.isBordered = false
-        link.font = .systemFont(ofSize: 12)
-        link.image = NSImage(systemSymbolName: "plus.circle", accessibilityDescription: nil)
+        link.font = .systemFont(ofSize: 12.5)
+        link.image = NSImage(systemSymbolName: "plus", accessibilityDescription: nil)
         link.imagePosition = .imageLeading
         link.alignment = .left
-        link.contentTintColor = enabled ? .controlAccentColor : .tertiaryLabelColor
+        link.contentTintColor = enabled ? OfficeKitGlassInk.link : .tertiaryLabelColor
         link.isEnabled = enabled && !addingDesktop
-        link.toolTip = enabled ? "Adds a desktop through Mission Control" : "Needs Accessibility access"
+        link.toolTip = enabled ? "Adds a desktop through Mission Control" : "Needs App control"
         link.setAccessibilityLabel("New desktop")
-        let row = NSStackView(views: [link])
-        row.orientation = .horizontal
-        row.alignment = .centerY
-        return row
+        return desktopsRow([link])
     }
 
     /// New desktop: presses Mission Control's +, then reads the list again and outlines the desktop that
@@ -1110,10 +1119,10 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
             return nil
         case .accessibility:
             return card([
-                label("Allow Accessibility to use Go to", size: 12, weight: .semibold),
-                wrapped("OfficeKit goes to a desktop by pressing ⌃1–⌃9 for you. macOS allows that only with Accessibility access."),
+                label("Allow App control to use Go to", size: 12, weight: .semibold),
+                wrapped("OfficeKit goes to a desktop by pressing ⌃1–⌃9 for you. macOS asks for your permission first."),
                 wrapped("Naming, colours and the banner work without it. OfficeKit checks again when you come back.", color: .secondaryLabelColor),
-                settingsButton(title: "Open Accessibility settings", pane: "accessibility"),
+                settingsButton(title: "Open System Settings", pane: "accessibility"),
             ])
         case let .shortcuts(off, changed):
             var views: [NSView] = []
@@ -1145,11 +1154,7 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
         text.orientation = .vertical
         text.alignment = .leading
         text.spacing = 0
-        let row = NSStackView(views: [text, toggle])
-        row.orientation = .horizontal
-        row.alignment = .centerY
-        row.spacing = 8
-        return row
+        return desktopsRow([text], trailing: [toggle])
     }
 
     // MARK: Rename
@@ -1299,9 +1304,12 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
         stack.alignment = .width
         stack.spacing = 6
         stack.edgeInsets = NSEdgeInsets(top: 8, left: 10, bottom: 8, right: 10)
+        for case let field as NSTextField in views { field.preferredMaxLayoutWidth = desktopsDrawerWidth - 48 }
+        desktopsFillWidth(stack)
         stack.wantsLayer = true
-        stack.layer?.cornerRadius = 8
-        stack.layer?.backgroundColor = NSColor.controlAccentColor.withAlphaComponent(0.10).cgColor
+        // Prototype `.mb-dcard`: 10 pt corners.
+        stack.layer?.cornerRadius = 10
+        stack.layer?.backgroundColor = officeKitGlassCGColor(OfficeKitGlassInk.accentSoft, in: stack)
         return stack
     }
 
@@ -1323,7 +1331,7 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
 private func desktopsPressControlDigit(_ index: Int) -> Int32 {
     let outcome = desktopsGoToOutcome(
         index: index,
-        trusted: AXIsProcessTrusted(),
+        trusted: officekitMayControl(),
         shortcutStates: { symbolicHotkeyStates(DesktopsReader.hotkeys()) }
     )
     guard outcome == 0 else { return outcome }
@@ -1373,7 +1381,7 @@ private func desktopsPressEscape() {
 /// Escape is pressed only while Mission Control is showing, so it never reaches another app.
 /// Main thread only.
 private func desktopsPressAddDesktop(_ done: @escaping (Bool) -> Void) {
-    guard AXIsProcessTrusted(),
+    guard officekitMayControl(),
           let dockApp = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").first else {
         done(false)
         return
@@ -1408,10 +1416,11 @@ private func desktopsPressAddDesktop(_ done: @escaping (Bool) -> Void) {
 /// Draws the dashed accent outline round the desktop New desktop just added.
 private final class DesktopNewOutlineView: NSView {
     override func draw(_ dirtyRect: NSRect) {
-        let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 6, yRadius: 6)
-        path.setLineDash([3, 2], count: 2, phase: 0)
+        // Prototype `.mb-desk.new`: a 1 pt accent outline, 7 pt corners.
+        let radius = CGFloat(OfficeKitPanelSpec.Desktops.rowRadius)
+        let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: radius, yRadius: radius)
         path.lineWidth = 1
-        NSColor.controlAccentColor.setStroke()
+        OfficeKitGlassInk.accentFill.setStroke()
         path.stroke()
     }
 }
@@ -1422,7 +1431,7 @@ private final class DesktopNewOutlineView: NSView {
 /// a Move a space shortcut that is off. Main thread only (AppKit and the space list).
 private func desktopsGoToFullscreen(_ uuid: String) -> Int32 {
     let displays = DesktopsReader.snapshot()?.displays ?? []
-    guard AXIsProcessTrusted() else { return 2 }
+    guard officekitMayControl() else { return 2 }
     guard let owner = desktopsFullscreenOwner(uuid: uuid, in: displays),
           let display = displays.first(where: { $0.spaces.contains { $0.uuid.caseInsensitiveCompare(uuid) == .orderedSame } }),
           let pid = desktopsOwnerPID(owner), let app = NSRunningApplication(processIdentifier: pid) else { return 6 }

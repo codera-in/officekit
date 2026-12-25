@@ -30,7 +30,7 @@ class NetworkDiagnostics:
     LATENCY_STATS = re.compile(
         r"(?m)^(?:round-trip|rtt) min/avg/max/(?:stddev|mdev) = "
         r"([0-9]+(?:\.[0-9]+)?)/([0-9]+(?:\.[0-9]+)?)/([0-9]+(?:\.[0-9]+)?)/"
-        r"([0-9]+(?:\.[0-9]+)?) ms\s*$"
+        r"([0-9]+(?:\.[0-9]+)?|-?nan) ms\s*$"
     )
     PERMISSION_MARKERS = (
         "operation not permitted",
@@ -126,6 +126,9 @@ class NetworkDiagnostics:
         latency = None
         if packets_received > 0 and latency_match is not None:
             minimum, average, maximum, deviation = (float(latency_match.group(index)) for index in range(1, 5))
+            # macOS ping prints nan when equal times round its variance just below zero.
+            if math.isnan(deviation):
+                deviation = 0.0
             if all(math.isfinite(value) for value in (minimum, average, maximum, deviation)) and minimum <= average <= maximum:
                 # Jitter is ping's own standard deviation of the round-trip times.
                 latency = {"min": minimum, "avg": average, "max": maximum, "stddev": deviation}

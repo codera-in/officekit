@@ -1,11 +1,13 @@
 // Copy text (OCR), owner-approved mock 2026-12-13: the shared client (officekit-image-text.js), the Screenshot
 // editor's Copy text tool (officekit-screenshot-text.js), Images › Image to text, and the markup that wires them.
+// Both modules run whole in the app bundle (scripts/build-app-ui.mjs imageCodeSource and screenshotEditorSource); the
+// editor's markup is ui/wire/screenshot.js and the Image to text page is ui/wire/images.js.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
 
-const html = fs.readFileSync('index.html', 'utf8');
+const html = fs.readFileSync('legacy/index.html', 'utf8');
 const clientSource = fs.readFileSync('assets/officekit-image-text.js', 'utf8');
 const toolSource = fs.readFileSync('assets/officekit-screenshot-text.js', 'utf8');
 const plain = value => JSON.parse(JSON.stringify(value));
@@ -72,11 +74,11 @@ test('readImageText refuses an empty or oversized image before any request', asy
   const { client } = loadClient();
   let calls = 0;
   const fetch = async () => { calls += 1; return reply(200, result()); };
-  await assert.rejects(client.readImageText(png('a.png', 0), fetch), /up to 64 MiB/);
-  await assert.rejects(client.readImageText('not a blob', fetch), /up to 64 MiB/);
+  await assert.rejects(client.readImageText(png('a.png', 0), fetch), /up to 64 MB\./);
+  await assert.rejects(client.readImageText('not a blob', fetch), /up to 64 MB\./);
   const huge = { size: 64 * 1024 * 1024 + 1 };
   Object.setPrototypeOf(huge, Blob.prototype);
-  await assert.rejects(client.readImageText(huge, fetch), /up to 64 MiB/);
+  await assert.rejects(client.readImageText(huge, fetch), /up to 64 MB\./);
   assert.equal(calls, 0);
 });
 
@@ -407,119 +409,80 @@ test('a clipboard failure is reported, not thrown', async () => {
   assert.equal(calls.status.at(-1), 'Clipboard access failed.');
 });
 
-// ---- markup and wiring ----
+// ---- markup and wiring in the new UI ----
 
-function section(start, end) {
-  const from = html.indexOf(start);
+// The editor's markup is ui/wire/screenshot.js's template (1.0.190's ids in the prototype's look). It is cut out of the
+// file and built here with a stand-in icon, so the tests read the HTML the page gets.
+const wire = fs.readFileSync('ui/wire/screenshot.js', 'utf8');
+const markup = (() => {
+  const from = wire.indexOf('  const rail='), to = wire.indexOf('</section>`;', from);
+  assert.ok(from >= 0 && to > from, 'the editor markup is in ui/wire/screenshot.js');
+  return vm.runInNewContext(`${wire.slice(from, to)}</section>\`;MARKUP`, { ico: name => `<svg data-icon="${name}"></svg>` });
+})();
+
+function section(source, start, end) {
+  const from = source.indexOf(start);
   assert.ok(from >= 0, `missing ${start}`);
-  return html.slice(from, html.indexOf(end, from) + end.length);
+  return source.slice(from, source.indexOf(end, from) + end.length);
 }
 
-test('the rail ends with Copy text after Frame, with the scan-frame icon and its G tip', () => {
-  const rail = section('id="screenshot-toolbar"', '</nav>');
+test('the rail ends with Copy text after Frame, with the scan icon and its G tip', () => {
+  const rail = section(markup, 'id="screenshot-toolbar"', '</nav>');
   const ids = [...rail.matchAll(/<button[^>]*id="(screenshot-tool-[a-z-]+)"/g)].map(match => match[1]);
   assert.deepEqual(ids.slice(-2), ['screenshot-tool-frame', 'screenshot-tool-copy-text']);
-  const button = section('<button type="button" id="screenshot-tool-copy-text"', '</button>');
+  const button = section(markup, '<button type="button" id="screenshot-tool-copy-text"', '</button>');
   assert.match(button, /aria-label="Copy text"/);
-  assert.match(button, /data-tip="Copy text · G"/);
-  assert.match(button, /class="ok-icon-scan-text"[^>]*aria-hidden="true"/);
+  assert.match(button, /title="Copy text · G"/);
+  assert.match(button, /data-icon="scan"/);
   assert.doesNotMatch(button, /data-screenshot-tool=/, 'it is not a drawing tool');
 });
 
 test('the strip, the dock group and the shortcut sheet carry Copy text', () => {
-  assert.match(section('<span id="screenshot-strip-text"', '</span>\n'), /id="screenshot-strip-text"[^>]*hidden/);
-  assert.match(html, /id="screenshot-text-summary"[^>]*role="status"/);
-  const group = section('<div id="screenshot-text-actions"', '</div>');
-  assert.match(group, /hidden/);
-  assert.match(group, /id="screenshot-copy-text-button"[^>]*btn-primary[^>]*>Copy text</);
-  const sheet = section('id="screenshot-shortcuts"', '</dialog>');
-  assert.match(sheet, /<kbd>G<\/kbd><\/dt><dd>Copy text/);
+  assert.match(markup, /<span id="screenshot-strip-text"[^>]*hidden>/);
+  assert.match(markup, /id="screenshot-text-summary"[^>]*role="status"/);
+  const group = section(markup, '<div id="screenshot-text-actions"', '</div>');
+  assert.match(group, /^<div id="screenshot-text-actions" hidden>/);
+  assert.match(group, /id="screenshot-copy-text-button" class="btn primary"[^>]*disabled>Copy text</);
+  const sheet = section(markup, 'id="screenshot-shortcuts"', '</dialog>');
+  assert.match(sheet, /<dt><span class="kc">G<\/span><\/dt><dd>Copy text/);
   // G is free: no other editor shortcut claims it.
-  assert.equal((sheet.match(/<kbd>G<\/kbd>/g) || []).length, 1);
-});
-
-test('the scripts load in order and ship with the UI', () => {
-  const at = name => html.indexOf(`<script src="./assets/${name}"></script>`);
-  assert.ok(at('officekit-image-text.js') > at('officekit-results.js'));
-  assert.ok(at('officekit-image-text.js') < at('officekit-slice-image.js'));
-  assert.ok(at('officekit-screenshot-text.js') > at('officekit-screenshot-autocrop.js'));
-  const build = fs.readFileSync('scripts/build-ui-assets.mjs', 'utf8');
-  for (const name of ['officekit-image-text.js', 'officekit-screenshot-text.js']) {
-    assert.ok(build.includes(`copyFile(path.join(resolvedRoot, 'assets', '${name}'), path.join(stage, '${name}'))`), `the build copies ${name}`);
-    assert.ok(fs.existsSync(`dist-ui/assets/${name}`), `${name} is in dist-ui`);
-    assert.equal(fs.readFileSync(`dist-ui/assets/${name}`, 'utf8'), fs.readFileSync(`assets/${name}`, 'utf8'), `${name} is current in dist-ui`);
-  }
+  assert.equal((sheet.match(/<span class="kc">G<\/span>/g) || []).length, 1);
 });
 
 // ARCH-3: the client checks replies against the same limits the route enforces.
 test('the client limits match the Python engine and route', () => {
-  const client = fs.readFileSync('assets/officekit-image-text.js', 'utf8');
   const ocr = fs.readFileSync('officekit/engines/engine_macos_ocr.py', 'utf8');
   const value = (source, pattern) => {
     const match = source.match(pattern);
     assert.ok(match, `found ${pattern}`);
     return Function(`return (${match[1].replace(/_/g, '')});`)();
   };
-  assert.equal(value(client, /MAX_LINES = ([\d_]+);/), value(ocr, /^MAX_OCR_OBSERVATIONS = ([\d_]+)/m));
-  assert.equal(value(client, /MAX_LINE_LENGTH = ([\d_]+);/), value(ocr, /^MAX_OCR_LINE_LENGTH = ([\d_]+)/m));
-  assert.equal(value(client, /MAX_TEXT_BYTES = ([\d_ *]+);/), value(ocr, /^MAX_OCR_TEXT_BYTES = ([\d_ *]+)/m));
+  assert.equal(value(clientSource, /MAX_LINES = ([\d_]+);/), value(ocr, /^MAX_OCR_OBSERVATIONS = ([\d_]+)/m));
+  assert.equal(value(clientSource, /MAX_LINE_LENGTH = ([\d_]+);/), value(ocr, /^MAX_OCR_LINE_LENGTH = ([\d_]+)/m));
+  assert.equal(value(clientSource, /MAX_TEXT_BYTES = ([\d_ *]+);/), value(ocr, /^MAX_OCR_TEXT_BYTES = ([\d_ *]+)/m));
   const route = fs.readFileSync('officekit/routes/image.py', 'utf8');
-  assert.match(route, /64 MiB input limit/);
-  assert.equal(value(client, /MAX_IMAGE_BYTES = ([\d_ *]+);/), 64 * 1024 * 1024);
+  assert.match(route, /64 MB input limit/);
+  assert.match(route, /^MAX_UPLOAD_BYTES = MAX_API_UPLOAD_BYTES$/m);
+  assert.equal(value(fs.readFileSync('officekit/routes/common.py', 'utf8'), /^MAX_API_UPLOAD_BYTES = ([\d_ *]+)$/m), 64 * 1024 * 1024);
+  assert.equal(value(clientSource, /MAX_IMAGE_BYTES = ([\d_ *]+);/), 64 * 1024 * 1024);
 });
 
+// The editor's page code ships from legacy/index.html (scripts/build-app-ui.mjs screenshotEditorSource).
 test('choosing any other tool or Remove background ends Copy text', () => {
-  assert.match(section('function officekitScreenshotSetTool(tool) {', '\n'), /officekitScreenshotSetTool/);
   assert.match(html, /function officekitScreenshotSetTool\(tool\) \{\n\s+if \(window\.officekitScreenshotCopyText\?\.state\?\.active\) window\.officekitScreenshotCopyText\.deactivate\(\);/);
   assert.match(fs.readFileSync('assets/officekit-screenshot-remove-bg.js', 'utf8'), /officekitScreenshotCopyText\?\.state\?\.active\) root\.officekitScreenshotCopyText\.deactivate\(\)/);
 });
 
-test('the scan-frame icon is available to catalogue entries and the text is never logged', () => {
-  const css = fs.readFileSync('assets/officekit.input.css', 'utf8');
-  assert.match(css, /\.fa-solid\.ok-scan-text::before \{[\s\S]*mask: url\("data:image\/svg\+xml,/);
+test('the read text is never logged', () => {
   for (const source of [clientSource, toolSource]) assert.doesNotMatch(source, /console\.(log|info|debug|warn|error)/);
 });
 
 // ---- Images › Image to text ----
 
-// Loads the Images slice the way tests/image-tools-ui.test.mjs does: the shell's extension hook, then the slice.
-function loadImages() {
-  const hook = html.match(/\/\/ officekit-extensions:start[\s\S]*?\/\/ officekit-extensions:end/)?.[0];
-  assert.ok(hook);
-  const window = { addEventListener() {}, location: { hash: '' } };
-  const context = { window, OFFICEKIT_TOOL_DESTINATIONS: {}, FormData, Blob, TextEncoder, atob, console, URL: { createObjectURL: () => 'blob:x', revokeObjectURL() {} } };
-  vm.createContext(context);
-  vm.runInContext(`${hook}\n${fs.readFileSync('assets/officekit-slice-image.js', 'utf8')}`, context);
-  return window.OfficeKitImageTools;
-}
-
-const markupText = markup => (typeof markup === 'string' ? markup : markup.value);
-const counted = markup => (markupText(markup).match(/<(button|label)\b[^>]*>/g) || [])
-  .filter(tag => !/class="[^"]*\blink\b/.test(tag) && (tag.startsWith('<button') || /class="[^"]*\bbtn\b/.test(tag))).length;
-
-test('Image to text sits under Inspect and routes from its catalogue entry', () => {
-  const api = loadImages();
-  assert.deepEqual(plain(api.viewForSlug('image-text')), { slug: 'image-text', title: 'Image to text', group: 'Inspect', tool: 'image_text' });
+test('Image to text is a search entry of the catalogue with its OCR keywords', () => {
   const catalogue = fs.readFileSync('officekit/tool_catalog/image.py', 'utf8');
   assert.match(catalogue, /"id": "image_text", "search_only": True, "name": "Image to text"[^\n]*"icon": "ok-scan-text"/);
   for (const keyword of ['ocr', 'extract text', 'copy text from image', 'screenshot to text']) assert.ok(catalogue.includes(`"${keyword}"`), keyword);
-});
-
-test('Image to text: one Choose image in the drop zone, then Copy text and Download .txt (two buttons)', () => {
-  const api = loadImages();
-  const empty = markupText(api.viewMarkup('image-text'));
-  assert.equal(counted(empty), 1);
-  assert.match(empty, /<label class="btn btn-primary">Choose image<input type="file"/);
-  assert.match(empty, /paste one \(⌘V\)/);
-  assert.doesNotMatch(empty, /ok-action-dock/, 'no bottom bar before an image is chosen');
-  const loaded = markupText(api.viewMarkup('image-text', { file: Object.assign(new Blob(['x'], { type: 'image/png' }), { name: 'shot.png' }) }));
-  assert.equal(counted(loaded), 2);
-  assert.match(loaded, /class="link" data-action="change-file"/, 'Change image is an in-text link');
-  assert.match(loaded, /data-action="save-text"[^>]*disabled>Download \.txt</);
-  assert.match(loaded, /class="btn btn-primary" data-action="copy-text"[^>]*disabled>Copy text</);
-  assert.ok(loaded.indexOf('save-text') < loaded.indexOf('copy-text'), 'the primary action is last');
-  assert.match(loaded, /<textarea[^>]*data-role="image-text-output" readonly>/);
-  assert.match(loaded, /<img class="image-text__preview" src="blob:x"/);
 });
 
 test('an iPhone photo keeps its name, and only Image to text offers to open one', async () => {
@@ -528,7 +491,14 @@ test('an iPhone photo keeps its name, and only Image to text offers to open one'
   const fetch = async (_, options) => { sent.push(options.body.get('file').name); return { ok: false, status: 503 }; };
   for (const name of ['IMG_1.HEIC', 'IMG_2.heif']) await assert.rejects(client.readImageText(png(name), fetch));
   assert.deepEqual(sent, ['IMG_1.HEIC', 'IMG_2.heif']);
-  const view = fs.readFileSync('assets/officekit-slice-image.js', 'utf8');
-  assert.match(view, /slug === 'image-text' \? \[\.\.\.SUPPORTED_EXTENSIONS, \.\.\.HEIC_EXTENSIONS\] : SUPPORTED_EXTENSIONS/);
-  assert.match(view, /if \(slug !== 'image-text' && isHeic\(state\.files\.file\)\) delete state\.files\.file;/);
+  // The other Image tools take 1.0.190's list, which has no HEIC; ui/wire/images.js adds it for Image to text alone.
+  const window = { OfficeKitExtensions: { register() {} }, addEventListener() {} };
+  vm.runInNewContext(fs.readFileSync('assets/officekit-slice-image.js', 'utf8'), { window, FormData, Blob, atob, URL });
+  const supported = [...window.OfficeKitImageTools.SUPPORTED_EXTENSIONS];
+  assert.equal(supported.some(extension => /hei[cf]/.test(extension)), false);
+  const images = fs.readFileSync('ui/wire/images.js', 'utf8');
+  assert.match(images, /const EXT=T\.SUPPORTED_EXTENSIONS, EXT_TEXT=\[\.\.\.EXT,'\.heic','\.heif'\];/);
+  const uses = images.split('\n').filter(line => /\bEXT_TEXT\b/.test(line) && !line.includes('EXT_TEXT=['));
+  assert.ok(uses.length >= 2);
+  for (const line of uses) assert.match(line, /readText|img-text|RT\./, 'EXT_TEXT is used by Image to text only');
 });

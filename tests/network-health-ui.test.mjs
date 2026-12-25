@@ -9,6 +9,12 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 const js = fs.readFileSync(path.join(root, 'assets/officekit-workspace.js'), 'utf8');
 const swift = fs.readFileSync(path.join(root, 'src-tauri/macos-drawers.swift'), 'utf8');
+// The menu-bar network check in the redesigned app: the shell's quick-access event is checked and routed by
+// ui/data/native.js, ui/wire/native.js hands 'network-check' to OfficeKitMenuFeed.networkCheck, and that is 1.0.190's
+// officekitRunMenuNetworkHealthCheck (assets/officekit-workspace.js, bundled whole by scripts/build-app-ui.mjs).
+const nativeEvents = fs.readFileSync(path.join(root, 'ui/data/native.js'), 'utf8');
+const nativeWire = fs.readFileSync(path.join(root, 'ui/wire/native.js'), 'utf8');
+const build = fs.readFileSync(path.join(root, 'scripts/build-app-ui.mjs'), 'utf8');
 
 function extract(source, pattern, label) {
   const match = source.match(pattern);
@@ -19,7 +25,6 @@ function extract(source, pattern, label) {
 const validation = extract(js, /function officekitNetworkHealthResponseIsValid\([\s\S]*?\n}/, 'health response validation');
 const presentation = extract(js, /function officekitNetworkHealthPresentation\([\s\S]*?\n}/, 'native menu result presentation');
 const check = extract(js, /async function officekitRunMenuNetworkHealthCheck\([\s\S]*?\n}/, 'native menu network check action');
-const quickAccess = extract(js, /async function officekitBindQuickAccess\([\s\S]*?\n}/, 'native menu event listener');
 const rust = fs.readFileSync(path.join(root, 'src-tauri/src/workspace_native.rs'), 'utf8');
 
 function client(result, ok = true) {
@@ -27,10 +32,6 @@ function client(result, ok = true) {
   let publishes = 0;
   let quickAccessHandler = null;
   const context = {
-    window: { __TAURI__: { event: { listen: async (eventName, handler) => {
-      if (eventName === 'quick-access') quickAccessHandler = handler;
-      else assert.equal(eventName, 'quick-access-recording');
-    } } } },
     fetch: async (url, options) => {
       calls += 1;
       assert.equal(url, '/api/network/health');
@@ -48,17 +49,21 @@ function client(result, ok = true) {
   vm.runInNewContext(`
     let officekitNetworkCheckBusy = false;
     let officekitMenuNetworkHealth = null;
-    ${validation}\n${presentation}\n${check}\n${quickAccess}
+    ${validation}\n${presentation}\n${check}
     const checkRun = officekitRunMenuNetworkHealthCheck;
     officekitRunMenuNetworkHealthCheck = (...args) => { globalThis.checkPromise = checkRun(...args); };
     globalThis.validate = officekitNetworkHealthResponseIsValid;
     globalThis.present = officekitNetworkHealthPresentation;
     globalThis.run = officekitRunMenuNetworkHealthCheck;
-    globalThis.bind = officekitBindQuickAccess;
     globalThis.health = () => officekitMenuNetworkHealth;
     globalThis.busy = () => officekitNetworkCheckBusy;
   `, context);
-  return { context, dispatch: event => quickAccessHandler(event), calls: () => calls, publishes: () => publishes };
+  // The new window's listener (ui/data/native.js), with the one handler ui/wire/native.js gives it for this action.
+  const page = {};
+  vm.runInNewContext(nativeEvents, { window: page, Promise, Number, Object, String, RegExp });
+  const bind = () => page.OfficeKitNative.bind({ listen: async (eventName, handler) => { if (eventName === 'quick-access') quickAccessHandler = handler; }, emit: async () => {} },
+    new Proxy({}, { get: (_, name) => (name === 'networkCheck' ? () => context.run() : () => {}) }));
+  return { context, bind, dispatch: event => quickAccessHandler(event), calls: () => calls, publishes: () => publishes };
 }
 
 const wired = {
@@ -68,7 +73,7 @@ const wired = {
 
 test('native menu check is opt-in and publishes wired LAN results', async () => {
   const app = client(wired);
-  await app.context.bind();
+  await app.bind();
   assert.equal(app.calls(), 0, 'registering the native action sends no diagnostic request');
   await app.dispatch({ payload: { action: 'network-check' } });
   await app.context.checkPromise;
@@ -147,7 +152,9 @@ test('Run again and Network settings are footer links: Check again, Settings, th
 
 test('diagnostics live in the native Mac popover, not the app header', () => {
   assert.doesNotMatch(html, /officekit-network-popover|officekit-network-trigger/);
-  assert.match(js, /action === 'network-check'/);
+  assert.match(nativeEvents, /'network-check': h => h\.networkCheck\(\)/);
+  assert.match(nativeWire, /networkCheck:\(\)=>F\.networkCheck\(\)/);
+  assert.match(build, /networkCheck:officekitRunMenuNetworkHealthCheck/);
   assert.match(js, /networkHealth: officekitMenuNetworkHealth, networkCheck: true/);
   assert.match(swift, /openNetworkCheck|runNetworkCheck/);
   assert.match(swift, /if model\.networkCheckAction \{\s*networkHealthViews\(model\)\.forEach/);

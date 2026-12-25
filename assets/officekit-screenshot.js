@@ -973,7 +973,7 @@
     const state = officekitScreenshot;
     try {
       if (next.length) officekitValidateScreenshotOperations(next, state.bitmap.width, state.bitmap.height);
-      if (new TextEncoder().encode(JSON.stringify(next)).length > 32768) throw new Error('Annotations exceed the 32 KiB limit. Remove an annotation or shorten a path.');
+      if (new TextEncoder().encode(JSON.stringify(next)).length > 32768) throw new Error('Annotations exceed the 32 KB limit. Remove an annotation or shorten a path.');
       if (state.undo.length >= 20) state.undo.shift();
       state.undo.push(state.operations);
       state.redo = [];

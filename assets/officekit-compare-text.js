@@ -144,7 +144,7 @@
     chips.hidden = !(state.original || state.changed);
     if (state.tooLarge) {
       noteNode.textContent = '';
-      host.append(el('p', 'ok-devlive-bad ok-devlive-hint', 'Each side can be up to 1 MiB of text. Shorten it, or compare the files instead.'));
+      host.append(el('p', 'ok-devlive-bad ok-devlive-hint', 'Each side can be up to 1 MB of text. Shorten it, or compare the files instead.'));
       setStatus('Too large to compare here', true);
       return;
     }

@@ -191,6 +191,9 @@ fn a_refusal_and_an_own_answer_can_be_read_by_the_page() {
     assert!(preflight.starts_with("http/1.1 200"));
     assert!(preflight.contains("access-control-allow-methods: get, post, put, patch, delete\r\n"));
     assert!(preflight.contains("authorization"));
+    assert!(
+        preflight.contains("x-officekit-work") && preflight.contains("x-officekit-upload-bytes")
+    );
     assert!(!preflight.contains("native-grant"));
 }
 
@@ -234,7 +237,7 @@ fn other_routes_reach_python_unchanged_without_the_native_grant() {
     let answer = ask(
         running.address,
         "PATCH /api/pdf%20x/7?q=a%26b",
-        &signed("X-OfficeKit-Native-Grant: stolen\r\nRange: bytes=0-3\r\nX-Hop: 1\r\nConnection: X-Hop\r\n"),
+        &signed("X-OfficeKit-Native-Grant: stolen\r\nX-OfficeKit-Upload-Bytes: 7\r\nRange: bytes=0-3\r\nX-Hop: 1\r\nConnection: X-Hop\r\n"),
         "payload",
     );
     assert!(answer.starts_with("HTTP/1.1 206"), "{answer}");
@@ -250,6 +253,11 @@ fn other_routes_reach_python_unchanged_without_the_native_grant() {
     );
     let lower = sent.to_lowercase();
     assert!(lower.contains("range: bytes=0-3\r\n") && lower.contains("authorization: bearer"));
+    // Python compares these two to refuse a file that arrived empty.
+    assert!(
+        lower.contains("content-length: 7\r\n")
+            && lower.contains("x-officekit-upload-bytes: 7\r\n")
+    );
     assert!(!lower.contains("native-grant") && !lower.contains("x-hop"));
     assert!(sent.ends_with("\r\n\r\npayload"));
 }

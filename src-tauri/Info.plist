@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
   <key>NSCalendarsFullAccessUsageDescription</key>
-  <string>OfficeKit reads your selected local calendars to show an animated countdown before meetings. Events stay on this Mac and are never changed or uploaded.</string>
+  <string>OfficeKit reads your calendars to show a countdown before meetings and your next event in the launcher. Events stay on this Mac and are never changed or uploaded.</string>
   <key>NSMotionUsageDescription</key>
   <string>OfficeKit uses optional AirPods head-motion data for calibrated head-angle reminders. Motion is processed locally and is not recorded or uploaded.</string>
   <key>NSMicrophoneUsageDescription</key>
@@ -21,6 +21,6 @@
   <key>NSScreenCaptureUsageDescription</key>
   <string>OfficeKit uses screen capture to take screenshots and capture screen audio when requested.</string>
   <key>NSAppleEventsUsageDescription</key>
-  <string>OfficeKit reads which files are selected in Finder when you open the launcher, and uses system events for desktop shortcuts and system integrations.</string>
+  <string>OfficeKit reads which files are selected in Finder when you open the launcher, shows and pauses what Music or Spotify is playing in its Now playing widget, and uses system events for desktop shortcuts and system integrations.</string>
 </dict>
 </plist>

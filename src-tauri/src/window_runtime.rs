@@ -10,8 +10,8 @@ use tauri::{AppHandle, Emitter};
 
 use crate::global_desktop::GlobalDesktopSettings;
 use crate::window_manager::{
-    self, apply, apply_to_window, DragTracker, FocusedWindow, History, Outcome, Preview, Rect,
-    WindowBackend, WindowError, WindowOptions,
+    self, apply, apply_to_window, restore_dragged, DragTracker, FocusedWindow, History, Outcome,
+    Preview, Rect, WindowBackend, WindowError, WindowOptions,
 };
 
 const FOCUSED_BUFFER_BYTES: usize = 16 * 1024;
@@ -24,7 +24,19 @@ const PRESS_SETTLE: Duration = Duration::from_millis(40);
 mod native {
     unsafe extern "C" {
         fn officekit_wm_focused(output: *mut u8, capacity: u64) -> i64;
-        fn officekit_wm_set_frame(pid: i32, x: f64, y: f64, width: f64, height: f64) -> i32;
+        fn officekit_wm_set_frame(
+            pid: i32,
+            x: f64,
+            y: f64,
+            width: f64,
+            height: f64,
+            landed: *mut f64,
+        ) -> i32;
+        fn officekit_wm_move_pointer(x: f64, y: f64);
+        fn officekit_wm_preview_configure(animates: i32, haptics: i32);
+        fn officekit_wm_rectangle_running() -> i32;
+        fn officekit_wm_front_app(output: *mut u8, capacity: u64) -> i64;
+        fn officekit_wm_front_set_callback(callback: extern "C" fn());
         fn officekit_wm_drag_set_callback(callback: extern "C" fn(i32, f64, f64));
         fn officekit_wm_drag_configure(enabled: i32) -> i32;
         fn officekit_wm_preview(visible: i32, x: f64, y: f64, width: f64, height: f64);
@@ -38,8 +50,32 @@ mod native {
     pub fn focused(buffer: &mut [u8]) -> i64 {
         unsafe { officekit_wm_focused(buffer.as_mut_ptr(), buffer.len() as u64) }
     }
-    pub fn set_frame(pid: i32, x: i64, y: i64, width: i64, height: i64) -> i32 {
-        unsafe { officekit_wm_set_frame(pid, x as f64, y as f64, width as f64, height as f64) }
+    pub fn set_frame(pid: i32, [x, y, w, h]: [i64; 4], landed: &mut [f64; 4]) -> i32 {
+        unsafe {
+            officekit_wm_set_frame(
+                pid,
+                x as f64,
+                y as f64,
+                w as f64,
+                h as f64,
+                landed.as_mut_ptr(),
+            )
+        }
+    }
+    pub fn move_pointer(x: i64, y: i64) {
+        unsafe { officekit_wm_move_pointer(x as f64, y as f64) };
+    }
+    pub fn preview_configure(animates: bool, haptics: bool) {
+        unsafe { officekit_wm_preview_configure(i32::from(animates), i32::from(haptics)) };
+    }
+    pub fn rectangle_running() -> bool {
+        unsafe { officekit_wm_rectangle_running() != 0 }
+    }
+    pub fn front_app(buffer: &mut [u8]) -> i64 {
+        unsafe { officekit_wm_front_app(buffer.as_mut_ptr(), buffer.len() as u64) }
+    }
+    pub fn front_set_callback(callback: extern "C" fn()) {
+        unsafe { officekit_wm_front_set_callback(callback) };
     }
     pub fn set_drag_callback(callback: extern "C" fn(i32, f64, f64)) {
         unsafe { officekit_wm_drag_set_callback(callback) }
@@ -61,9 +97,18 @@ mod native {
     pub fn focused(_buffer: &mut [u8]) -> i64 {
         -2
     }
-    pub fn set_frame(_pid: i32, _x: i64, _y: i64, _width: i64, _height: i64) -> i32 {
+    pub fn set_frame(_pid: i32, _frame: [i64; 4], _landed: &mut [f64; 4]) -> i32 {
         3
     }
+    pub fn move_pointer(_x: i64, _y: i64) {}
+    pub fn preview_configure(_animates: bool, _haptics: bool) {}
+    pub fn rectangle_running() -> bool {
+        false
+    }
+    pub fn front_app(_buffer: &mut [u8]) -> i64 {
+        -2
+    }
+    pub fn front_set_callback(_callback: extern "C" fn()) {}
     pub fn diag(_message: &str) {}
     pub fn set_drag_callback(_callback: extern "C" fn(i32, f64, f64)) {}
     pub fn drag_configure(_enabled: bool) {}
@@ -120,14 +165,46 @@ impl WindowBackend for NativeBackend {
         }
     }
 
-    fn set_frame(&mut self, pid: i32, frame: Rect) -> Result<(), WindowError> {
-        match native::set_frame(pid, frame.x, frame.y, frame.w, frame.h) {
-            0 => Ok(()),
+    fn set_frame(&mut self, pid: i32, frame: Rect) -> Result<Rect, WindowError> {
+        let mut landed = [0.0; 4];
+        match native::set_frame(pid, [frame.x, frame.y, frame.w, frame.h], &mut landed) {
+            0 => {
+                let [x, y, w, h] = landed.map(|value| value.round() as i64);
+                Ok(Rect::new(x, y, w, h))
+            }
             1 => Err(WindowError::NoAccessibility),
             2 => Err(WindowError::NoWindow),
             _ => Err(WindowError::Failed),
         }
     }
+
+    fn move_pointer(&mut self, to: (i64, i64)) {
+        native::move_pointer(to.0, to.1);
+    }
+}
+
+/// The app in front: what the menu bar menu's Ignore item names.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FrontApp {
+    pub bundle_id: String,
+    pub name: String,
+}
+
+pub fn front_app() -> Option<FrontApp> {
+    let mut buffer = [0u8; 2048];
+    let length = usize::try_from(native::front_app(&mut buffer)).ok()?;
+    serde_json::from_slice(buffer.get(..length)?).ok()
+}
+
+/// Runs `callback` on the main thread each time another app comes to the front.
+pub fn on_front_app_change(callback: extern "C" fn()) {
+    native::front_set_callback(callback);
+}
+
+/// Whether the Rectangle app is running; it would answer the same shortcuts.
+pub fn rectangle_running() -> bool {
+    native::rectangle_running()
 }
 
 #[derive(Clone, Default)]
@@ -174,6 +251,7 @@ pub fn configure(settings: &GlobalDesktopSettings) {
     if let Ok(mut config) = CONFIG.lock() {
         *config = Some(next);
     }
+    native::preview_configure(settings.window_animate_preview, settings.window_haptics);
     native::drag_configure(drag);
     if !drag {
         native::preview(None);
@@ -258,7 +336,7 @@ impl Worker {
         match error {
             WindowError::NoAccessibility => self.notice(
                 "accessibility",
-                "Allow Accessibility access so OfficeKit can move other apps' windows.",
+                "Allow App control so OfficeKit can move other apps' windows.",
             ),
             WindowError::NoWindow => {}
             WindowError::Failed => self.notice("window-failed", "That window could not be moved."),
@@ -298,10 +376,25 @@ impl Worker {
         if !config.edge_drag {
             return;
         }
+        let pressed = self.tracker.pressed().cloned();
         let backend = &mut self.backend;
         let preview = self
             .tracker
             .on_move(cursor, &mut || backend.focused().ok(), &config.options);
+        if let (Some(pressed), Some(dragged)) = (pressed, self.tracker.dragging()) {
+            // The drag has just begun.
+            if config.options.restore_on_drag {
+                if let Some(frame) = restore_dragged(
+                    &mut self.history,
+                    &mut self.backend,
+                    &pressed,
+                    dragged.frame,
+                    cursor,
+                ) {
+                    dragged.frame = frame;
+                }
+            }
+        }
         match preview {
             Preview::Unchanged => {}
             Preview::Show(rect) => {

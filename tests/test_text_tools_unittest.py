@@ -58,7 +58,8 @@ def ops(text, **overrides):
 
 def test_line_operations_apply_in_the_fixed_order():
     result = ops("  b \n\nA\na\n b\n", trim=True, remove_empty=True, dedupe=True, ignore_case=True, sort="asc")
-    assert result == {"result": "A\nb", "lines_in": 5, "lines_out": 2, "removed_empty": 1, "removed_duplicates": 2}
+    assert result == {"result": "A\nb", "lines_in": 5, "lines_out": 2, "trimmed": 2, "removed_empty": 1, "removed_duplicates": 2}
+    assert ops("a\nb", trim=True)["trimmed"] == 0
 
 
 def test_line_operations_keep_case_sensitive_duplicates_by_default():
@@ -85,7 +86,7 @@ def test_then_reverse_and_seeded_shuffle_are_deterministic():
 
 def test_line_endings_and_empty_input():
     assert ops("b\r\na\rc", sort="asc")["result"] == "a\nb\nc"
-    assert ops("") == {"result": "", "lines_in": 0, "lines_out": 0, "removed_empty": 0, "removed_duplicates": 0}
+    assert ops("") == {"result": "", "lines_in": 0, "lines_out": 0, "trimmed": 0, "removed_empty": 0, "removed_duplicates": 0}
     assert ops("only")["lines_in"] == 1
 
 

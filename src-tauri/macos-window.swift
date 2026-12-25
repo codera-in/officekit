@@ -111,8 +111,8 @@ private func copyOut(_ data: Data, _ output: UnsafeMutablePointer<UInt8>?, _ cap
 /// -1 Accessibility not granted, -2 no usable window, -3 buffer too small.
 @_cdecl("officekit_wm_focused")
 public func officekitWindowFocused(_ output: UnsafeMutablePointer<UInt8>?, _ capacity: UInt64) -> Int64 {
-    guard AXIsProcessTrusted() else { return -1 }
     return windowOnMainSync {
+        guard officekitMayControlFrontmostApp() else { return -1 }
         guard let application = NSWorkspace.shared.frontmostApplication,
               let window = focusedWindow(ofPID: application.processIdentifier),
               let origin = axPoint(window), let size = axSize(window) else { return -2 }
@@ -135,25 +135,112 @@ public func officekitWindowFocused(_ output: UnsafeMutablePointer<UInt8>?, _ cap
     }
 }
 
-/// Moves and resizes the focused window of `pid`.
+private func framesMatch(_ first: CGRect, _ second: CGRect) -> Bool {
+    abs(first.minX - second.minX) <= 2 && abs(first.minY - second.minY) <= 2
+        && abs(first.width - second.width) <= 2 && abs(first.height - second.height) <= 2
+}
+
+/// OfficeKit's own window: AppKit places it exactly, with no animation. Its smallest size gives way
+/// while it is tiled and comes back once the window is that large again.
+private var ownMinimumSize = CGSize.zero
+private func setOwnFrame(_ target: CGRect) -> CGRect? {
+    guard let window = NSApp.keyWindow ?? NSApp.mainWindow else { return nil }
+    if window.contentMinSize != .zero { ownMinimumSize = window.contentMinSize }
+    let large = target.width >= ownMinimumSize.width && target.height >= ownMinimumSize.height
+    window.minSize = .zero
+    window.contentMinSize = large ? ownMinimumSize : .zero
+    window.setFrame(cocoaRect(fromAccessibility: target), display: true, animate: false)
+    return accessibilityRect(fromCocoa: window.frame)
+}
+
+/// Moves and resizes the focused window of `pid`, and writes the frame it really took to `landed`
+/// (x, y, width, height): apps may round a size or refuse to go below their smallest.
 /// 0 done, 1 Accessibility not granted, 2 no window, 3 the app refused.
 @_cdecl("officekit_wm_set_frame")
-public func officekitWindowSetFrame(_ pid: Int32, _ x: Double, _ y: Double, _ width: Double, _ height: Double) -> Int32 {
-    guard AXIsProcessTrusted() else { return 1 }
+public func officekitWindowSetFrame(_ pid: Int32, _ x: Double, _ y: Double, _ width: Double, _ height: Double,
+                                      _ landed: UnsafeMutablePointer<Double>?) -> Int32 {
+    guard officekitMayControl(NSRunningApplication(processIdentifier: pid)?.bundleIdentifier) else { return 1 }
     guard width >= 1, height >= 1, width < 100_000, height < 100_000, abs(x) < 1_000_000, abs(y) < 1_000_000 else { return 3 }
     // An AX call against OfficeKit's own window is served in-process by AppKit, which insists on the
     // main thread (NSWindow frame changes off it trap). Other apps' windows keep the caller's thread.
     if pid == ProcessInfo.processInfo.processIdentifier, !Thread.isMainThread {
-        return windowOnMainSync { officekitWindowSetFrame(pid, x, y, width, height) }
+        return windowOnMainSync { officekitWindowSetFrame(pid, x, y, width, height, landed) }
+    }
+    let target = CGRect(x: x, y: y, width: width, height: height)
+    func report(_ frame: CGRect) {
+        for (index, value) in [frame.minX, frame.minY, frame.width, frame.height].enumerated() {
+            landed?[index] = Double(value)
+        }
+    }
+    if pid == ProcessInfo.processInfo.processIdentifier {
+        guard let frame = setOwnFrame(target) else { return 2 }
+        report(frame)
+        return 0
     }
     guard let window = focusedWindow(ofPID: pid) else { return 2 }
-    let target = CGRect(x: x, y: y, width: width, height: height)
-    // Size, position, size: a window moved across displays is clamped to the old one's bounds
-    // unless it is resized again after it lands.
-    let resizedFirst = setAXSize(window, target.size)
-    let moved = setAXPosition(window, target.origin)
-    let resizedAgain = setAXSize(window, target.size)
-    return (moved && (resizedFirst || resizedAgain)) ? 0 : 3
+    // With this on (screen readers and some helpers set it) an app animates every change and the
+    // position and size calls overtake each other, so a half can end up as a quarter.
+    let application = AXUIElementCreateApplication(pid)
+    AXUIElementSetMessagingTimeout(application, 0.25)
+    let enhanced = "AXEnhancedUserInterface"
+    let wasEnhanced = axValue(application, enhanced, as: Bool.self) == true
+    if wasEnhanced { AXUIElementSetAttributeValue(application, enhanced as CFString, kCFBooleanFalse) }
+    defer { if wasEnhanced { AXUIElementSetAttributeValue(application, enhanced as CFString, kCFBooleanTrue) } }
+
+    func currentFrame() -> CGRect? {
+        guard let origin = axPoint(window), let size = axSize(window) else { return nil }
+        return CGRect(origin: origin, size: size)
+    }
+    let start = currentFrame()
+    var seen = start ?? target
+    var accepted = false
+    for pause in [0.03, 0.06, 0.1] {
+        // Size, position, size: a window moved across displays is clamped to the old one's bounds
+        // unless it is resized again after it lands.
+        let resizedFirst = setAXSize(window, target.size)
+        let moved = setAXPosition(window, target.origin)
+        let resizedAgain = setAXSize(window, target.size)
+        if moved && (resizedFirst || resizedAgain) { accepted = true }
+        guard accepted else { return 3 }
+        Thread.sleep(forTimeInterval: pause)
+        guard let now = currentFrame() else { break }
+        let settled = framesMatch(now, seen) && !(start.map { framesMatch(now, $0) } ?? false)
+        seen = now
+        // It landed, or it answered twice with the size it prefers.
+        if framesMatch(now, target) || settled { break }
+    }
+    report(seen)
+    return 0
+}
+
+/// Puts the pointer at a point, for when a window moved to another display.
+@_cdecl("officekit_wm_move_pointer")
+public func officekitWindowMovePointer(_ x: Double, _ y: Double) {
+    CGWarpMouseCursorPosition(CGPoint(x: x, y: y))
+    CGAssociateMouseAndMouseCursorPosition(1)
+}
+
+/// 1 while the Rectangle app is running: it would move the same windows.
+@_cdecl("officekit_wm_rectangle_running")
+public func officekitWindowRectangleRunning() -> Int32 {
+    NSRunningApplication.runningApplications(withBundleIdentifier: "com.knollsoft.Rectangle").isEmpty ? 0 : 1
+}
+
+/// The frontmost app as JSON {bundleId, name}, or a negative code as in `officekit_wm_focused`.
+@_cdecl("officekit_wm_front_app")
+public func officekitWindowFrontApp(_ output: UnsafeMutablePointer<UInt8>?, _ capacity: UInt64) -> Int64 {
+    guard let application = NSWorkspace.shared.frontmostApplication, let id = application.bundleIdentifier else { return -2 }
+    let payload = ["bundleId": id, "name": String((application.localizedName ?? id).prefix(60))]
+    guard let data = try? JSONSerialization.data(withJSONObject: payload) else { return -2 }
+    return copyOut(data, output, capacity)
+}
+
+/// Calls back on the main thread each time another app comes to the front.
+@_cdecl("officekit_wm_front_set_callback")
+public func officekitWindowFrontSetCallback(_ callback: @escaping @convention(c) () -> Void) {
+    NSWorkspace.shared.notificationCenter.addObserver(
+        forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
+    ) { _ in callback() }
 }
 
 // MARK: - Drag to edge
@@ -201,6 +288,8 @@ public func officekitWindowDragConfigure(_ enabled: Int32) -> Int32 {
 
 private final class OfficeKitSnapPreview {
     static let shared = OfficeKitSnapPreview()
+    var animates = true
+    var haptics = false
     private var window: NSWindow?
 
     private func makeWindow() -> NSWindow {
@@ -225,12 +314,39 @@ private final class OfficeKitSnapPreview {
     func show(_ rect: CGRect) {
         let preview = window ?? makeWindow()
         window = preview
-        preview.setFrame(cocoaRect(fromAccessibility: rect), display: true)
-        preview.orderFrontRegardless()
+        let frame = cocoaRect(fromAccessibility: rect)
+        if haptics { NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now) }
+        guard animates, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
+            preview.alphaValue = 1
+            preview.setFrame(frame, display: true)
+            preview.orderFrontRegardless()
+            return
+        }
+        // It fades in, and glides from one area to the next.
+        if !preview.isVisible {
+            preview.alphaValue = 0
+            preview.setFrame(frame, display: true)
+            preview.orderFrontRegardless()
+        }
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.14
+            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            preview.animator().alphaValue = 1
+            preview.animator().setFrame(frame, display: true)
+        }
     }
 
     func hide() {
         window?.orderOut(nil)
+    }
+}
+
+/// How the snap preview behaves: whether it moves softly, and whether the trackpad taps as it shows.
+@_cdecl("officekit_wm_preview_configure")
+public func officekitWindowPreviewConfigure(_ animates: Int32, _ haptics: Int32) {
+    windowOnMainSync {
+        OfficeKitSnapPreview.shared.animates = animates != 0
+        OfficeKitSnapPreview.shared.haptics = haptics != 0
     }
 }
 

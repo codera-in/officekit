@@ -11,11 +11,10 @@ import io
 import re
 import unicodedata
 import zipfile
-from pathlib import Path
-from tempfile import TemporaryDirectory
 from typing import List, Optional, Tuple
 import pikepdf
-from officekit.engines.engine_pdf_security import BoundedPdfBuffer, PdfOutputLimitError
+from officekit.engines import engine_work
+from officekit.engines.engine_pdf_security import BoundedPdfBuffer, PdfOutputLimitError, save_pdf
 from officekit.engines.engine_pdf_compression_policy import compression_options, compression_ratio
 from officekit.engines.engine_pdf_ranges import parse_page_ranges as _parse_page_ranges
 
@@ -26,6 +25,7 @@ class AdvancedPdfEngine:
     MAX_SPLIT_GROUP_NAME_LENGTH = 120
     MAX_SPLIT_SELECTED_PAGES = 2_000
     MAX_PAGE_MANAGEMENT_PAGES = 2_000
+    MAX_PAGE_ORDER_CHARS = 16_384  # 2,000 pages in any order, written out one by one.
 
     class _BoundedZipBuffer(io.BytesIO):
         def __init__(self, max_bytes: int):
@@ -79,7 +79,7 @@ class AdvancedPdfEngine:
         """Merge PDFs in order and add an outline entry for each source file."""
         merged = pikepdf.new()
         source_bookmarks = []
-        for index, b in enumerate(pdf_bytes_list):
+        for index, b in enumerate(engine_work.track(pdf_bytes_list, "Joining the files", "file")):
             if not b:
                 continue
             with pikepdf.open(io.BytesIO(b)) as src:
@@ -104,7 +104,7 @@ class AdvancedPdfEngine:
                     outline.root.append(section)
 
         out_buf = BoundedPdfBuffer(AdvancedPdfEngine.MAX_OUTPUT_BYTES)
-        merged.save(out_buf)
+        save_pdf(merged, out_buf)
         return out_buf.getvalue()
 
     @staticmethod
@@ -137,11 +137,11 @@ class AdvancedPdfEngine:
                 if not target_indices:
                     raise ValueError("No selected page matches the chosen odd or even pages.")
             dest = pikepdf.new()
-            for idx in target_indices:
+            for idx in engine_work.track(target_indices, "Taking the pages"):
                 dest.pages.append(src.pages[idx])
 
             out_buf = BoundedPdfBuffer(cls.MAX_OUTPUT_BYTES)
-            dest.save(out_buf)
+            save_pdf(dest, out_buf)
             return out_buf.getvalue()
 
     @classmethod
@@ -160,11 +160,11 @@ class AdvancedPdfEngine:
             if len(removed) >= page_count:
                 raise ValueError("At least one page must remain in the PDF.")
             cls._remove_deleted_page_widgets(pdf, removed)
-            for page_index in reversed(removed):
+            for page_index in engine_work.track(removed[::-1], "Removing pages"):
                 del pdf.pages[page_index]
 
             out_buf = BoundedPdfBuffer(cls.MAX_OUTPUT_BYTES)
-            pdf.save(out_buf)
+            save_pdf(pdf, out_buf)
             return out_buf.getvalue()
 
     @staticmethod
@@ -201,37 +201,65 @@ class AdvancedPdfEngine:
                 acroform["/Fields"] = pikepdf.Array(retained_fields)
 
     @classmethod
-    def reorder_pages(cls, pdf_bytes: bytes, page_order: str) -> bytes:
-        """Reorder every page in place without replacing page object identities."""
+    def reorder_pages(cls, pdf_bytes: bytes, page_order: str, removed: str = "", rotations: dict | None = None) -> bytes:
+        """Put the pages in a new order in place, keeping page object identities (so links still work).
+
+        ``removed`` leaves source pages out; ``page_order`` then lists every other page exactly once. ``rotations``
+        turns source pages clockwise from how they look now: {page number: 90, 180 or 270}.
+        """
         if not isinstance(pdf_bytes, bytes) or not pdf_bytes:
             raise ValueError("PDF input must be non-empty bytes")
+
+        from officekit.engines.engine_pdf_tool_common import page_rotation  # That module imports this one.
 
         with pikepdf.open(io.BytesIO(pdf_bytes)) as pdf:
             page_count = len(pdf.pages)
             if page_count > cls.MAX_PAGE_MANAGEMENT_PAGES:
                 raise ValueError("The PDF exceeds the supported page limit.")
-            order = cls.parse_page_ranges(
-                page_order, page_count, cls.MAX_PAGE_MANAGEMENT_PAGES
-            )
-            if len(order) != page_count:
-                raise ValueError("Page order must include every page exactly once.")
+            order = _parse_page_ranges(page_order, page_count, cls.MAX_PAGE_MANAGEMENT_PAGES, cls.MAX_PAGE_ORDER_CHARS)
+            gone = cls.parse_page_ranges(removed, page_count) if removed else []
+            if len(order) + len(gone) != page_count or set(order) & set(gone):
+                raise ValueError("Page order must include every page that stays exactly once.")
+            turns = cls._checked_rotations(rotations, page_count)
 
-            original_pages = list(pdf.pages)
-            for target_index, original_index in enumerate(order):
-                target_page = original_pages[original_index]
-                current_index = next(
-                    index
-                    for index, page in enumerate(pdf.pages)
-                    if page.objgen == target_page.objgen
-                )
+            for number, angle in turns.items():
+                page = pdf.pages[number - 1]
+                if "/Rotate" not in page.obj:
+                    # Pin the inherited value first so the turn starts from what the viewer shows.
+                    page.obj["/Rotate"] = page_rotation(page.obj)
+                page.rotate(angle, relative=True)
+            if gone:
+                cls._remove_deleted_page_widgets(pdf, gone)
+            current = list(range(page_count))
+            for index in sorted(gone, reverse=True):
+                del pdf.pages[index]
+                current.remove(index)
+            for target_index, original_index in enumerate(engine_work.track(order, "Moving pages")):
+                current_index = current.index(original_index)
                 if current_index != target_index:
                     moved_page = pdf.pages[current_index]
                     del pdf.pages[current_index]
                     pdf.pages.insert(target_index, moved_page)
+                    current.insert(target_index, current.pop(current_index))
 
             out_buf = BoundedPdfBuffer(cls.MAX_OUTPUT_BYTES)
-            pdf.save(out_buf)
+            save_pdf(pdf, out_buf)
             return out_buf.getvalue()
+
+    @staticmethod
+    def _checked_rotations(rotations, page_count: int) -> dict[int, int]:
+        if rotations is None:
+            return {}
+        if not isinstance(rotations, dict) or len(rotations) > page_count:
+            raise ValueError("Page turns must be an object of page number to degrees.")
+        turns = {}
+        for number, angle in rotations.items():
+            if not re.fullmatch(r"[1-9][0-9]{0,3}", str(number)) or not 1 <= int(number) <= page_count:
+                raise ValueError("A turned page is outside this PDF.")
+            if type(angle) is not int or angle not in (90, 180, 270):
+                raise ValueError("Pages turn by 90, 180 or 270 degrees.")
+            turns[int(number)] = angle
+        return turns
 
     @classmethod
     def split_by_groups(cls, pdf_bytes: bytes, groups: list[dict]) -> bytes:
@@ -287,12 +315,12 @@ class AdvancedPdfEngine:
 
             output = cls._BoundedZipBuffer(cls.MAX_OUTPUT_BYTES)
             with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_STORED, allowZip64=True) as archive:
-                for name, selected_pages in validated:
+                for name, selected_pages in engine_work.track(validated, "Writing the new files", "file"):
                     target = pikepdf.new()
                     for page_index in selected_pages:
                         target.pages.append(source.pages[page_index])
                     pdf_output = BoundedPdfBuffer(cls.MAX_OUTPUT_BYTES)
-                    target.save(pdf_output)
+                    target.save(pdf_output)  # The buffer stops it on Cancel; the count stays in files.
                     archive.writestr(name, pdf_output.getvalue())
             return output.getvalue()
 
@@ -310,26 +338,20 @@ class AdvancedPdfEngine:
             raise ValueError("PDF input must be non-empty bytes")
 
         options = compression_options(preset)
-        original_size = len(pdf_bytes)
-        with TemporaryDirectory(prefix="officekit-pdf-compress-") as temp_dir:
-            input_path = Path(temp_dir) / "input.pdf"
-            output_path = Path(temp_dir) / "output.pdf"
-            input_path.write_bytes(pdf_bytes)
+        output = BoundedPdfBuffer(AdvancedPdfEngine.MAX_OUTPUT_BYTES)
+        # qpdf keeps the level for the whole process; PDF_LOCK (engine_work) keeps other PDF work out meanwhile.
+        pikepdf.settings.set_flate_compression_level(options["compression_level"])
+        try:
+            with pikepdf.open(io.BytesIO(pdf_bytes)) as pdf:
+                save_pdf(pdf, output, "Compressing", compress_streams=options["compress_streams"],
+                         recompress_flate=options["recompress_flate"],
+                         object_stream_mode=pikepdf.ObjectStreamMode[options["object_streams"]],
+                         fix_metadata_version=False)
+        finally:
+            pikepdf.settings.set_flate_compression_level(-1)
+        compressed_bytes = output.getvalue()
 
-            job = (
-                pikepdf.JobBuilder()
-                .input(str(input_path))
-                .output(str(output_path))
-                .compress(**options)
-                .run()
-            )
-            if job.exit_code != 0 or not output_path.is_file() or output_path.stat().st_size == 0:
-                raise RuntimeError("PDF compression failed")
-            if output_path.stat().st_size > AdvancedPdfEngine.MAX_OUTPUT_BYTES:
-                raise PdfOutputLimitError()
-            compressed_bytes = output_path.read_bytes()
-
-        ratio = compression_ratio(len(compressed_bytes), original_size)
+        ratio = compression_ratio(len(compressed_bytes), len(pdf_bytes))
         return compressed_bytes, ratio
 
     @staticmethod
@@ -345,5 +367,5 @@ class AdvancedPdfEngine:
                 del pdf.Root['/Metadata']
 
             out_buf = BoundedPdfBuffer(AdvancedPdfEngine.MAX_OUTPUT_BYTES)
-            pdf.save(out_buf)
+            save_pdf(pdf, out_buf)
             return out_buf.getvalue()

@@ -743,7 +743,7 @@ def test_lsof_snapshot_fails_closed(tmp_path):
         seen.update(argv=argv, shell=kwargs['shell'])
         return ok
     assert lsof_snapshot(str(fake), runner).holds(os.path.realpath(fake))
-    assert seen == {'argv': [str(fake), '-Fn', '-w', '-u', str(os.getuid())], 'shell': False}
+    assert seen == {'argv': [str(fake), '-n', '-P', '-Fn', '-w', '-u', str(os.getuid())], 'shell': False}
     assert not lsof_snapshot(str(fake), lambda *a, **k: SimpleNamespace(returncode=1, stdout=b'', stderr=b'')).holds('/x')
     for result in (SimpleNamespace(returncode=2, stdout=b'', stderr=b''),
                    SimpleNamespace(returncode=0, stdout=b'', stderr=b'warning')):

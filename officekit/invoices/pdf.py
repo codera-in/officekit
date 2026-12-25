@@ -35,7 +35,7 @@ SECOND_DATES = (("due_date", "Due date"), ("valid_until", "Valid until"), ("deli
 
 def normalize_logo(data):
     if len(data) > MAX_LOGO_BYTES:
-        fail("LOGO_TOO_LARGE", "Choose a logo no larger than 5 MiB.", 413)
+        fail("LOGO_TOO_LARGE", "Choose a logo no larger than 5 MB.", 413)
     try:
         with Image.open(io.BytesIO(data)) as source:
             if source.width * source.height > MAX_LOGO_PIXELS or source.format not in {"PNG", "JPEG", "WEBP"}:
@@ -46,7 +46,7 @@ def normalize_logo(data):
             normalized.save(output, "PNG")
             payload = output.getvalue()
             if len(payload) > MAX_LOGO_BYTES:
-                fail("LOGO_TOO_LARGE", "The normalized logo exceeds 5 MiB.", 413)
+                fail("LOGO_TOO_LARGE", "The normalized logo exceeds 5 MB.", 413)
             return payload, source.width, source.height
     except (UnidentifiedImageError, OSError, Image.DecompressionBombError):
         fail("INVALID_LOGO", "The selected logo could not be decoded.")

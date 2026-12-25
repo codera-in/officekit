@@ -28,6 +28,7 @@ from officekit.engines.engine_file_converter import ImageOutputLimitError, Image
 from officekit.engines.engine_image_tools import (
     MAX_RENDITION_WORK_PIXELS,
     MAX_SIDE,
+    GPS_IFD_POINTER,
     ImageToolInputError,
     ImageToolsEngine,
     RenditionOp,
@@ -40,6 +41,7 @@ MAX_ITEMS = 500
 MAX_INPUT_BYTES = 64 * 1024 * 1024
 MAX_HEIC_INPUT_BYTES = 128 * 1024 * 1024
 HEIC_TIMEOUT_SECONDS = 60
+HEIC_JPEG_QUALITY = 90
 IMAGE_EXTENSIONS = frozenset({".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff", ".gif"})
 HEIC_EXTENSIONS = frozenset({".heic", ".heif"})
 SUPPORTED_EXTENSIONS = IMAGE_EXTENSIONS | HEIC_EXTENSIONS
@@ -228,8 +230,11 @@ def render(name: str, content: bytes, plan: Plan, budget: SimilarImagePixelBudge
     """One image through the whole plan: every pixel step in memory, one encode."""
     # The engine needs at least one operation; an adjust with no change is a no-op that still encodes once.
     operations = list(plan.operations) or [RenditionOp("adjust")]
+    quality = plan.quality
+    if quality is None and extension_of(name) in HEIC_EXTENSIONS and plan.output_format in {"same", "jpeg"}:
+        quality = HEIC_JPEG_QUALITY  # The opened copy is at 100 to lose nothing; saving at that size helps nobody.
     return ImageToolsEngine.render_rendition(
-        readable_bytes(name, content), operations, plan.output_format, quality=plan.quality,
+        readable_bytes(name, content), operations, plan.output_format, quality=quality,
         work_budget=budget or SimilarImagePixelBudget(MAX_RENDITION_WORK_PIXELS), strip_metadata=plan.strip_metadata,
     )
 
@@ -282,6 +287,12 @@ def _thumbnail_uri(content: bytes) -> tuple[str, int, int]:
     return f"data:{media};base64,{base64.b64encode(buffer.getvalue()).decode('ascii')}", width, height
 
 
+def _dpi(content: bytes) -> int | None:
+    with Image.open(io.BytesIO(content)) as image:
+        dpi = image.info.get("dpi")
+    return round(dpi[0]) if dpi and dpi[0] else None
+
+
 class PhotoDetailsOptions(_Strict):
     """Options of the ``photo-details`` file job (the File inspector's Photo section)."""
 
@@ -321,6 +332,46 @@ def _shutter(text: str) -> str:
     return f"1/{round(1 / value)} s" if value < 1 else f"{value:g} s"
 
 
+def _taken(report: dict) -> str:
+    dates = _present(report, "date")
+    return dates.get("DateTimeOriginal") or dates.get("DateTime") or dates.get("DateTimeDigitized") or ""
+
+
+def _camera(report: dict) -> str:
+    camera, exposure = _present(report, "camera"), _present(report, "exposure")
+    maker, model = camera.get("Make", ""), camera.get("Model", "")
+    # Phones put the maker in the model ("Apple iPhone 16 Pro" and "iPhone 16 Pro"), so do not repeat it.
+    device = model if maker and model.lower().startswith(maker.lower()) else " ".join(part for part in (maker, model) if part)
+    return " · ".join(part for part in (
+        device,
+        _focal(exposure.get("FocalLength", "")),
+        _aperture(exposure.get("FNumber", "")),
+        _shutter(exposure.get("ExposureTime", "")),
+        f"ISO {exposure['ISOSpeedRatings']}" if "ISOSpeedRatings" in exposure else "",
+    ) if part)
+
+
+def hidden_details(readable: bytes) -> list[dict]:
+    """The details about a person that a photo carries, one row per kind. A location is named, never given."""
+    report = ImageToolsEngine.metadata_report(readable)
+    words = _present(report, "image")
+    author = " · ".join(words[tag] for tag in ("Artist", "ImageDescription", "UserComment", "Software") if tag in words)
+    rows = [
+        # A location that is there but unreadable still counts: it has to go as well.
+        ("location", "", report["location"]["present"] or _has_gps(readable)),
+        ("date", _taken(report), bool(_taken(report))),
+        ("camera", _camera(report), bool(_camera(report))),
+        ("author", author, bool(author)),
+        ("edits", "", report["has_xmp"] or report["has_iptc"]),
+    ]
+    return [{"kind": kind, "text": text} for kind, text, present in rows if present]
+
+
+def _has_gps(readable: bytes) -> bool:
+    with Image.open(io.BytesIO(readable)) as image:
+        return GPS_IFD_POINTER in image.getexif()
+
+
 def photo_details(name: str, content: bytes, include_location: bool = False) -> dict | None:
     """What the File inspector shows for a photo, or None when the file is not an image this build can read.
 
@@ -330,48 +381,41 @@ def photo_details(name: str, content: bytes, include_location: bool = False) -> 
         readable = readable_bytes(name, content)
         report = ImageToolsEngine.metadata_report(readable, include_location=include_location)
         palette = ImageToolsEngine.palette(readable, count=5)
-        with Image.open(io.BytesIO(readable)) as image:
-            dpi = image.info.get("dpi")
+        dpi = _dpi(readable)
     except Exception:
         return None
-    dates, camera, exposure = _present(report, "date"), _present(report, "camera"), _present(report, "exposure")
-    maker, model = camera.get("Make", ""), camera.get("Model", "")
-    # Phones put the maker in the model ("Apple iPhone 16 Pro" and "iPhone 16 Pro"), so do not repeat it.
-    device = model if maker and model.lower().startswith(maker.lower()) else " ".join(part for part in (maker, model) if part)
-    settings = [
-        _focal(exposure.get("FocalLength", "")),
-        _aperture(exposure.get("FNumber", "")),
-        _shutter(exposure.get("ExposureTime", "")),
-        f"ISO {exposure['ISOSpeedRatings']}" if "ISOSpeedRatings" in exposure else "",
-    ]
     location = report["location"]
     result_location = {"present": bool(location["present"])}
     if include_location and location["present"]:
         result_location["text"] = f"{location['latitude']:.5f}, {location['longitude']:.5f}"
     return {
-        "taken": dates.get("DateTimeOriginal") or dates.get("DateTime") or "",
-        "camera": " · ".join(part for part in [device, *[value for value in settings if value]] if part),
+        "taken": _taken(report),
+        "camera": _camera(report),
         "width": report["width"],
         "height": report["height"],
         "format": report["format"],
-        "dpi": round(dpi[0]) if dpi and dpi[0] else None,
+        "dpi": dpi,
         "location": result_location,
         "colors": [{"hex": swatch["hex"], "share": swatch["share"]} for swatch in palette["colors"]],
     }
 
 
 def preview(name: str, content: bytes, plan: Plan) -> dict:
-    """Before and after of one photo with the size the saved copy will have."""
+    """Before and after of one photo with the size the saved copy will have, and the details removing them takes out."""
     readable = readable_bytes(name, content)
     before_uri, before_width, before_height = _thumbnail_uri(readable)
     after = render(name, content, plan)
     after_uri, _, _ = _thumbnail_uri(after.content)
-    return {
+    result = {
         "name": os.path.basename(name),
-        "before": {"data_uri": before_uri, "width": before_width, "height": before_height, "size_bytes": len(content)},
+        "before": {"data_uri": before_uri, "width": before_width, "height": before_height, "size_bytes": len(content), "dpi": _dpi(readable)},
         "after": {
             "data_uri": after_uri, "width": after.width, "height": after.height, "size_bytes": len(after.content),
             "format": after.extension,
         },
         "warnings": list(after.warnings),
     }
+    if plan.strip_metadata:
+        # Both read from the bytes themselves, so "gone" is measured, not assumed.
+        result["details"] = {"found": hidden_details(readable), "left": hidden_details(after.content)}
+    return result

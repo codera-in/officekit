@@ -101,7 +101,8 @@ class DataTableRouteTests(unittest.TestCase):
         self.assertEqual(result["step_counts"], [2, 0])
         self.assertEqual(result["marks"]["duplicates"], 1)
         duplicates = self.client.post(f"/api/data-tables/{table_id}/views", json={"steps": [], "highlight": "duplicates"})
-        self.assertEqual(duplicates.json()["row_numbers"], [3])
+        self.assertEqual(duplicates.json()["row_numbers"], [1, 3])
+        self.assertEqual(duplicates.json()["duplicate_rows"], [3])
 
     def test_profile_rule_check_chart_and_export(self):
         table_id = self.table_id()

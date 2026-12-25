@@ -73,15 +73,14 @@
   /** The four tiles. Battery is null on a Mac without one, and the page hides that tile. */
   function buildTiles(metrics, temperature = null) {
     const cpuPercent = finite(metrics?.cpu_percent) ? metrics.cpu_percent : null;
-    const load = Array.isArray(metrics?.load_average) && finite(metrics.load_average[0]) ? metrics.load_average[0] : null;
-    const cpuDetail = [finite(temperature) ? `${Math.round(temperature)} °C` : null, load === null ? null : `load ${load.toFixed(1)}`].filter(Boolean).join(' · ');
+    const cpuDetail = finite(temperature) ? `${Math.round(temperature)} °C` : '';
 
     const memory = metrics?.memory;
     const hasBytes = memory && finite(memory.total_bytes) && memory.total_bytes > 0 && finite(memory.used_bytes);
     const memoryPercent = hasBytes ? memory.used_bytes / memory.total_bytes * 100 : finite(metrics?.memory_percent) ? metrics.memory_percent : null;
     const pressure = PRESSURE[metrics?.memory_pressure] || null;
     const swapBytes = finite(metrics?.swap?.used_bytes) ? metrics.swap.used_bytes : null;
-    const memoryDetail = [pressure ? `${pressure[0]} pressure` : null, swapBytes === null ? null : `swap ${formatMemory(swapBytes)}`].filter(Boolean).join(' · ');
+    const memoryDetail = { normal: 'Enough memory', warning: 'Running low', critical: 'Almost full' }[metrics?.memory_pressure] || '';
 
     const disk = diskUsage(metrics);
     const battery = metrics?.battery;
@@ -90,8 +89,7 @@
       const source = battery.state === 'charging' ? 'Charging' : battery.power_source === 'ac' ? 'On power' : battery.power_source === 'battery' ? 'On battery' : null;
       batteryTile = {
         value: `${Math.round(battery.percent)}%`,
-        detail: [source, finite(battery.health_percent) ? `health ${Math.round(battery.health_percent)}%` : null,
-          Number.isInteger(battery.cycle_count) ? plural(battery.cycle_count, 'cycle') : null].filter(Boolean).join(' · '),
+        detail: [source, finite(battery.health_percent) ? `Health ${Math.round(battery.health_percent)}%` : null].filter(Boolean).join(' · '),
         percent: Math.min(100, Math.max(0, battery.percent)),
         tone: battery.percent <= 15 && battery.state !== 'charging' ? 'warn' : 'ok',
       };
@@ -161,11 +159,16 @@
         : { tone: 'ok', id: 'disk', title: 'Disk has room', detail: `${formatDisk(disk.free)} free · ${disk.percent}% full` });
     }
     const totalMemory = finite(metrics?.memory?.total_bytes) ? metrics.memory.total_bytes : finite(info?.memory_total_bytes) ? info.memory_total_bytes : null;
+    const pressed = { warning: 'Memory is running low', critical: 'Memory is almost full' }[metrics?.memory_pressure];
+    if (pressed) {
+      const largest = topMemoryApp && finite(topMemoryApp.memory_bytes) ? `${topMemoryApp.name} uses the most, ${formatMemory(topMemoryApp.memory_bytes)}. ` : '';
+      items.push({ tone: 'warn', id: 'memory', title: pressed, detail: `${largest}Quitting apps you don't need frees it.` });
+    }
     if (totalMemory && topMemoryApp && finite(topMemoryApp.memory_bytes)) {
       if (topMemoryApp.memory_bytes > totalMemory * APP_MEMORY_SHARE) {
         const processes = Number.isInteger(topMemoryApp.process_count) && topMemoryApp.process_count > 1 ? `${plural(topMemoryApp.process_count, 'process')}. ` : '';
         items.push({ tone: 'warn', id: 'app-memory', title: `${topMemoryApp.name} is using ${formatMemory(topMemoryApp.memory_bytes)} of memory`, detail: `${processes}Closing windows or tabs you don't need frees most of it.` });
-      } else {
+      } else if (!pressed) {
         items.push({ tone: 'ok', id: 'app-memory', title: 'No app is using more than a quarter of memory', detail: `Largest: ${topMemoryApp.name}, ${formatMemory(topMemoryApp.memory_bytes)}` });
       }
     }

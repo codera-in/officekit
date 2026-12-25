@@ -34,8 +34,8 @@
   const PRESETS = Object.freeze({
     email: { label: 'Smaller for email', steps: [{ type: 'resize', max_edge: 1600 }, { type: 'format', format: 'jpeg' }, { type: 'compress', quality: 80 }, { type: 'strip' }] },
     web: { label: 'For the web (WebP)', steps: [{ type: 'resize', max_edge: 1920 }, { type: 'format', format: 'webp' }, { type: 'compress', quality: 80 }, { type: 'strip' }] },
-    instagram: { label: 'Instagram 1080', steps: [{ type: 'resize', max_edge: 1080 }, { type: 'format', format: 'jpeg' }, { type: 'compress', quality: 85 }] },
-    print: { label: 'Print 300 DPI', steps: [{ type: 'density', dpi: 300 }] },
+    instagram: { label: 'Instagram', steps: [{ type: 'resize', max_edge: 1080 }, { type: 'format', format: 'jpeg' }, { type: 'compress', quality: 85 }] },
+    print: { label: 'For printing', steps: [{ type: 'density', dpi: 300 }] },
   });
   // Old tool names open this tool with only their step (the person can add more).
   const ENTRY_STEPS = Object.freeze({
@@ -64,9 +64,9 @@
   const link = (text, onclick, id) => { const node = el('button', 'ok-text-link', text); node.type = 'button'; if (id) node.id = id; node.onclick = onclick; return node; };
   const bytesText = bytes => {
     if (!Number.isFinite(bytes)) return '—';
-    if (bytes < 1024) return `${bytes} B`;
-    let value = bytes / 1024, unit = 0;
-    while (value >= 1024 && unit < 3) { value /= 1024; unit += 1; }
+    if (bytes < 1000) return `${bytes} B`;
+    let value = bytes / 1000, unit = 0;
+    while (value >= 1000 && unit < 3) { value /= 1000; unit += 1; }
     return `${value >= 100 || unit === 0 ? value.toFixed(0) : value.toFixed(1)} ${['KB', 'MB', 'GB', 'TB'][unit]}`;
   };
   const photos = n => `${n.toLocaleString('en-US')} ${n === 1 ? 'photo' : 'photos'}`;

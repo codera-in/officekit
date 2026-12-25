@@ -149,6 +149,8 @@
     const save = byId('screenshot-export-button');
     save?.classList.toggle('btn-primary', !on);
     save?.classList.toggle('btn-outline', on);
+    // The redesigned window (ui/wire/screenshot.js) fills a primary button by the class `primary`.
+    save?.classList.toggle('primary', !on);
     if (!on) root.officekitRefreshScreenshotObjectSelection?.();
   }
   function syncChoice() {

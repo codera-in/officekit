@@ -29,7 +29,7 @@
 
   // Reads the text in one image. Resolves to the checked result; rejects with a message fit to show.
   async function readImageText(blob, fetchImpl = root.fetch?.bind(root)) {
-    if (!(blob instanceof Blob) || blob.size < 1 || blob.size > MAX_IMAGE_BYTES) throw new Error('Choose an image up to 64 MiB.');
+    if (!(blob instanceof Blob) || blob.size < 1 || blob.size > MAX_IMAGE_BYTES) throw new Error('Choose an image up to 64 MB.');
     const form = new FormData();
     const name = typeof blob.name === 'string' && /\.(png|jpe?g|webp|bmp|tiff?|gif|heic|heif)$/i.test(blob.name) ? blob.name : 'image.png';
     form.set('file', blob, name);

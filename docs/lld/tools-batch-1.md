@@ -1,6 +1,8 @@
 # Tools batch 1 — LLD
 
-**Version:** 1.0.3 · 2026-12-08 · Review round 2: `src-tauri/src/quit_guard.rs` added to the file map; the Markdown unsaved guard is read by the quit question. Earlier: 1.0.2 · 2026-12-08 · Review round 1: `external_link_open` described as built; the launcher file rows moved to the shared intake catalogue. Earlier: 1.0.1 · 2026-12-08 · As built: the four build branches merged; documents-to-PDF routes moved to `officekit/routes/document_pdfs.py` (the Markdown work owns them, the PDF work owns the picker entry); the launcher's Finder-selection list gained the new PDF tools. Earlier: 1.0.0 · File-by-file plan for the agreed HLD (se-plan stage 5).
+**Version:** 1.0.4 · Note on test files of the 1.0.190 window named here, 2026-12-25. Earlier: 1.0.3 · 2026-12-08 · Review round 2: `src-tauri/src/quit_guard.rs` added to the file map; the Markdown unsaved guard is read by the quit question. Earlier: 1.0.2 · 2026-12-08 · Review round 1: `external_link_open` described as built; the launcher file rows moved to the shared intake catalogue. Earlier: 1.0.1 · 2026-12-08 · As built: the four build branches merged; documents-to-PDF routes moved to `officekit/routes/document_pdfs.py` (the Markdown work owns them, the PDF work owns the picker entry); the launcher's Finder-selection list gained the new PDF tools. Earlier: 1.0.0 · File-by-file plan for the agreed HLD (se-plan stage 5).
+
+Test files (2026-12-25): tests named here that are no longer in the tree were the 1.0.190 window's. They were migrated to the redesigned window and deleted; `docs/parity/test-migration/README.md` lists each one with the test files that hold its cases now.
 
 Inputs: HLD `docs/hld/tools-batch-1.md` 1.0.1 (agreed), contract `API-CONTRACT.md` 1.111.0 → "Tools batch 1", `docs/invoices/API-CONTRACT.md` 1.3.0, approved UI `docs/ui-research/2026-12-08-tools-batch-1.md`, acceptance TB-1 … TB-11 in `docs/PRD.md`.
 

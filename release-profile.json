@@ -60,6 +60,8 @@
     ["POST", "/api/pdf/page-thumbnails"],
     ["POST", "/api/pdf/page-counts"],
     ["POST", "/api/pdf/split/groups"],
+    ["GET", "/api/running-work/*"],
+    ["POST", "/api/running-work/*/cancellations"],
     ["POST", "/api/export/csv"],
     ["POST", "/api/export/excel"],
     ["POST", "/api/export/xls"],

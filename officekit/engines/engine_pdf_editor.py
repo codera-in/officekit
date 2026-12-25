@@ -8,7 +8,6 @@ import ctypes
 import hashlib
 import io
 import math
-import threading
 from itertools import islice
 import time
 from contextlib import closing
@@ -22,11 +21,12 @@ from reportlab.pdfgen.canvas import Canvas
 
 from .pdf_editor_models import Operation, RevisionCreate
 from . import engine_rapidocr
+from .engine_work import PDF_LOCK
 from .engine_ocr import ImageTextRecognitionUnavailable
 
 MAX_PDF_BYTES = 64 * 1024 * 1024
 MAX_RENDER_PIXELS = 8_000_000
-_LOCK = threading.RLock()
+_LOCK = PDF_LOCK
 
 # Matching an original font to the closest built-in one (PDF font descriptor flags, PDF 32000 9.8.2).
 _FIXED_PITCH_FLAG, _SERIF_FLAG, _ITALIC_FLAG, _FORCE_BOLD_FLAG = 1, 2, 64, 1 << 18
@@ -96,7 +96,7 @@ class PdfEditorError(ValueError):
 
 def _open(data):
     if not isinstance(data, bytes) or not data or len(data) > MAX_PDF_BYTES:
-        raise PdfEditorError('PDF input must be between 1 byte and 64 MiB.', 413)
+        raise PdfEditorError('PDF input must be between 1 byte and 64 MB.', 413)
     try:
         document = pdfium.PdfDocument(data)
         if not 1 <= len(document) <= 2000:
@@ -146,7 +146,7 @@ def render_page(data, page, scale=1, fit=True):
         finally:
             bitmap.close()
         if output.tell() > 16 * 1024 * 1024:
-            raise PdfEditorError('Preview exceeds 16 MiB.', 413)
+            raise PdfEditorError('Preview exceeds 16 MB.', 413)
         return output.getvalue()
 
 
@@ -262,7 +262,7 @@ def _image(document, selected, op, rect):
             raise ValueError()
         image = image.convert('RGBA')
     except Exception:
-        raise PdfEditorError('Image must be a supported image under 16 MiB and 8 million pixels.') from None
+        raise PdfEditorError('Image must be a supported image under 16 MB and 8 million pixels.') from None
     bitmap = pdfium.PdfBitmap.from_pil(image)
     try:
         obj = pdfium.PdfImage.new(document)
@@ -506,7 +506,7 @@ def apply_operations(data, operations, revision=0):
         document.save(out)
     result = _annotations(out.getvalue(), annotations, data, revision) if annotations else out.getvalue()
     if len(result) > MAX_PDF_BYTES:
-        raise PdfEditorError('Edited PDF exceeds 64 MiB.', 413)
+        raise PdfEditorError('Edited PDF exceeds 64 MB.', 413)
     return result
 
 

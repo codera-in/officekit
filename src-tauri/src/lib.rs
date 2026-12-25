@@ -214,6 +214,7 @@ unsafe extern "C" {
     ) -> u64;
     fn officekit_dictation_clear_samples();
     fn officekit_dictation_accessibility_status() -> i32;
+    fn officekit_macos_version() -> i32;
     fn officekit_dictation_request_accessibility_permission() -> i32;
     fn officekit_dictation_screen_recording_permission_status() -> i32;
     fn officekit_dictation_request_screen_recording_permission() -> i32;
@@ -335,8 +336,10 @@ mod gateway;
 mod global_clipboard;
 mod global_desktop;
 mod headphone_motion;
+mod intro_film;
 mod invoice_native;
 mod launcher_apps;
+mod launcher_widgets;
 mod license_checkin;
 mod license_client;
 mod license_gate;
@@ -355,6 +358,7 @@ mod meeting_spool;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod meeting_turns;
 mod menu_stats;
+mod model_download;
 mod native_glass;
 mod own_routes;
 mod panic_log;
@@ -378,13 +382,18 @@ mod system_stats;
 #[cfg(test)]
 mod test_keys;
 mod tool_search;
+#[cfg(target_os = "macos")]
+mod transcription_watch;
 mod update_check;
 mod update_download;
 mod update_install;
 mod window_manager;
 mod window_runtime;
 mod workspace_native;
-pub use dictation::transcribe_qwen3_chunks;
+pub use dictation::{
+    nemotron_language, sensevoice_language_index, transcribe_qwen3_chunks,
+    transcribe_sensevoice_chunks,
+};
 
 struct BackendApiToken(String);
 /// What agents use instead of the API token.
@@ -404,84 +413,28 @@ struct WindowBounds {
     height: u32,
 }
 
-fn snap_target_bounds(action: &str, area: WindowBounds) -> Option<WindowBounds> {
-    let left_width = area.width / 2;
-    let right_width = area.width - left_width;
-    let top_height = area.height / 2;
-    let bottom_height = area.height - top_height;
-    let right = area
-        .x
-        .saturating_add(left_width.min(i32::MAX as u32) as i32);
-    let bottom = area
-        .y
-        .saturating_add(top_height.min(i32::MAX as u32) as i32);
-    let bounds = match action {
-        "left-half" => WindowBounds {
-            x: area.x,
-            y: area.y,
-            width: left_width,
-            height: area.height,
-        },
-        "right-half" => WindowBounds {
-            x: right,
-            y: area.y,
-            width: right_width,
-            height: area.height,
-        },
-        "top-half" => WindowBounds {
-            x: area.x,
-            y: area.y,
-            width: area.width,
-            height: top_height,
-        },
-        "bottom-half" => WindowBounds {
-            x: area.x,
-            y: bottom,
-            width: area.width,
-            height: bottom_height,
-        },
-        "top-left" => WindowBounds {
-            x: area.x,
-            y: area.y,
-            width: left_width,
-            height: top_height,
-        },
-        "top-right" => WindowBounds {
-            x: right,
-            y: area.y,
-            width: right_width,
-            height: top_height,
-        },
-        "bottom-left" => WindowBounds {
-            x: area.x,
-            y: bottom,
-            width: left_width,
-            height: bottom_height,
-        },
-        "bottom-right" => WindowBounds {
-            x: right,
-            y: bottom,
-            width: right_width,
-            height: bottom_height,
-        },
-        "center" => {
-            let width = area.width.saturating_mul(3) / 5;
-            let height = area.height.saturating_mul(4) / 5;
-            WindowBounds {
-                x: area
-                    .x
-                    .saturating_add(((area.width - width) / 2).min(i32::MAX as u32) as i32),
-                y: area
-                    .y
-                    .saturating_add(((area.height - height) / 2).min(i32::MAX as u32) as i32),
-                width,
-                height,
-            }
-        }
-        "maximize" => area,
-        _ => return None,
+/// Where one of the window manager's layouts puts OfficeKit's own window, in physical pixels.
+fn snap_target_bounds(
+    action: &str,
+    area: WindowBounds,
+    current: WindowBounds,
+    gap: i64,
+) -> Option<WindowBounds> {
+    let rect = |bounds: WindowBounds| {
+        window_manager::Rect::new(
+            bounds.x.into(),
+            bounds.y.into(),
+            bounds.width.into(),
+            bounds.height.into(),
+        )
     };
-    Some(bounds)
+    let target = window_manager::layout(action, rect(area), rect(current), gap)?;
+    Some(WindowBounds {
+        x: target.x.try_into().ok()?,
+        y: target.y.try_into().ok()?,
+        width: target.w.try_into().ok()?,
+        height: target.h.try_into().ok()?,
+    })
 }
 
 fn move_to_monitor_bounds(current: WindowBounds, area: WindowBounds) -> WindowBounds {
@@ -544,17 +497,42 @@ struct WindowSnapState {
     preview_action: Mutex<Option<String>>,
 }
 
-fn leave_window_modes(
-    fullscreen: bool,
-    maximized: bool,
-    exit_fullscreen: impl FnOnce() -> Result<(), String>,
-    unmaximize: impl FnOnce() -> Result<(), String>,
-) -> Result<(), String> {
-    if fullscreen {
-        exit_fullscreen()?;
-    }
-    if maximized {
-        unmaximize()?;
+/// Runs a layout once the window has left full screen. macOS animates that, and a frame set in the
+/// meantime is overridden, so this waits (off the main thread) until the window has stopped changing.
+fn snap_after_fullscreen(window: &tauri::WebviewWindow, action: &str) -> Result<(), String> {
+    window
+        .set_fullscreen(false)
+        .map_err(|_| "Could not exit fullscreen mode".to_string())?;
+    let (window, action) = (window.clone(), action.to_string());
+    thread::spawn(move || {
+        let mut last = None;
+        for _ in 0..25 {
+            thread::sleep(Duration::from_millis(100));
+            let size = window.outer_size().ok();
+            if !window.is_fullscreen().unwrap_or(false) && size.is_some() && size == last {
+                break;
+            }
+            last = size;
+        }
+        if window.is_fullscreen().unwrap_or(false) {
+            return;
+        }
+        let target = window.clone();
+        let _ = window.run_on_main_thread(move || {
+            let state = target.state::<WindowSnapState>();
+            let _ = window_snap_action(&target, &state, &action);
+        });
+    });
+    Ok(())
+}
+
+/// On macOS a maximized window takes a new frame as it is; unmaximizing first animates and then
+/// overrides that frame.
+fn unmaximize_before_snap(window: &tauri::WebviewWindow) -> Result<(), String> {
+    if cfg!(not(target_os = "macos")) && window.is_maximized().unwrap_or(false) {
+        window
+            .unmaximize()
+            .map_err(|_| "Could not prepare the window for snapping".to_string())?;
     }
     Ok(())
 }
@@ -579,37 +557,16 @@ fn window_snap_action(
     action: &str,
 ) -> Result<(), String> {
     let label = window.label().to_string();
-    if action == "toggle-fullscreen" {
-        let fullscreen = window.is_fullscreen().unwrap_or(false);
-        if !fullscreen {
-            save_window_bounds(window, state)?;
-        }
-        return window
-            .set_fullscreen(!fullscreen)
-            .map_err(|_| "Could not change fullscreen mode".to_string());
-    }
-
     let monitor_move = match action {
-        "move-next-monitor" => Some(1isize),
-        "move-previous-monitor" => Some(-1isize),
+        "next-display" => Some(1isize),
+        "previous-display" => Some(-1isize),
         _ => None,
     };
-    let supported_layout = matches!(
-        action,
-        "left-half"
-            | "right-half"
-            | "top-half"
-            | "bottom-half"
-            | "top-left"
-            | "top-right"
-            | "bottom-left"
-            | "bottom-right"
-            | "center"
-            | "maximize"
-            | "restore"
-    );
-    if monitor_move.is_none() && !supported_layout {
+    if !window_manager::LAYOUTS.contains(&action) {
         return Err("Choose a supported window layout".to_string());
+    }
+    if window.is_fullscreen().unwrap_or(false) {
+        return snap_after_fullscreen(window, action);
     }
 
     let current_position = window
@@ -626,20 +583,7 @@ fn window_snap_action(
     };
 
     if action == "restore" {
-        leave_window_modes(
-            window.is_fullscreen().unwrap_or(false),
-            window.is_maximized().unwrap_or(false),
-            || {
-                window
-                    .set_fullscreen(false)
-                    .map_err(|_| "Could not exit fullscreen mode".to_string())
-            },
-            || {
-                window
-                    .unmaximize()
-                    .map_err(|_| "Could not prepare the window for restore".to_string())
-            },
-        )?;
+        unmaximize_before_snap(window)?;
         let bounds = state
             .previous_bounds
             .lock()
@@ -657,20 +601,7 @@ fn window_snap_action(
     }
 
     save_window_bounds(window, state)?;
-    leave_window_modes(
-        window.is_fullscreen().unwrap_or(false),
-        window.is_maximized().unwrap_or(false),
-        || {
-            window
-                .set_fullscreen(false)
-                .map_err(|_| "Could not exit fullscreen mode".to_string())
-        },
-        || {
-            window
-                .unmaximize()
-                .map_err(|_| "Could not prepare the window for snapping".to_string())
-        },
-    )?;
+    unmaximize_before_snap(window)?;
 
     let target = if let Some(direction) = monitor_move {
         let monitors = window
@@ -714,6 +645,8 @@ fn window_snap_action(
                 .map_err(|_| "Could not identify this screen".to_string())?)
             .ok_or_else(|| "No screen is available for window snapping".to_string())?;
         let area = *monitor.work_area();
+        let gap = global_desktop::current_settings(window.app_handle()).window_gap;
+        let gap = f64::from(gap);
         snap_target_bounds(
             action,
             WindowBounds {
@@ -722,6 +655,8 @@ fn window_snap_action(
                 width: area.size.width,
                 height: area.size.height,
             },
+            current_bounds,
+            (gap * monitor.scale_factor()).round() as i64,
         )
         .ok_or_else(|| "Choose a supported window layout".to_string())?
     };
@@ -942,7 +877,10 @@ fn license_status() -> Result<Option<ActiveLicenseStatus>, String> {
 /// Lock state for the locked-app UI: one lowercase word, no email, key, ids or dates.
 #[tauri::command]
 fn license_state(gate: State<'_, LicenseGate>) -> LockState {
-    gate.state(unix_now())
+    license_gate::reported_state(
+        gate.state(unix_now()),
+        license_gate::dev_unlock_enabled(std::env::var("OFFICEKIT_DEV_UNLOCK").ok().as_deref()),
+    )
 }
 
 /// Seconds since the epoch, or `None` when the system clock is unreadable. The gate treats
@@ -1003,7 +941,7 @@ fn license_push_tick(gate: &LicenseGate, client: &backend_process::PythonProcess
 }
 
 /// True while the licence is live, or in a development build unlocked on purpose.
-fn paid_features_unlocked(app: &tauri::AppHandle) -> bool {
+fn paid_features_unlocked<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> bool {
     license_gate::dev_unlock_enabled(std::env::var("OFFICEKIT_DEV_UNLOCK").ok().as_deref())
         || app
             .try_state::<LicenseGate>()
@@ -1409,6 +1347,8 @@ struct DictationMicrophoneStatus {
 struct DictationAccessibilityStatus {
     permission: AccessibilityPermission,
     message: &'static str,
+    /// What to press in System Settings on this version of macOS; empty when nothing is left to do.
+    steps: &'static str,
 }
 
 #[derive(serde::Serialize)]
@@ -1808,7 +1748,7 @@ fn screenshot_shortcut_configure(choice: i32, app: tauri::AppHandle) -> Result<(
             officekit_screenshot_shortcut_configure(choice, screenshot_shortcut_pressed)
         } {
             0 => Ok(()),
-            1 => Err("Allow Accessibility access to use the screenshot shortcut".into()),
+            1 => Err("Allow App control to use the screenshot shortcut".into()),
             _ => Err("The screenshot shortcut could not be enabled".into()),
         }
     }
@@ -1933,18 +1873,41 @@ fn dictation_microphone_status_for(
 
 fn dictation_accessibility_status_for(
     permission: AccessibilityPermission,
+    macos: i32,
 ) -> DictationAccessibilityStatus {
     let message = match permission {
-        AccessibilityPermission::Granted => "Accessibility access is enabled.",
-        AccessibilityPermission::Denied => {
-            "Allow Accessibility access to use the dictation shortcut."
-        }
-        AccessibilityPermission::Unavailable => "Accessibility access is unavailable on this Mac.",
+        AccessibilityPermission::Granted => "App control is allowed.",
+        AccessibilityPermission::Denied => "Allow App control to use the dictation shortcut.",
+        AccessibilityPermission::ChosenApps => "App control is allowed for only some apps.",
+        AccessibilityPermission::Unavailable => "App control is unavailable on this Mac.",
     };
     DictationAccessibilityStatus {
         permission,
         message,
+        steps: app_control_steps(permission, macos),
     }
+}
+
+/// System Settings renamed this permission twice in macOS 27; `macos` is the version as major × 100 + minor.
+fn app_control_steps(permission: AccessibilityPermission, macos: i32) -> &'static str {
+    match permission {
+        AccessibilityPermission::Granted | AccessibilityPermission::Unavailable => "",
+        AccessibilityPermission::ChosenApps => {
+            "Only the apps you chose are allowed. In System & App Protection Override, open OfficeKit and choose Override System Protections."
+        }
+        AccessibilityPermission::Denied if macos >= 2703 => {
+            "In System & App Protection Override, press +, pick OfficeKit, then choose Override System Protections and press OK on each line. Already in the list? Remove it with − first: that entry belongs to an earlier copy."
+        }
+        AccessibilityPermission::Denied if macos >= 2700 => {
+            "In Device Control and Data Access, switch OfficeKit on. Already on? Remove it with − and add it again."
+        }
+        AccessibilityPermission::Denied => "In Accessibility, switch OfficeKit on. Already on? Remove it with − and add it again.",
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn macos_version_code() -> i32 {
+    unsafe { officekit_macos_version() }
 }
 
 fn dictation_permission_settings_url(kind: &str) -> Option<&'static str> {
@@ -2036,26 +1999,32 @@ fn dictation_request_microphone_permission() -> DictationMicrophoneStatus {
 #[tauri::command]
 fn dictation_accessibility_permission() -> DictationAccessibilityStatus {
     let code = unsafe { officekit_dictation_accessibility_status() };
-    dictation_accessibility_status_for(accessibility_permission_from_code(code))
+    dictation_accessibility_status_for(
+        accessibility_permission_from_code(code),
+        macos_version_code(),
+    )
 }
 
 #[cfg(not(target_os = "macos"))]
 #[tauri::command]
 fn dictation_accessibility_permission() -> DictationAccessibilityStatus {
-    dictation_accessibility_status_for(AccessibilityPermission::Unavailable)
+    dictation_accessibility_status_for(AccessibilityPermission::Unavailable, 0)
 }
 
 #[cfg(target_os = "macos")]
 #[tauri::command]
 fn dictation_request_accessibility_permission() -> DictationAccessibilityStatus {
     let code = unsafe { officekit_dictation_request_accessibility_permission() };
-    dictation_accessibility_status_for(accessibility_permission_from_code(code))
+    dictation_accessibility_status_for(
+        accessibility_permission_from_code(code),
+        macos_version_code(),
+    )
 }
 
 #[cfg(not(target_os = "macos"))]
 #[tauri::command]
 fn dictation_request_accessibility_permission() -> DictationAccessibilityStatus {
-    dictation_accessibility_status_for(AccessibilityPermission::Unavailable)
+    dictation_accessibility_status_for(AccessibilityPermission::Unavailable, 0)
 }
 
 #[cfg(target_os = "macos")]
@@ -2235,7 +2204,10 @@ fn load_cached_speech_model(
     match model {
         DictationModel::ParakeetV2 => engine.init_asr_version_cached(2, path),
         DictationModel::ParakeetV3 => engine.init_asr_version_cached(3, path),
+        DictationModel::ParakeetUnifiedEn => engine.init_unified_asr_cached(path),
         DictationModel::Qwen3Asr => engine.init_qwen3_asr_cached(path),
+        DictationModel::SenseVoiceSmall => engine.init_sensevoice_cached(path),
+        DictationModel::Nemotron35Asr => engine.init_nemotron_cached(path),
         _ => return Err("The selected speech engine is unavailable".into()),
     }
     .map_err(|_| "Could not load the cached local speech model. Prepare it again".to_string())?;
@@ -2593,7 +2565,10 @@ fn stop_capture_locked(current: &mut DictationRuntimeState) -> Result<DictationT
 }
 
 #[cfg(target_os = "macos")]
-fn decode_audio_file_to_samples(path: &std::path::Path) -> Result<Vec<f32>, String> {
+fn decode_audio_file_to_samples(
+    path: &std::path::Path,
+    stopped: impl Fn() -> bool,
+) -> Result<Vec<f32>, String> {
     use std::os::unix::fs::PermissionsExt;
 
     const MAX_INPUT_BYTES: u64 = 64 * 1024 * 1024;
@@ -2642,6 +2617,11 @@ fn decode_audio_file_to_samples(path: &std::path::Path) -> Result<Vec<f32>, Stri
                     );
                 }
                 break;
+            }
+            if stopped() {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(transcription_watch::STOPPED.into());
             }
             if started.elapsed() > Duration::from_secs(120)
                 || std::fs::metadata(&wav_path)
@@ -2722,8 +2702,20 @@ fn parse_mono_f32_wav(bytes: &[u8]) -> Result<Vec<f32>, String> {
 #[tauri::command]
 async fn dictation_transcribe_audio_file(
     app: tauri::AppHandle,
+    picked: Option<workspace_native::PickedFile>,
 ) -> Result<DictationTranscript, String> {
     tauri::async_runtime::spawn_blocking(move || {
+        // A file already open in OfficeKit (dropped, or opened from Finder) needs no second choosing.
+        if let Some(picked) = picked {
+            let copy = workspace_native::SelectedFileCopy::fetch(
+                app.state::<BackendApiAddress>().0,
+                &app.state::<BackendApiToken>().0,
+                &picked.selection_id,
+                &picked.file_id,
+                &picked.file_name,
+            )?;
+            return transcribe_audio_path(&app, copy.path());
+        }
         let selected = app
             .dialog()
             .file()
@@ -2736,73 +2728,157 @@ async fn dictation_transcribe_audio_file(
         let path = selected
             .into_path()
             .map_err(|_| "Choose a local audio file".to_string())?;
-        let runtime = app.state::<DictationRuntime>();
-        let (model, translate, language, hints, engine) = {
-            let mut current = runtime
-                .0
-                .lock()
-                .map_err(|_| "Dictation model is unavailable".to_string())?;
-            register_deferred_speech_model(&mut current)?;
-            if !speech_model_available(&current) {
-                return Err(
-                    "Prepare the selected local speech model before transcribing audio".into(),
-                );
-            }
-            if current.capture_active || current.meeting_recording {
-                return Err("Stop the current recording before transcribing an audio file".into());
-            }
-            (
-                current.model,
-                current.translate_to_english,
-                current.spoken_language.clone(),
-                dictation_quality::decode_hints(&current.vocabulary_terms, None),
-                Arc::clone(current.engine.as_ref().unwrap()),
-            )
-        };
-        let mut samples = decode_audio_file_to_samples(&path)?;
-        let count = samples.len() as u64;
-        let (result, translated) = match engine.lock() {
-            Ok(mut engine) => {
-                let source = transcribe_samples_buffer(
-                    &mut engine,
-                    model,
-                    &samples,
-                    false,
-                    language.as_deref(),
-                    &hints,
-                );
-                match source {
-                    Ok(text) if translate => {
-                        let translated = transcribe_samples_buffer(
-                            &mut engine,
-                            model,
-                            &samples,
-                            true,
-                            language.as_deref(),
-                            &hints,
-                        )
-                        .ok()
-                        .filter(|text| !text.trim().is_empty());
-                        (Ok(text), translated)
-                    }
-                    other => (other, None),
-                }
-            }
-            Err(_) => (Err("Local transcription is busy; try again".into()), None),
-        };
-        samples.fill(0.0);
-        let mut transcript = captured_transcript(result?, count)?;
-        transcript.translated_text = translated;
-        Ok(transcript)
+        transcribe_audio_path(&app, &path)
     })
     .await
     .map_err(|_| "Audio transcription stopped unexpectedly".to_string())?
+}
+
+#[cfg(target_os = "macos")]
+fn transcribe_audio_path(
+    app: &tauri::AppHandle,
+    path: &std::path::Path,
+) -> Result<DictationTranscript, String> {
+    let runtime = app.state::<DictationRuntime>();
+    let (model, translate, language, hints, engine) = {
+        let mut current = runtime
+            .0
+            .lock()
+            .map_err(|_| "Dictation model is unavailable".to_string())?;
+        register_deferred_speech_model(&mut current)?;
+        if !speech_model_available(&current) {
+            return Err("Prepare the selected local speech model before transcribing audio".into());
+        }
+        if current.capture_active || current.meeting_recording {
+            return Err("Stop the current recording before transcribing an audio file".into());
+        }
+        (
+            current.model,
+            current.translate_to_english,
+            current.spoken_language.clone(),
+            dictation_quality::decode_hints(&current.vocabulary_terms, None),
+            Arc::clone(current.engine.as_ref().unwrap()),
+        )
+    };
+    // From here on the page can say how far it is, and stop it.
+    let running = transcription_watch::begin(app)?;
+    let watch = running.watch();
+    watch.step(transcription_watch::Step::Reading);
+    let mut samples = decode_audio_file_to_samples(path, || watch.stopped())?;
+    let count = samples.len() as u64;
+    let mut say = |engine: &mut speech_model::SpeechModel<DictationEngine>, to_english: bool| {
+        transcribe_file_samples(
+            engine,
+            model,
+            &samples,
+            to_english,
+            language.as_deref(),
+            &hints,
+            watch,
+        )
+    };
+    let (result, translated) = match engine.lock() {
+        Ok(mut engine) => match say(&mut engine, false) {
+            Ok(text) if translate => {
+                let translated = say(&mut engine, true)
+                    .ok()
+                    .filter(|text| !text.trim().is_empty());
+                (Ok(text), translated)
+            }
+            other => (other, None),
+        },
+        Err(_) => (Err("Local transcription is busy; try again".into()), None),
+    };
+    samples.fill(0.0);
+    if watch.stopped() {
+        return Err(transcription_watch::STOPPED.into());
+    }
+    let mut transcript = captured_transcript(result?, count)?;
+    transcript.translated_text = translated;
+    Ok(transcript)
 }
 
 #[cfg(not(target_os = "macos"))]
 #[tauri::command]
 async fn dictation_transcribe_audio_file() -> Result<DictationTranscript, String> {
     Err("Local audio transcription is available in the macOS desktop app".into())
+}
+
+/// Transcribes a whole audio file, telling `watch` how far it is. Whisper reports that itself; the other models get the
+/// sound in pieces of about half a minute, cut in pauses.
+#[cfg(target_os = "macos")]
+fn transcribe_file_samples(
+    engine: &mut speech_model::SpeechModel<DictationEngine>,
+    model: DictationModel,
+    samples: &[f32],
+    translate_to_english: bool,
+    spoken_language: Option<&str>,
+    hints: &dictation_quality::DecodeHints,
+    watch: &Arc<transcription_watch::Watch>,
+) -> Result<String, String> {
+    use transcription_watch::{Live, Step};
+
+    let trimmed = dictation_quality::trim_silence(samples);
+    if !trimmed.had_speech {
+        return Ok(String::new());
+    }
+    let pieces = if model.whisper_variant().is_some() {
+        vec![trimmed.range]
+    } else {
+        transcription_watch::pieces(&dictation_quality::speech_runs(samples))
+            .iter()
+            .map(|piece| transcription_watch::padded(piece, samples.len()))
+            .collect()
+    };
+    if !engine.is_loaded() {
+        watch.step(Step::Loading);
+        engine.get_or_load()?;
+    }
+    let step = if translate_to_english {
+        Step::Translating
+    } else {
+        Step::Transcribing
+    };
+    let total = samples.len() as u64;
+    let mut said: Vec<String> = Vec::with_capacity(pieces.len());
+    for piece in pieces {
+        if watch.stopped() {
+            return Err(transcription_watch::STOPPED.into());
+        }
+        let live = Live {
+            watch: Arc::clone(watch),
+            step,
+            range: piece.start as u64..piece.end as u64,
+            total,
+        };
+        live.percent(0);
+        let text = decode_speech(
+            engine,
+            model,
+            &samples[piece],
+            translate_to_english,
+            spoken_language,
+            hints,
+            Some(&live),
+        )?;
+        live.percent(100);
+        said.push(text.trim().to_string());
+    }
+    said.retain(|text| !text.is_empty());
+    Ok(said.join(" "))
+}
+
+/// Ends the file or the interrupted recording being transcribed. False when there is none.
+#[tauri::command]
+fn dictation_transcription_stop() -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        transcription_watch::stop()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        false
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -2944,10 +3020,12 @@ fn transcribe_samples_buffer(
         translate_to_english,
         spoken_language,
         hints,
+        None,
     )
 }
 
-/// Decodes audio already known to be speech, without checking it for silence again.
+/// Decodes audio already known to be speech, without checking it for silence again. With `live`, Whisper says how far it
+/// is and gives up when it is told to stop; the other models run to the end of what they were given.
 #[cfg(target_os = "macos")]
 fn decode_speech(
     engine: &mut speech_model::SpeechModel<DictationEngine>,
@@ -2956,6 +3034,7 @@ fn decode_speech(
     translate_to_english: bool,
     spoken_language: Option<&str>,
     hints: &dictation_quality::DecodeHints,
+    live: Option<&transcription_watch::Live>,
 ) -> Result<String, String> {
     let engine = engine.get_or_load()?;
     match model {
@@ -2966,6 +3045,29 @@ fn decode_speech(
                     .map(|result| result.text)
                     .map_err(|_| "Local Qwen3 transcription failed".to_string())
             }),
+            DictationEngine::Whisper(_) => Err("The selected speech engine is unavailable".into()),
+        },
+        DictationModel::Nemotron35Asr => match engine {
+            _ if translate_to_english => {
+                Err("Choose Whisper Medium or Large v3 to translate speech into English".into())
+            }
+            DictationEngine::Fluid(engine) => engine
+                .nemotron_transcribe(samples, dictation::nemotron_language(spoken_language))
+                .map_err(|_| "Local Nemotron transcription failed".to_string()),
+            DictationEngine::Whisper(_) => Err("The selected speech engine is unavailable".into()),
+        },
+        DictationModel::SenseVoiceSmall => match engine {
+            _ if translate_to_english => {
+                Err("Choose Whisper Medium or Large v3 to translate speech into English".into())
+            }
+            DictationEngine::Fluid(engine) => {
+                let language = dictation::sensevoice_language_index(spoken_language);
+                dictation::transcribe_sensevoice_chunks(samples, |chunk| {
+                    engine
+                        .sensevoice_transcribe(chunk, language)
+                        .map_err(|_| "Local SenseVoice transcription failed".to_string())
+                })
+            }
             DictationEngine::Whisper(_) => Err("The selected speech engine is unavailable".into()),
         },
         DictationModel::WhisperTiny
@@ -3001,9 +3103,25 @@ fn decode_speech(
                 params.set_print_progress(false);
                 params.set_print_realtime(false);
                 params.set_print_timestamps(false);
-                state
-                    .full(params, samples)
-                    .map_err(|_| "Local Whisper transcription failed".to_string())?;
+                if let Some(live) = live {
+                    let told = live.clone();
+                    params.set_progress_callback_safe(move |percent| told.percent(percent));
+                    // whisper-rs's own safe abort callback reads its closure as the wrong type. The flag lives in
+                    // `live`, which outlives this call.
+                    unsafe {
+                        params.set_abort_callback(Some(whisper_told_to_stop));
+                        params.set_abort_callback_user_data(
+                            std::ptr::from_ref(live.watch.flag()).cast_mut().cast(),
+                        );
+                    }
+                }
+                state.full(params, samples).map_err(|_| {
+                    if live.is_some_and(|live| live.watch.stopped()) {
+                        transcription_watch::STOPPED.to_string()
+                    } else {
+                        "Local Whisper transcription failed".to_string()
+                    }
+                })?;
                 let text = state
                     .as_iter()
                     .map(|segment| segment.to_string())
@@ -3015,7 +3133,9 @@ fn decode_speech(
             }
             DictationEngine::Fluid(_) => Err("The selected speech engine is unavailable".into()),
         },
-        DictationModel::ParakeetV2 | DictationModel::ParakeetV3 => match engine {
+        DictationModel::ParakeetV2
+        | DictationModel::ParakeetV3
+        | DictationModel::ParakeetUnifiedEn => match engine {
             _ if translate_to_english => {
                 Err("The selected speech model cannot translate audio".into())
             }
@@ -3035,6 +3155,13 @@ fn decode_speech(
             DictationEngine::Whisper(_) => Err("The selected speech engine is unavailable".into()),
         },
     }
+}
+
+/// Whisper asks this many times a second whether to give up.
+#[cfg(target_os = "macos")]
+unsafe extern "C" fn whisper_told_to_stop(flag: *mut std::ffi::c_void) -> bool {
+    // SAFETY: `decode_speech` passes the stop flag of a `Watch` it holds until the decoder returns.
+    unsafe { &*flag.cast::<AtomicBool>() }.load(Ordering::SeqCst)
 }
 
 /// Tells the menu bar that quick dictation is no longer recording.
@@ -3066,12 +3193,101 @@ fn abandon_silent_tray_capture(app: &tauri::AppHandle, generation: u64) -> bool 
     true
 }
 
+/// The live session of a model that keeps one (Parakeet Unified, Nemotron 3.5). Dropping it
+/// clears what the session heard, however the preview ends.
+#[cfg(target_os = "macos")]
+#[derive(Default)]
+struct LivePreviewSession {
+    engine: Option<(
+        Arc<Mutex<speech_model::SpeechModel<DictationEngine>>>,
+        DictationModel,
+    )>,
+    failed: bool,
+}
+
+#[cfg(target_os = "macos")]
+impl LivePreviewSession {
+    /// Gives the session new sound and returns everything it has heard. The first call
+    /// starts the session.
+    fn feed(
+        &mut self,
+        engine: &Arc<Mutex<speech_model::SpeechModel<DictationEngine>>>,
+        model_kind: DictationModel,
+        spoken_language: Option<&str>,
+        samples: &[f32],
+    ) -> Result<String, String> {
+        let nemotron = model_kind == DictationModel::Nemotron35Asr;
+        let mut model = engine
+            .lock()
+            .map_err(|_| "The local speech model is unavailable".to_string())?;
+        let DictationEngine::Fluid(fluid) = model.get_or_load()? else {
+            return Err("The selected speech engine is unavailable".into());
+        };
+        if self.engine.is_none() {
+            if nemotron {
+                fluid.nemotron_live_start(dictation::nemotron_language(spoken_language))
+            } else {
+                fluid.unified_live_start()
+            }
+            .map_err(|_| "The live preview could not start".to_string())?;
+            self.engine = Some((Arc::clone(engine), model_kind));
+        }
+        if nemotron {
+            fluid.nemotron_live_feed(samples)
+        } else {
+            fluid.unified_live_feed(samples)
+        }
+        .map_err(|_| "The live preview failed".to_string())
+    }
+}
+
+#[cfg(target_os = "macos")]
+impl Drop for LivePreviewSession {
+    fn drop(&mut self) {
+        let Some((engine, model_kind)) = self.engine.take() else {
+            return;
+        };
+        if let Ok(mut model) = engine.lock() {
+            if model.is_loaded() {
+                if let Ok(DictationEngine::Fluid(fluid)) = model.get_or_load() {
+                    if model_kind == DictationModel::Nemotron35Asr {
+                        fluid.nemotron_live_stop();
+                    } else {
+                        fluid.unified_live_stop();
+                    }
+                }
+            }
+        };
+    }
+}
+
+/// Copies part of the capture. None when the capture no longer holds all of it.
+#[cfg(target_os = "macos")]
+fn copy_capture_range(range: std::ops::Range<usize>) -> Option<Vec<f32>> {
+    let mut samples = vec![0.0_f32; range.end.checked_sub(range.start)?];
+    let copied = unsafe {
+        officekit_dictation_copy_samples_range(
+            samples.as_mut_ptr(),
+            range.start as u64,
+            samples.len() as u64,
+        )
+    };
+    if copied != samples.len() as u64 {
+        samples.fill(0.0);
+        return None;
+    }
+    Some(samples)
+}
+
 #[cfg(target_os = "macos")]
 fn run_dictation_preview(app: tauri::AppHandle, generation: u64) {
     let started = Instant::now();
     let mut microphone_checked = false;
     let mut processed_samples = 0_u64;
     let mut transcript_chunks = Vec::new();
+    let mut live_session = LivePreviewSession::default();
+    // Speech Coach reads pitch from the same 1.5 s windows whichever way the text is made.
+    let mut pitch_samples = 0_u64;
     loop {
         thread::sleep(Duration::from_millis(200));
         if unsafe { officekit_dictation_overlay_valid(generation) } == 0 {
@@ -3104,13 +3320,21 @@ fn run_dictation_preview(app: tauri::AppHandle, generation: u64) {
                 break;
             }
         }
-        let capture_is_active = app
+        let (capture_is_active, live_model) = app
             .try_state::<DictationRuntime>()
-            .and_then(|runtime| runtime.0.lock().ok().map(|current| current.capture_active))
-            .unwrap_or(false);
+            .and_then(|runtime| {
+                runtime
+                    .0
+                    .lock()
+                    .ok()
+                    .map(|current| (current.capture_active, current.model.keeps_live_session()))
+            })
+            .unwrap_or((false, false));
         if !capture_is_active {
             break;
         }
+        // A session that failed falls back to window decodes for the rest of this capture.
+        let live = live_model && !live_session.failed;
         // Nothing worth decoding before real sound; this also keeps the menu-bar timeout check
         // from waiting behind a preview of silence.
         if mic_signal_from_code(unsafe { officekit_dictation_capture_signal_state() })
@@ -3120,22 +3344,18 @@ fn run_dictation_preview(app: tauri::AppHandle, generation: u64) {
         }
         commit_ready_segment(&app, generation);
         let available_samples = unsafe { officekit_dictation_sample_count() };
-        let Some(range) = dictation_preview_range(processed_samples, available_samples) else {
+        let range = if live {
+            dictation::dictation_live_feed_range(processed_samples, available_samples)
+        } else {
+            dictation_preview_range(processed_samples, available_samples)
+        };
+        let Some(range) = range else {
             continue;
         };
-        let mut samples = vec![0.0_f32; range.end - range.start];
-        let copied = unsafe {
-            officekit_dictation_copy_samples_range(
-                samples.as_mut_ptr(),
-                range.start as u64,
-                samples.len() as u64,
-            )
-        };
-        if copied != samples.len() as u64 {
-            samples.fill(0.0);
+        let Some(mut samples) = copy_capture_range(range) else {
             processed_samples = available_samples;
             continue;
-        }
+        };
         let Some(runtime) = app.try_state::<DictationRuntime>() else {
             samples.fill(0.0);
             break;
@@ -3160,6 +3380,14 @@ fn run_dictation_preview(app: tauri::AppHandle, generation: u64) {
         let commit_state = Arc::clone(&current.commit_state);
         drop(current);
         let result = engine.and_then(|engine| {
+            if live {
+                return Some(live_session.feed(
+                    &engine,
+                    model,
+                    spoken_language.as_deref(),
+                    &samples,
+                ));
+            }
             engine.lock().ok().map(|mut engine| {
                 transcribe_samples_buffer(
                     &mut engine,
@@ -3171,14 +3399,34 @@ fn run_dictation_preview(app: tauri::AppHandle, generation: u64) {
                 )
             })
         });
+        if live && !matches!(result, Some(Ok(_))) {
+            live_session.failed = true;
+        }
+        // A live feed is too short to read pitch from, so the Coach gets its usual window.
+        let mut pitch_window = if live {
+            dictation_preview_range(pitch_samples, available_samples).and_then(copy_capture_range)
+        } else {
+            None
+        };
+        let pitch_source = if live {
+            pitch_window.as_deref()
+        } else {
+            Some(samples.as_slice())
+        };
+        if pitch_source.is_some() {
+            pitch_samples = available_samples;
+        }
         let coach_pitch = app
             .try_state::<speech_coach::CoachRuntime>()
             .and_then(|coach| {
                 speech_coach::current_status(&coach)
                     .ok()
                     .filter(|status| status.settings.enabled && !status.settings.paused)
-                    .and_then(|_| speech_coach::estimate_pitch_stats(&samples, 16_000))
+                    .and_then(|_| speech_coach::estimate_pitch_stats(pitch_source?, 16_000))
             });
+        if let Some(window) = pitch_window.as_mut() {
+            window.fill(0.0);
+        }
         if let Some(pitch) = coach_pitch {
             unsafe {
                 officekit_dictation_coach_pitch_stats(pitch.median_hz, pitch.range_hz, generation)
@@ -3195,8 +3443,13 @@ fn run_dictation_preview(app: tauri::AppHandle, generation: u64) {
         if !current.capture_active {
             break;
         }
-        transcript_chunks.push(text.to_string());
-        let preview = merge_qwen3_transcript_chunks(&transcript_chunks);
+        // A live session returns everything heard so far; window decodes are joined here.
+        let preview = if live {
+            text.to_string()
+        } else {
+            transcript_chunks.push(text.to_string());
+            merge_qwen3_transcript_chunks(&transcript_chunks)
+        };
         unsafe {
             officekit_dictation_overlay_transcript(
                 preview.as_ptr(),
@@ -4196,7 +4449,7 @@ fn dictation_hotkey_enable(
         != AccessibilityPermission::Granted
     {
         return Err(format!(
-            "Allow Accessibility access before enabling the {selected_label} shortcut"
+            "Allow App control before enabling the {selected_label} shortcut"
         ));
     }
 
@@ -4216,7 +4469,7 @@ fn dictation_hotkey_enable(
                     "The selected shortcut monitor is already active"
                 }
                 HotkeyMonitorStartError::PermissionRequired => {
-                    "Allow Accessibility access before enabling the selected shortcut"
+                    "Allow App control before enabling the selected shortcut"
                 }
                 HotkeyMonitorStartError::Unavailable => {
                     "The selected shortcut monitor could not be started"
@@ -4699,9 +4952,7 @@ async fn quick_controls_resume_all(app: tauri::AppHandle) -> Result<QuickControl
 #[tauri::command]
 fn quick_controls_open_settings(app: tauri::AppHandle) -> Result<(), String> {
     show_main_window(&app);
-    if let Some(window) = app.get_webview_window("quick-controls") {
-        let _ = window.hide();
-    }
+    workspace_native::hide_quick_controls(&app);
     app.emit("quick-access", serde_json::json!({"action": "settings"}))
         .map_err(|_| "Settings could not be opened".to_string())
 }
@@ -4714,9 +4965,7 @@ fn quick_controls_open_setting(app: tauri::AppHandle, setting_id: String) -> Res
         return Err("That setting is not available.".to_string());
     }
     show_main_window(&app);
-    if let Some(window) = app.get_webview_window("quick-controls") {
-        let _ = window.hide();
-    }
+    workspace_native::hide_quick_controls(&app);
     app.emit(
         "launcher-open-setting",
         serde_json::json!({ "settingId": setting_id }),
@@ -4816,11 +5065,16 @@ fn update_install_outcome(app: tauri::AppHandle) -> Option<update_install::Insta
 #[tauri::command]
 fn quick_controls_open_whats_new(app: tauri::AppHandle) -> Result<(), String> {
     show_main_window(&app);
-    if let Some(window) = app.get_webview_window("quick-controls") {
-        let _ = window.hide();
-    }
+    workspace_native::hide_quick_controls(&app);
     app.emit("release-feed-open", serde_json::json!({}))
         .map_err(|_| "What's new could not be opened".to_string())
+}
+
+/// "Quit OfficeKit" in Quick controls: the same question as the app menu's Quit when something is unsaved.
+#[tauri::command]
+fn quick_controls_quit(app: tauri::AppHandle) {
+    workspace_native::hide_quick_controls(&app);
+    quit_guard::request(&app);
 }
 
 /// This build's version, so What's new can show only the versions newer than it.
@@ -4887,7 +5141,7 @@ fn dictation_paste_text(text: String) -> Result<(), String> {
     }) {
         None => Ok(()),
         Some(PasteNativeError::PermissionRequired) => {
-            Err("Allow Accessibility access before pasting into the focused app".into())
+            Err("Allow App control before pasting into the focused app".into())
         }
         Some(PasteNativeError::Unavailable) => {
             Err("Text could not be pasted into the focused app".into())
@@ -5575,6 +5829,150 @@ fn ensure_whisper_model_file(
     Ok(model_path)
 }
 
+/// Downloads the files of a model that OfficeKit pins (Parakeet Unified, Qwen3) into its cache
+/// folder, or finishes an earlier download: files already there with the right SHA-256 are
+/// kept. Returns the folder once every file has its pinned size and hash.
+#[cfg(target_os = "macos")]
+fn ensure_pinned_model_files(
+    model: DictationModel,
+    app: &tauri::AppHandle,
+) -> Result<std::path::PathBuf, String> {
+    let files = model
+        .pinned_files()
+        .ok_or_else(|| "The selected model has no pinned files".to_string())?;
+    let home = std::env::var_os("HOME")
+        .map(std::path::PathBuf::from)
+        .ok_or_else(|| "The local model folder is unavailable".to_string())?;
+    let directory = model_cache_directory(&home, model);
+    let cache_root = home.join("Library/Application Support/FluidAudio/Models");
+    install_pinned_files(&cache_root, &directory, files, &mut |progress| {
+        update_dictation_model_progress(app, model, pinned_progress(progress));
+    })?;
+    update_dictation_model_progress(
+        app,
+        model,
+        DictationModelProgress {
+            phase: "loading",
+            fraction: Some(1.0),
+            bytes_downloaded: None,
+            bytes_total: None,
+            completed_files: None,
+            total_files: None,
+        },
+    );
+    Ok(directory)
+}
+
+#[cfg(target_os = "macos")]
+/// Whether `model` can be told which language to expect. Whisper takes any listed language;
+/// SenseVoice takes the five it was trained to be told; the other models take none.
+fn spoken_language_allowed(model: DictationModel, language: Option<&str>) -> Result<(), String> {
+    let Some(language) = language else {
+        return Ok(());
+    };
+    if model == DictationModel::SenseVoiceSmall {
+        return if dictation::SENSEVOICE_LANGUAGES.contains(&language) {
+            Ok(())
+        } else {
+            Err(
+                "SenseVoice takes Mandarin, Cantonese, English, Japanese or Korean, or Auto-detect"
+                    .into(),
+            )
+        };
+    }
+    if model == DictationModel::Nemotron35Asr {
+        return if dictation::nemotron_language(Some(language)) != "auto" {
+            Ok(())
+        } else {
+            Err("Nemotron 3.5 does not take that language. Choose another, or Auto-detect".into())
+        };
+    }
+    // The rest of the list is Whisper's; the other models take no hint.
+    const WHISPER_LANGUAGES: &[&str] = &[
+        "ar", "bn", "de", "en", "es", "fr", "gu", "hi", "id", "ja", "kn", "ko", "ml", "mr", "ms",
+        "pt", "ru", "si", "ta", "te", "th", "ur", "zh",
+    ];
+    if model.whisper_variant().is_none() {
+        return Err(
+            "Spoken-language hints are available with Whisper, SenseVoice and Nemotron".into(),
+        );
+    }
+    if !WHISPER_LANGUAGES.contains(&language) {
+        return Err("Choose a supported spoken language or Auto-detect".into());
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+fn pinned_progress(progress: model_download::InstallProgress) -> DictationModelProgress {
+    DictationModelProgress {
+        phase: if progress.verifying {
+            "verifying"
+        } else {
+            "downloading"
+        },
+        fraction: Some(if progress.bytes_total == 0 {
+            0.0
+        } else {
+            (progress.bytes_done as f64 / progress.bytes_total as f64).clamp(0.0, 1.0)
+        }),
+        bytes_downloaded: Some(progress.bytes_done),
+        bytes_total: Some(progress.bytes_total),
+        completed_files: Some(progress.files_done),
+        total_files: Some(progress.files_total),
+    }
+}
+
+/// Creates `directory` under `cache_root` (never through a link) and installs the pinned files.
+#[cfg(target_os = "macos")]
+fn install_pinned_files(
+    cache_root: &std::path::Path,
+    directory: &std::path::Path,
+    files: &model_download::PinnedModel,
+    progress: &mut dyn FnMut(model_download::InstallProgress),
+) -> Result<(), String> {
+    if !path_is_safe_model_child(cache_root, directory) {
+        return Err("The local model folder is not safe to use".to_string());
+    }
+    std::fs::create_dir_all(directory)
+        .map_err(|_| "Could not create the local model folder".to_string())?;
+    if !path_is_safe_model_child(cache_root, directory) {
+        return Err("The local model folder is not safe to use".to_string());
+    }
+    model_download::install(
+        directory,
+        files,
+        &mut model_download::fetch_over_https,
+        progress,
+    )
+}
+
+/// For the opt-in runtime checks: downloads a pinned speech model into the app's own cache
+/// folder exactly as Settings does, and returns that folder. `progress` gets bytes done and
+/// bytes in all.
+#[cfg(target_os = "macos")]
+pub fn install_pinned_speech_model(
+    model_id: &str,
+    progress: &mut dyn FnMut(u64, u64),
+) -> Result<std::path::PathBuf, String> {
+    let model = DictationModel::from_id(model_id)
+        .ok_or_else(|| "Choose one of the supported local speech models".to_string())?;
+    let files = model
+        .pinned_files()
+        .ok_or_else(|| "The selected model has no pinned files".to_string())?;
+    let home = std::env::var_os("HOME")
+        .map(std::path::PathBuf::from)
+        .ok_or_else(|| "The local model folder is unavailable".to_string())?;
+    let directory = model_cache_directory(&home, model);
+    install_pinned_files(
+        &home.join("Library/Application Support/FluidAudio/Models"),
+        &directory,
+        files,
+        &mut |state| progress(state.bytes_done, state.bytes_total),
+    )?;
+    Ok(directory)
+}
+
 #[cfg(target_os = "macos")]
 fn cleanup_incomplete_whisper_downloads(directory: &std::path::Path, filename: &str) {
     let Ok(entries) = std::fs::read_dir(directory) else {
@@ -5744,41 +6142,30 @@ fn with_parakeet_vocabulary(
 
 #[cfg(target_os = "macos")]
 fn speech_model_inventory(home: &std::path::Path) -> Vec<DictationModelInventoryEntry> {
-    [
-        DictationModel::ParakeetV3,
-        DictationModel::ParakeetV2,
-        DictationModel::Qwen3Asr,
-        DictationModel::WhisperTiny,
-        DictationModel::WhisperBase,
-        DictationModel::WhisperSmall,
-        DictationModel::WhisperMedium,
-        DictationModel::WhisperLargeV3,
-        DictationModel::WhisperLargeV3Turbo,
-        DictationModel::WhisperLargeV3TurboQ5,
-    ]
-    .into_iter()
-    .map(|model| {
-        let directory = model_cache_directory(home, model);
-        let installed = model_files_present_for(&directory, model);
-        let size_bytes = if installed {
-            model_cache_size(&directory)
-        } else {
-            0
-        };
-        DictationModelInventoryEntry {
-            model_id: model.id(),
-            model: model.display_name(),
-            state: if installed {
-                ModelState::Installed
+    DictationModel::ALL
+        .into_iter()
+        .map(|model| {
+            let directory = model_cache_directory(home, model);
+            let installed = model_files_present_for(&directory, model);
+            let size_bytes = if installed {
+                model_cache_size(&directory)
             } else {
-                ModelState::NotInstalled
-            },
-            size_bytes,
-            removable: true,
-            also_removes_bytes: 0,
-        }
-    })
-    .collect()
+                0
+            };
+            DictationModelInventoryEntry {
+                model_id: model.id(),
+                model: model.display_name(),
+                state: if installed {
+                    ModelState::Installed
+                } else {
+                    ModelState::NotInstalled
+                },
+                size_bytes,
+                removable: true,
+                also_removes_bytes: 0,
+            }
+        })
+        .collect()
 }
 
 #[cfg(target_os = "macos")]
@@ -5842,13 +6229,11 @@ fn dictation_model_delete(
         home.join("Library/Application Support/FluidAudio/Models")
     };
     remove_model_folder(&cache_root, &model_path)?;
-    let other_parakeet = match model {
-        DictationModel::ParakeetV2 => Some(DictationModel::ParakeetV3),
-        DictationModel::ParakeetV3 => Some(DictationModel::ParakeetV2),
-        _ => None,
-    };
-    let other_parakeet_installed = other_parakeet
-        .is_some_and(|other| model_files_present_for(&model_cache_directory(&home, other), other));
+    let other_parakeet_installed = DictationModel::ALL.into_iter().any(|other| {
+        other != model
+            && other.is_parakeet()
+            && model_files_present_for(&model_cache_directory(&home, other), other)
+    });
     if dictation::removes_parakeet_vocabulary(model, other_parakeet_installed) {
         // Best effort: Parakeet is already gone, and a leftover folder is only disk space.
         let _ = remove_model_folder(
@@ -5877,10 +6262,31 @@ fn remove_model_folder(
         Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_dir() => {
             Err("The local model folder is not safe to remove".into())
         }
-        Ok(_) => std::fs::remove_dir_all(model_path)
-            .map_err(|_| "Could not remove this local model".to_string()),
+        Ok(_) => {
+            std::fs::remove_dir_all(model_path)
+                .map_err(|_| "Could not remove this local model".to_string())?;
+            remove_empty_model_parents(cache_root, model_path);
+            Ok(())
+        }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
         Err(_) => Err("Could not verify the local model folder".into()),
+    }
+}
+
+/// A model kept a few folders down (Nemotron: `nemotron-multilingual/multilingual/2240ms`)
+/// leaves empty folders above it when it goes. They are removed, up to but never including
+/// the cache root, and only while empty: `remove_dir` refuses a folder with anything in it.
+#[cfg(target_os = "macos")]
+fn remove_empty_model_parents(cache_root: &std::path::Path, model_path: &std::path::Path) {
+    let mut folder = model_path.parent();
+    while let Some(current) = folder {
+        if current == cache_root
+            || !path_is_safe_model_child(cache_root, current)
+            || std::fs::remove_dir(current).is_err()
+        {
+            return;
+        }
+        folder = current.parent();
     }
 }
 
@@ -6010,7 +6416,10 @@ fn dictation_set_spoken_language(
     ];
     let selected = if language == "auto" {
         None
-    } else if LANGUAGES.contains(&language.as_str()) {
+    } else if LANGUAGES.contains(&language.as_str())
+        || dictation::SENSEVOICE_LANGUAGES.contains(&language.as_str())
+        || dictation::nemotron_language(Some(&language)) != "auto"
+    {
         Some(language)
     } else {
         return Err("Choose a supported spoken language or Auto-detect".into());
@@ -6022,9 +6431,7 @@ fn dictation_set_spoken_language(
     if current.capture_active || current.meeting_recording {
         return Err("Stop recording before changing the spoken language".into());
     }
-    if selected.is_some() && current.model.whisper_variant().is_none() {
-        return Err("Spoken-language hints are available with Whisper models".into());
-    }
+    spoken_language_allowed(current.model, selected.as_deref())?;
     current.spoken_language = selected.clone();
     Ok(selected)
 }
@@ -6046,6 +6453,7 @@ fn dictation_set_llm_polish(
 /// newer request ends an older one: the transcript it was reading has changed.
 #[tauri::command]
 async fn meeting_notes_summarize(
+    app: tauri::AppHandle,
     transcript: String,
     own_notes: String,
 ) -> Result<meeting_notes::Summary, String> {
@@ -6055,11 +6463,24 @@ async fn meeting_notes_summarize(
     }
     let request = LATEST.fetch_add(1, Ordering::SeqCst) + 1;
     tauri::async_runtime::spawn_blocking(move || {
+        let latest = || LATEST.load(Ordering::SeqCst) == request;
+        let parts = meeting_notes::part_count(&transcript);
+        let mut done = 0;
         meeting_notes::summarize(
             &transcript,
             &own_notes,
-            || LATEST.load(Ordering::SeqCst) != request,
-            meeting_notes::ask_model,
+            || !latest(),
+            |task, input| {
+                let answer = meeting_notes::ask_model(task, input);
+                if task == meeting_notes::Task::Extract && latest() {
+                    done += 1;
+                    let _ = app.emit(
+                        "meeting-notes-progress",
+                        serde_json::json!({ "done": done, "parts": parts }),
+                    );
+                }
+                answer
+            },
         )
         .map_err(str::to_owned)
     })
@@ -6340,21 +6761,29 @@ fn dictation_prepare_model(
                                     .map(|()| DictationEngine::Fluid(engine))
                                     .map_err(|_| "Could not load Parakeet v3".to_string())
                             }
-                            DictationModel::Qwen3Asr => {
-                                let context = Box::new(FluidModelProgressContext {
-                                    app: app.clone(),
-                                    model,
-                                });
-                                let context_ptr = (&*context as *const FluidModelProgressContext)
-                                    .cast_mut()
-                                    .cast::<std::ffi::c_void>();
-                                engine
-                                    .init_qwen3_asr_with_progress(
-                                        fluid_model_progress_callback,
-                                        context_ptr,
-                                    )
-                                    .map(|()| DictationEngine::Fluid(engine))
-                                    .map_err(|_| "Could not load Qwen3 ASR".to_string())
+                            DictationModel::ParakeetUnifiedEn
+                            | DictationModel::Qwen3Asr
+                            | DictationModel::SenseVoiceSmall
+                            | DictationModel::Nemotron35Asr => {
+                                ensure_pinned_model_files(model, &app).and_then(|directory| {
+                                    let loaded = match model {
+                                        DictationModel::Qwen3Asr => {
+                                            engine.init_qwen3_asr_cached(&directory)
+                                        }
+                                        DictationModel::SenseVoiceSmall => {
+                                            engine.init_sensevoice_cached(&directory)
+                                        }
+                                        DictationModel::Nemotron35Asr => {
+                                            engine.init_nemotron_cached(&directory)
+                                        }
+                                        _ => engine.init_unified_asr_cached(&directory),
+                                    };
+                                    loaded
+                                        .map(|()| DictationEngine::Fluid(engine))
+                                        .map_err(|_| {
+                                            format!("Could not load {}", model.display_name())
+                                        })
+                                })
                             }
                             DictationModel::WhisperTiny
                             | DictationModel::WhisperBase
@@ -6660,7 +7089,8 @@ impl PendingOpenedFiles {
 }
 
 /// Files macOS asked OfficeKit to open (Finder "Open with", a file dropped on the Dock icon): registers
-/// them with the backend as a read grant and hands the selection to the file-intake queue.
+/// them with the backend and hands the selection to the file-intake queue. The grant is read-write on those files
+/// alone (`workspace_native::register_file_intake`), because Rename is one of the tools offered for them.
 ///
 /// On a cold launch macOS sends the files before startup has run, so nothing here may assume the
 /// backend exists: until it does, the files wait in `PendingOpenedFiles` (a panic in this macOS
@@ -6687,6 +7117,13 @@ fn open_files_from_finder<R: tauri::Runtime>(
     let native_token = native_token.0.clone();
     let app_handle = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
+        if !paid_features_unlocked(&app_handle) {
+            let _ = app_handle.emit(
+                "officekit-file-drop-locked",
+                serde_json::json!({"files":[]}),
+            );
+            return;
+        }
         let result =
             workspace_native::register_file_intake(paths, address, &native_token, &api_token);
         match result {
@@ -6776,10 +7213,15 @@ pub fn run() {
             let api_token = app.state::<BackendApiToken>().0.clone();
             let native_token = app.state::<workspace_native::NativeGrantToken>().0.clone();
             tauri::async_runtime::spawn_blocking(move || {
+                if !paid_features_unlocked(&app) {
+                    let held = window.state::<workspace_native::LockedDrop>().hold(paths);
+                    let _ = window.emit("officekit-file-drop-locked", held);
+                    return;
+                }
                 let result = if media_target.is_some() {
                     workspace_native::register_media_drop(paths, address, &native_token, &api_token)
                 } else {
-                    workspace_native::register_file_intake(
+                    workspace_native::register_window_drop(
                         paths,
                         address,
                         &native_token,
@@ -6864,10 +7306,25 @@ pub fn run() {
         // Tell the webviews whenever the licence state changes so they can re-run initialisers
         // that were refused while locked. Payload: the lowercase state word only.
         let state_handle = app.handle().clone();
+        #[cfg(target_os = "macos")]
+        let dictation_dev_unlock =
+            license_gate::dev_unlock_enabled(std::env::var("OFFICEKIT_DEV_UNLOCK").ok().as_deref());
         app.state::<LicenseGate>().on_change(move |state| {
             let _ = state_handle.emit(license_gate::STATE_CHANGED_EVENT, state);
             // Desktops starts its native side when the licence becomes Active and stops it when it lapses.
             desktops::licence_changed(&state_handle);
+            // Push-to-talk stops when the licence lapses; the webview turns it back on after activating.
+            #[cfg(target_os = "macos")]
+            if licence_lapse_stops_dictation(state, dictation_dev_unlock)
+                && dictation_commands_enabled(env!("OFFICEKIT_RELEASE_PROFILE"))
+            {
+                let app = state_handle.clone();
+                let _ = state_handle.run_on_main_thread(move || {
+                    if let Some(runtime) = app.try_state::<DictationRuntime>() {
+                        let _ = dictation_hotkey_disable(app.clone(), runtime);
+                    }
+                });
+            }
             // Clipboard history starts and stops with the licence too.
             global_clipboard::request_refresh();
         });
@@ -6896,6 +7353,7 @@ pub fn run() {
         }
         app.manage(workspace_native::MediaDropEnabled::default());
         app.manage(workspace_native::FileIntakeQueue::default());
+        app.manage(workspace_native::LockedDrop::default());
         app.manage(workspace_native::MediaClipboardHotkeyEnabled::default());
         #[cfg(target_os = "macos")]
         let model_directory = app
@@ -7067,7 +7525,9 @@ pub fn run() {
     let guard_gate = gate.clone();
     let builder = builder.manage(gate);
     // Before setup: Finder can hand OfficeKit files before startup has run (see `open_files_from_finder`).
-    let builder = builder.manage(PendingOpenedFiles::default());
+    let builder = builder
+        .manage(PendingOpenedFiles::default())
+        .manage(intro_film::IntroFilm::default());
     let builder = if dictation_commands_enabled(env!("OFFICEKIT_RELEASE_PROFILE")) {
         builder.invoke_handler(restrict_companion_invoke(license_guarded(
             guard_gate,
@@ -7098,6 +7558,7 @@ pub fn run() {
                 officekit_api_origin,
                 file_intake_pending,
                 file_intake_ack,
+                workspace_native::dropped_file_take,
                 workspace_native::file_selection_open,
                 invoice_native::invoice_library_reconnect,
                 workspace_native::media_toolkit_drop_set_enabled,
@@ -7110,6 +7571,11 @@ pub fn run() {
                 workspace_native::finder_open_in_set,
                 crash_restart::crash_restart_status,
                 crash_restart::crash_restart_set,
+                intro_film::intro_film_open,
+                intro_film::intro_film_shot,
+                intro_film::intro_film_show,
+                intro_film::intro_film_covered,
+                intro_film::intro_film_end,
                 crash_restart::crash_notice_pending,
                 crash_restart::crash_notice_dismiss,
                 workspace_native::media_folder_watch_open,
@@ -7131,6 +7597,7 @@ pub fn run() {
                 workspace_native::trash_record_forget,
                 workspace_native::trash_restore_reveal,
                 workspace_native::storage_permissions_open,
+                workspace_native::application_icons,
                 workspace_native::storage_scan_folder,
                 workspace_native::storage_reveal,
                 workspace_native::application_scan_start,
@@ -7205,6 +7672,7 @@ pub fn run() {
                 dictation_capture_start,
                 dictation_capture_stop,
                 dictation_transcribe_audio_file,
+                dictation_transcription_stop,
                 quick_access_transcribe,
                 coach_workspace::coach_workspace_snapshot,
                 coach_workspace::coach_workspace_corrected_text,
@@ -7260,6 +7728,7 @@ pub fn run() {
                 release_feed_fetch,
                 app_version,
                 quick_controls_open_whats_new,
+                quick_controls_quit,
                 update_install_and_restart,
                 update_install_outcome,
                 meeting_result::meeting_result_show,
@@ -7289,6 +7758,7 @@ pub fn run() {
                 officekit_api_origin,
                 file_intake_pending,
                 file_intake_ack,
+                workspace_native::dropped_file_take,
                 workspace_native::file_selection_open,
                 invoice_native::invoice_library_reconnect,
                 workspace_native::media_toolkit_drop_set_enabled,
@@ -7301,6 +7771,11 @@ pub fn run() {
                 workspace_native::finder_open_in_set,
                 crash_restart::crash_restart_status,
                 crash_restart::crash_restart_set,
+                intro_film::intro_film_open,
+                intro_film::intro_film_shot,
+                intro_film::intro_film_show,
+                intro_film::intro_film_covered,
+                intro_film::intro_film_end,
                 crash_restart::crash_notice_pending,
                 crash_restart::crash_notice_dismiss,
                 workspace_native::media_folder_watch_open,
@@ -7322,6 +7797,7 @@ pub fn run() {
                 workspace_native::trash_record_forget,
                 workspace_native::trash_restore_reveal,
                 workspace_native::storage_permissions_open,
+                workspace_native::application_icons,
                 workspace_native::storage_scan_folder,
                 workspace_native::storage_reveal,
                 workspace_native::application_scan_start,
@@ -7389,6 +7865,7 @@ pub fn run() {
                 release_feed_fetch,
                 app_version,
                 quick_controls_open_whats_new,
+                quick_controls_quit,
                 update_install_and_restart,
                 update_install_outcome,
                 meeting_result::meeting_result_show,
@@ -7453,6 +7930,13 @@ pub fn run() {
 
 fn dictation_commands_enabled(profile: &str) -> bool {
     matches!(profile, "development" | "private-beta")
+}
+
+/// Push-to-talk is a paid feature: when the licence leaves Active (expired, revoked, removed,
+/// locked) the shell turns the shortcut off itself, since the webview's `dictation_hotkey_disable`
+/// is refused once the gate is locked. `Checking` is startup, when nothing is on yet.
+fn licence_lapse_stops_dictation(state: LockState, dev_unlock: bool) -> bool {
+    !dev_unlock && !matches!(state, LockState::Active | LockState::Checking)
 }
 
 fn restrict_companion_invoke<F>(
@@ -7670,8 +8154,129 @@ mod tests {
 
     #[cfg(target_os = "macos")]
     #[test]
+    fn removing_a_nested_model_folder_takes_its_empty_parents_and_nothing_else() {
+        use super::{model_cache_directory, remove_model_folder, DictationModel};
+        let base = std::env::temp_dir().join(format!(
+            "officekit-nested-model-removal-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).expect("test folder");
+        // The temporary folder is reached through a symlink on macOS, and removal refuses
+        // any path with one in it.
+        let base = std::fs::canonicalize(&base).expect("real test folder");
+        let root = base.join("Models");
+        let nemotron = model_cache_directory(&base, DictationModel::Nemotron35Asr);
+        let nemotron = root.join(
+            nemotron
+                .strip_prefix(base.join("Library/Application Support/FluidAudio/Models"))
+                .expect("a folder under the model cache"),
+        );
+        assert_eq!(
+            nemotron,
+            root.join("nemotron-multilingual/multilingual/2240ms")
+        );
+        let neighbour = root.join("sensevoice-small");
+        std::fs::create_dir_all(nemotron.join("encoder_v2.mlmodelc")).expect("model folder");
+        std::fs::write(nemotron.join("metadata.json"), b"{}").expect("model file");
+        std::fs::create_dir_all(&neighbour).expect("neighbour");
+
+        // The model, and the two folders that held only it, go. The cache and its other
+        // models stay.
+        assert_eq!(remove_model_folder(&root, &nemotron), Ok(()));
+        assert!(!root.join("nemotron-multilingual").exists());
+        assert!(neighbour.is_dir());
+        assert!(root.is_dir());
+        // Removing it again is not an error.
+        assert_eq!(remove_model_folder(&root, &nemotron), Ok(()));
+
+        // A parent that still holds something else is kept.
+        std::fs::create_dir_all(&nemotron).expect("model folder");
+        let other_tier = root.join("nemotron-multilingual/multilingual/1120ms");
+        std::fs::create_dir_all(&other_tier).expect("another folder");
+        assert_eq!(remove_model_folder(&root, &nemotron), Ok(()));
+        assert!(!nemotron.exists());
+        assert!(other_tier.is_dir());
+
+        // A top-level model folder never takes the cache root with it, even when it was the
+        // last thing there.
+        std::fs::remove_dir_all(root.join("nemotron-multilingual")).expect("clear");
+        assert_eq!(remove_model_folder(&root, &neighbour), Ok(()));
+        assert!(root.is_dir());
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn only_whisper_and_sensevoice_take_a_spoken_language_and_sensevoice_only_its_five() {
+        use super::{spoken_language_allowed, DictationModel};
+        for model in DictationModel::ALL {
+            assert_eq!(
+                spoken_language_allowed(model, None),
+                Ok(()),
+                "{}",
+                model.id()
+            );
+            let takes_tamil = spoken_language_allowed(model, Some("ta")).is_ok();
+            assert_eq!(
+                takes_tamil,
+                model.whisper_variant().is_some(),
+                "{}",
+                model.id()
+            );
+            let takes_japanese = spoken_language_allowed(model, Some("ja")).is_ok();
+            assert_eq!(
+                takes_japanese,
+                model.whisper_variant().is_some()
+                    || model == DictationModel::SenseVoiceSmall
+                    || model == DictationModel::Nemotron35Asr,
+                "{}",
+                model.id()
+            );
+            // Cantonese is SenseVoice's alone.
+            assert_eq!(
+                spoken_language_allowed(model, Some("yue")).is_ok(),
+                model == DictationModel::SenseVoiceSmall,
+                "{}",
+                model.id()
+            );
+        }
+        // Nemotron takes its own languages, by code or by locale, and nothing else.
+        for language in ["vi", "uk", "et", "en-GB", "pt-PT", "ja-JP"] {
+            assert!(
+                spoken_language_allowed(DictationModel::Nemotron35Asr, Some(language)).is_ok(),
+                "{language}"
+            );
+            assert!(spoken_language_allowed(DictationModel::WhisperSmall, Some(language)).is_err());
+        }
+        for language in ["ta", "th", "el", "el-GR", "auto", ""] {
+            assert_eq!(
+                spoken_language_allowed(DictationModel::Nemotron35Asr, Some(language)),
+                Err(
+                    "Nemotron 3.5 does not take that language. Choose another, or Auto-detect"
+                        .to_string()
+                ),
+                "{language}"
+            );
+        }
+        for language in crate::dictation::SENSEVOICE_LANGUAGES {
+            assert!(
+                spoken_language_allowed(DictationModel::SenseVoiceSmall, Some(language)).is_ok()
+            );
+        }
+        assert_eq!(
+            spoken_language_allowed(DictationModel::SenseVoiceSmall, Some("ta")),
+            Err(
+                "SenseVoice takes Mandarin, Cantonese, English, Japanese or Korean, or Auto-detect"
+                    .to_string()
+            )
+        );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
     fn the_dictionary_model_is_listed_after_parakeet_only_once_it_has_downloaded() {
-        use super::DictationModel::{ParakeetV2, ParakeetV3};
+        use super::DictationModel::{ParakeetUnifiedEn, ParakeetV2, ParakeetV3};
         use crate::dictation;
         let home =
             std::env::temp_dir().join(format!("officekit-inventory-{}", uuid::Uuid::new_v4()));
@@ -7712,14 +8317,15 @@ mod tests {
         let listed = super::inventory_for_home(&home);
         assert_eq!(listed.len(), speech_ids.len() + 1);
         assert_eq!(
-            ids(&listed)[..3],
+            ids(&listed)[..4],
             [
                 "parakeet_v3",
                 "parakeet_v2",
+                "parakeet_unified_en",
                 dictation::PARAKEET_VOCABULARY_ID
             ]
         );
-        let entry = &listed[2];
+        let entry = &listed[3];
         assert_eq!(entry.model, "Parakeet dictionary model");
         assert!(matches!(entry.state, super::ModelState::Installed));
         assert_eq!(
@@ -7741,11 +8347,33 @@ mod tests {
         assert_eq!(row(&listed, "parakeet_v2").map(|r| r.2), Some(0));
         assert!(row(&listed, dictation::PARAKEET_VOCABULARY_ID).is_some());
 
-        // A dictionary model left behind with no Parakeet model: not listed, since the note
-        // ("Removed with the last Parakeet model") would not be true.
+        // Parakeet Unified shares the dictionary model: on its own it is the model whose
+        // removal frees it, and beside another Parakeet model neither removal does.
+        let unified = super::model_cache_directory(&home, ParakeetUnifiedEn);
+        for file in crate::model_download::PARAKEET_UNIFIED_EN.files {
+            let path = unified.join(file.local);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::File::create(&path)
+                .and_then(|created| created.set_len(file.size))
+                .unwrap();
+        }
+        let listed = super::inventory_for_home(&home);
+        assert!(matches!(listed[2].state, super::ModelState::Installed));
+        assert_eq!(listed[2].model, "Parakeet Unified · English");
+        assert_eq!(row(&listed, "parakeet_unified_en").map(|r| r.2), Some(0));
         for model in [ParakeetV3, ParakeetV2] {
             std::fs::remove_dir_all(super::model_cache_directory(&home, model)).unwrap();
         }
+        let listed = super::inventory_for_home(&home);
+        assert_eq!(
+            row(&listed, "parakeet_unified_en").map(|r| (r.1, r.2)),
+            Some((true, 3072))
+        );
+        assert_eq!(ids(&listed)[3], dictation::PARAKEET_VOCABULARY_ID);
+
+        // A dictionary model left behind with no Parakeet model: not listed, since the note
+        // ("Removed with the last Parakeet model") would not be true.
+        std::fs::remove_dir_all(&unified).unwrap();
         assert_eq!(ids(&super::inventory_for_home(&home)), speech_ids);
 
         // It is not a speech model, so it can't be selected or deleted on its own.
@@ -8104,7 +8732,7 @@ mod tests {
             "cached Whisper Medium required; this test never downloads"
         );
         let mut samples =
-            super::decode_audio_file_to_samples(std::path::Path::new(&fixture)).unwrap();
+            super::decode_audio_file_to_samples(std::path::Path::new(&fixture), || false).unwrap();
         let footprint = || {
             let output = std::process::Command::new("/usr/bin/footprint")
                 .args([
@@ -8204,25 +8832,6 @@ mod tests {
     }
 
     #[test]
-    fn restoring_window_exits_fullscreen_then_unmaximizes_before_applying_bounds() {
-        let calls = std::cell::RefCell::new(Vec::new());
-        super::leave_window_modes(
-            true,
-            true,
-            || {
-                calls.borrow_mut().push("exit-fullscreen");
-                Ok(())
-            },
-            || {
-                calls.borrow_mut().push("unmaximize");
-                Ok(())
-            },
-        )
-        .unwrap();
-        assert_eq!(*calls.borrow(), ["exit-fullscreen", "unmaximize"]);
-    }
-
-    #[test]
     fn window_layout_geometry_covers_halves_corners_and_fullscreen_area() {
         let area = super::WindowBounds {
             x: -1920,
@@ -8231,7 +8840,7 @@ mod tests {
             height: 1056,
         };
         assert_eq!(
-            super::snap_target_bounds("left-half", area),
+            super::snap_target_bounds("left-half", area, area, 0),
             Some(super::WindowBounds {
                 x: -1920,
                 y: 24,
@@ -8240,7 +8849,7 @@ mod tests {
             })
         );
         assert_eq!(
-            super::snap_target_bounds("top-right", area),
+            super::snap_target_bounds("top-right", area, area, 0),
             Some(super::WindowBounds {
                 x: -960,
                 y: 24,
@@ -8248,8 +8857,18 @@ mod tests {
                 height: 528
             })
         );
-        assert_eq!(super::snap_target_bounds("maximize", area), Some(area));
-        assert_eq!(super::snap_target_bounds("unsupported", area), None);
+        assert_eq!(
+            super::snap_target_bounds("maximize", area, area, 0),
+            Some(area)
+        );
+        assert_eq!(
+            super::snap_target_bounds("last-fourth", area, area, 20).map(|b| (b.x, b.width)),
+            Some((-470, 450))
+        );
+        assert_eq!(
+            super::snap_target_bounds("unsupported", area, area, 0),
+            None
+        );
     }
 
     #[test]
@@ -8510,6 +9129,34 @@ mod tests {
     }
 
     #[test]
+    fn a_lapsed_licence_stops_push_to_talk() {
+        use crate::license_gate::LockState;
+        for state in [
+            LockState::Locked,
+            LockState::Expired,
+            LockState::Revoked,
+            LockState::Removed,
+        ] {
+            assert!(
+                super::licence_lapse_stops_dictation(state, false),
+                "{state:?}"
+            );
+            assert!(
+                !super::licence_lapse_stops_dictation(state, true),
+                "dev unlock {state:?}"
+            );
+        }
+        assert!(!super::licence_lapse_stops_dictation(
+            LockState::Active,
+            false
+        ));
+        assert!(!super::licence_lapse_stops_dictation(
+            LockState::Checking,
+            false
+        ));
+    }
+
+    #[test]
     fn supported_local_profiles_register_dictation_commands() {
         assert!(super::dictation_commands_enabled("development"));
         assert!(super::dictation_commands_enabled("private-beta"));
@@ -8657,21 +9304,38 @@ mod tests {
         for (permission, expected) in [
             (
                 crate::dictation::AccessibilityPermission::Granted,
-                "Accessibility access is enabled.",
+                "App control is allowed.",
             ),
             (
                 crate::dictation::AccessibilityPermission::Denied,
-                "Allow Accessibility access to use the dictation shortcut.",
+                "Allow App control to use the dictation shortcut.",
             ),
             (
                 crate::dictation::AccessibilityPermission::Unavailable,
-                "Accessibility access is unavailable on this Mac.",
+                "App control is unavailable on this Mac.",
             ),
         ] {
-            let status = dictation_accessibility_status_for(permission);
+            let status = dictation_accessibility_status_for(permission, 2703);
             assert_eq!(status.permission, permission);
             assert_eq!(status.message, expected);
         }
+    }
+
+    #[test]
+    fn app_control_steps_name_what_this_macos_shows() {
+        use crate::dictation::AccessibilityPermission::{ChosenApps, Denied, Granted};
+        let steps = |permission, macos| dictation_accessibility_status_for(permission, macos).steps;
+        assert!(steps(Denied, 2605).contains("In Accessibility,"));
+        assert!(steps(Denied, 2700).contains("Device Control and Data Access"));
+        assert!(steps(Denied, 2702).contains("Device Control and Data Access"));
+        assert!(steps(Denied, 2703).contains("Override System Protections"));
+        assert!(steps(Denied, 2801).contains("System & App Protection Override"));
+        // A copy with another signature leaves an entry that no longer counts.
+        assert!([2605, 2702, 2703]
+            .iter()
+            .all(|macos| steps(Denied, *macos).contains("Remove it with −")));
+        assert!(steps(ChosenApps, 2703).starts_with("Only the apps you chose"));
+        assert_eq!(steps(Granted, 2703), "");
     }
 
     #[test]

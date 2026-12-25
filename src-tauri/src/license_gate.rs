@@ -877,6 +877,12 @@ pub const COMMAND_CLASSES: &[(&str, CommandClass)] = &[
     ("support_ticket_list", Exempt),
     // The "closed unexpectedly" notice offers that same report, so it is open to a locked Mac too.
     ("crash_notice_pending", Exempt),
+    // The first launch plays before anything is activated.
+    ("intro_film_open", Exempt),
+    ("intro_film_shot", Exempt),
+    ("intro_film_show", Exempt),
+    ("intro_film_covered", Exempt),
+    ("intro_film_end", Exempt),
     ("crash_notice_dismiss", Exempt),
     ("license_state", Exempt),
     // Opens the public checkout page in the browser; a locked Mac must still be able to buy.
@@ -945,12 +951,15 @@ pub const COMMAND_CLASSES: &[(&str, CommandClass)] = &[
     ("coach_workspace_done", Paid),
     ("file_intake_pending", Paid),
     ("file_intake_ack", Paid),
+    // Free tools take a dropped file too: it reads only what the person just dropped, once.
+    ("dropped_file_take", Exempt),
     ("finder_open_in_status", Paid),
     ("finder_open_in_set", Paid),
     ("menu_stats_status", Paid),
     ("menu_stats_adopt_legacy", Paid),
-    ("system_sensor_metrics", Paid),
-    ("system_hardware_metrics", Paid),
+    // Start's This Mac readings (temperatures, thermal state, fans): looking is free. Owner decision 2026-12-19.
+    ("system_sensor_metrics", Exempt),
+    ("system_hardware_metrics", Exempt),
     ("trash_restore_confirm", Paid),
     ("trash_restore_apply", Paid),
     ("trash_record_forget", Paid),
@@ -968,6 +977,7 @@ pub const COMMAND_CLASSES: &[(&str, CommandClass)] = &[
     ("release_feed_fetch", Paid),
     ("app_version", Exempt),
     ("quick_controls_open_whats_new", Paid),
+    ("quick_controls_quit", Exempt),
     ("update_install_and_restart", Paid),
     ("update_install_outcome", Exempt),
     // The saved-meeting card only reports a recording that was already allowed to run; closing or reading it
@@ -1004,6 +1014,7 @@ pub const COMMAND_CLASSES: &[(&str, CommandClass)] = &[
     ("storage_scan_start", Paid),
     ("storage_cleanup_apply", Paid),
     ("storage_permissions_open", Paid),
+    ("application_icons", Paid),
     ("storage_scan_folder", Paid),
     ("storage_reveal", Paid),
     ("storage_settings_get", Paid),
@@ -1063,6 +1074,8 @@ pub const COMMAND_CLASSES: &[(&str, CommandClass)] = &[
     ("dictation_capture_start", Paid),
     ("dictation_capture_stop", Paid),
     ("dictation_transcribe_audio_file", Paid),
+    // Only ends work already running. It must still answer when the licence ends meanwhile.
+    ("dictation_transcription_stop", Exempt),
     ("quick_access_transcribe", Paid),
     ("dictation_hotkey_status", Paid),
     ("dictation_hotkey_configure", Paid),
@@ -1096,6 +1109,15 @@ pub fn dev_unlock_enabled(value: Option<&str>) -> bool {
     cfg!(debug_assertions) && value == Some("1")
 }
 
+/// The state the window is told: Active under the dev unlock, so a source build looks activated too.
+pub fn reported_state(state: LockState, dev_unlock: bool) -> LockState {
+    if dev_unlock {
+        LockState::Active
+    } else {
+        state
+    }
+}
+
 /// Decision for one webview invoke: exempt commands pass, paid commands need an Active licence,
 /// and an unclassified command is denied (fail closed).
 pub fn command_guard(
@@ -1120,6 +1142,26 @@ mod tests {
             assert!(!dev_unlock_enabled(Some(value)), "{value:?}");
         }
         assert_eq!(dev_unlock_enabled(Some("1")), cfg!(debug_assertions));
+    }
+
+    #[test]
+    fn start_readings_from_this_mac_are_free() {
+        for command in ["system_sensor_metrics", "system_hardware_metrics"] {
+            assert_eq!(class_of(command), Some(Exempt), "{command}");
+        }
+    }
+
+    #[test]
+    fn dev_unlock_tells_the_window_the_app_is_active() {
+        for state in [
+            LockState::Checking,
+            LockState::Locked,
+            LockState::Expired,
+            LockState::Removed,
+        ] {
+            assert_eq!(reported_state(state, true), LockState::Active);
+            assert_eq!(reported_state(state, false), state);
+        }
     }
     use crate::license_client::{LicenseClientError, StoredLicenseReceipt};
     use std::cell::RefCell;
@@ -2912,7 +2954,9 @@ mod tests {
             "external_link_open",
             "launcher_recent_tools",
             "officekit_quit",
+            "quick_controls_quit",
             "color_sample_screen",
+            "dropped_file_take",
         ] {
             assert_eq!(class_of(command), Some(Exempt), "{command}");
         }
