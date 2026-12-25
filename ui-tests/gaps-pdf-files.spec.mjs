@@ -152,3 +152,16 @@ test('Protect marks the password and confirmation boxes invalid while they need 
   await few(page);
   expect(problems).toEqual([]);
 });
+
+test('Delete pages says that deleting is not secure redaction, in both ways of choosing', async ({ page }) => {
+  const says = 'Deleting pages creates a new PDF. It is not secure redaction; removed information may still exist in other copies or files.';
+  const problems = await open(page, 'pdf_delete_pages');
+  await choose(page, pdf('two.pdf', textPdf([['One'], ['Two']])));
+  await expect(page.locator('#pb-1')).toBeVisible();
+  await expect(page.locator('#v-tool .pb-warn')).toHaveText(says);
+  await expect(page.locator('#v-tool .pb-warn')).toBeVisible();
+  await page.locator('#v-tool [data-pgm="blank"]').click();
+  await expect(page.locator('#v-tool .pb-warn')).toHaveText(says);
+  await few(page);
+  expect(problems).toEqual([]);
+});

@@ -62,3 +62,14 @@ test('Protect marks the boxes to fix as 1.0.190 did: the password when it is too
   // The answer names boxes only: no password is in it.
   assert.doesNotMatch(JSON.stringify(P.protectInvalid({ mode: 'Both', passwordBoth: 'open-secret-1', confirmBoth: 'open-secret-2', ownerBoth: 'owner-secret', ownerConfirmBoth: '' })), /secret/);
 });
+
+test('Delete pages carries 1.0.190\'s sentence that deleting is not secure redaction, word for word', () => {
+  // legacy/tests/pdf-workbench-ui.mjs asserted /not secure redaction/ on the page.
+  const old = /note\.textContent = '(Deleting pages creates a new PDF\. It is not secure redaction;[^']+)'/.exec(read('legacy/index.html'))[1];
+  assert.equal(old, 'Deleting pages creates a new PDF. It is not secure redaction; removed information may still exist in other copies or files.');
+  const wire = read('ui/wire/pdf.js');
+  // The real page's own markup (BESPOKE['pdf-pages']), on the delete tools only.
+  const page = wire.slice(wire.indexOf("BESPOKE['pdf-pages']="));
+  assert.ok(page.includes(`<div class="pcx-note warn pb-warn">${old}</div>`), 'the sentence is in the page the app draws');
+  assert.match(page, /\$\{del\?`<div class="pb-mode">[^\n]*pb-warn/);
+});
