@@ -122,7 +122,21 @@ function setup(step){
     <p class="pg-mstat${m.state==='failed'?' err':''}" role="status" aria-live="polite" data-pgm="t" data-keep="1">${esc(pgModelText()+(m.state==='downloading'?' It keeps going if you close setup.':''))}</p>`;
     foot=`${dots}<a class="link" data-pgs="done">Skip for now</a>${m.state==='ready'||busy?'<button class="btn primary" data-pgs="done">Finish</button>':`<button class="btn primary" data-pgs="dl" ${m.state==='checking'?'disabled':''}>${m.state==='failed'?'Retry download':'Download'}</button>`}`;
   }
-  s.innerHTML=`<div class="body">${body}</div><div class="foot">${foot}</div>`;
+  // A status poll draws the step that is already up (every second while a model downloads). Each half is written only
+  // when it changed, and a download's progress is painted into the nodes that are there, so the scroll position and the
+  // keyboard focus stay (1.0.190 updated its dialog in place). When a half is written, the focus goes back to the same
+  // control in the new markup, or to the dialog's main button when that control is gone.
+  const still=h=>h.replace(/ aria-valuenow="\d+"/,'').replace(/ style="width:[\d.]+%"/,'').replace(/(<p class="pg-mstat"[^>]*>)[^<]*/,'$1');
+  const parts=[['.body',body],['.foot',foot]], up=s.classList.contains('on')&&s._step===setupStep&&parts.every(p=>$(p[0],s));
+  if(!up){ s.innerHTML=`<div class="body">${body}</div><div class="foot">${foot}</div>`; parts.forEach(([sel,html])=>{ $(sel,s)._still=still(html); }); }
+  else{
+    const a=document.activeElement, had=a&&s.contains(a)?a:null, k=had&&['pgs','pgkey','pgtog','pgmodel','pgallow','pglogin'].find(x=>x in had.dataset);
+    const like=k?`${had.tagName.toLowerCase()}[data-${k}="${CSS.escape(had.dataset[k])}"]`:'';
+    parts.forEach(([sel,html])=>{ const el=$(sel,s), key=still(html); if(el._still===key) return; const y=el.scrollTop; el.innerHTML=html; el._still=key; el.scrollTop=y; });
+    pgPaintModel();
+    if(had&&!had.isConnected){ const to=(like&&$(like,s))||$('.foot .btn.primary:not([disabled])',s); if(to) to.focus({preventScroll:true}); }
+  }
+  s._step=setupStep;
   s.setAttribute('role','dialog'); s.setAttribute('aria-modal','true'); s.setAttribute('aria-labelledby','pg-st');
   s.classList.add('on'); $('#scrim').classList.add('on');
   setScene('setup'); countButtons();

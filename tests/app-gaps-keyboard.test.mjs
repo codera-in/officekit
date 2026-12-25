@@ -320,6 +320,36 @@ test('after a restart Tools opens in the layout and on the group that were kept;
   }
 });
 
+/* ── first-run setup is updated in place while it is polled (legacy first-run-setup.spec "the model list keeps its
+   scroll position and focus while the download is polled"). The focus and the scroll are ui-tests/gaps-keyboard.spec.mjs;
+   here: which writes a poll makes. ── */
+
+test('setup drawn again at the step that is up writes nothing when nothing changed, and only the progress while a model downloads', async () => {
+  const app = await open();
+  app.run("PG.model.state='downloading'; PG.model.pct=10; setup(3)");
+  const dialog = app.el('#setup');
+  const whole = dialog.innerHTML;
+  assert.match(whole, /^<div class="body">[\s\S]*<div class="foot">[\s\S]*Finish<\/button><\/div>$/);
+  assert.match(whole, /aria-valuenow="10"/);
+  // The dialog's two halves and the nodes a download paints into, as the page would find them.
+  const writes = [], part = name => { const el = app.el(`#setup .${name}`); let html = ''; Object.defineProperty(el.__state, 'innerHTML', { get: () => html, set: v => { html = v; writes.push(name); }, configurable: true }); return el; };
+  const body = part('body'); part('foot');
+  let all = 0; Object.defineProperty(dialog.__state, 'innerHTML', { get: () => whole, set: () => { all++; }, configurable: true });
+  app.run('setup(3)');
+  app.run("PG.model.pct=35; setup(3)");
+  assert.equal(all, 0, 'the dialog is not written again as a whole');
+  assert.deepEqual(writes, [], 'and neither half is: progress alone is painted into the nodes that are there');
+  // A change of state is drawn: the download ends, so the bar goes and the half that held it is written. The other
+  // half (Finish, as before) is left alone.
+  app.run("PG.model.state='ready'; setup(3)");
+  assert.deepEqual(writes, ['body']);
+  assert.doesNotMatch(body.innerHTML, /progressbar/);
+  assert.match(body.innerHTML, /Model ready/);
+  // Another step, or the dialog opened again, is drawn whole.
+  app.run('setup(2)');
+  assert.equal(all, 1);
+});
+
 /* ── date and time fields show the keyboard focus (legacy focus-consistency.spec) ── */
 
 test('the stylesheet gives a focused date or time field the ring of the fields beside it, without waiting for :focus-visible', () => {

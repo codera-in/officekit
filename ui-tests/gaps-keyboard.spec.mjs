@@ -17,7 +17,7 @@ async function start(page, { records = null, storage = {}, native = {}, path = '
       window.__calls.push({ command: cmd, args: args === undefined ? null : JSON.parse(JSON.stringify(args)) });
       if (cmd === 'license_state') return 'active';
       if (cmd === 'license_status') return { device_slots_used: 1, device_slots_allowed: 3 };
-      if (cmd === 'app_settings_status') return { setupDone: true, setupVersion: 1 };
+      if (cmd === 'app_settings_status' && window.__n[cmd] === undefined) return { setupDone: true, setupVersion: 1 };
       if (cmd === 'update_download_status') return { state: 'idle' };
       const v = window.__n[cmd];
       if (typeof v === 'string' && v.startsWith('fn:')) return (0, eval)(v.slice(3))(args, window);
@@ -375,6 +375,90 @@ test('Tools: a group or layout kept by an older build that this one does not hav
   await expect(page.locator('[data-ok-view="Grid"]')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('#wall h1')).not.toHaveText('Calculators');
   await expect(page.locator('#nav [aria-current="page"]')).toHaveCount(1);
+  expect(problems).toEqual([]);
+});
+
+/* ── first-run setup keeps the focus and the scroll position while it is polled (legacy first-run-setup.spec "the
+   model list keeps its scroll position and focus while the download is polled") ── */
+
+// A shell whose download never ends and reports a little more each time it is asked; access is re-read every 1.5 s.
+const SETUP = {
+  app_settings_status: { setupDone: false, setupVersion: 1 }, app_settings_save: null,
+  dictation_microphone_permission: 'fn:(a,w)=>({ permission: w.__mic || "undetermined" })', dictation_accessibility_permission: { permission: 'granted' },
+  dictation_screen_recording_permission: { permission: 'granted' }, calendar_permission_status: { permission: 'undetermined' },
+  global_desktop_status: { settings: { enabled: false, windowsEnabled: false, openAtLogin: false, shortcuts: {} } }, global_desktop_configure: 'fn:a=>({ settings: a.settings })',
+  dictation_hotkey_status: { state: 'disabled', key: 'right_option' },
+  dictation_model_status: 'fn:(a,w)=>{ if (w.__prep) w.__asked = (w.__asked || 0) + 1; const f = Math.min(0.9, 0.1 + (w.__asked || 0) * 0.05); return { model_id: "parakeet_v3", state: w.__prep ? "preparing" : "missing", message: "", progress: w.__prep ? { fraction: f, bytes_downloaded: Math.round(f * 155189248), bytes_total: 155189248 } : null }; }',
+  dictation_model_select: 'fn:a=>({ model_id: a.modelId, state: "missing", message: "" })',
+  dictation_prepare_model: 'fn:(a,w)=>{ w.__prep = true; return new Promise(() => {}); }',
+};
+
+test('setup: while a model downloads, Finish keeps the focus and the page stays where it was scrolled; only the progress moves', async ({ page }) => {
+  await page.setViewportSize({ width: 1000, height: 520 }); // short enough for the model list to scroll
+  const problems = await start(page, { native: SETUP, path: '/?setup=auto' });
+  const dialog = page.locator('#setup.on'), body = dialog.locator('.body');
+  await dialog.locator('button[data-pgs="2"]').click();
+  await dialog.locator('button[data-pgs="3"]').click();
+  await expect(dialog.locator('#pg-st')).toHaveText('Download a speech model');
+  await dialog.locator('button[data-pgs="dl"]').click();
+  const finish = dialog.getByRole('button', { name: 'Finish' }), status = dialog.locator('[data-pgm="t"]');
+  await expect(finish).toBeVisible();
+  await expect(status).toContainText('Downloading…');
+  await body.evaluate(node => { node.scrollTop = node.scrollHeight; });
+  const before = await body.evaluate(node => node.scrollTop);
+  expect(before).toBeGreaterThan(0);
+  await finish.focus();
+  // The nodes on screen now: they are the ones still there after the polls.
+  await page.evaluate(() => { for (const sel of ['#setup button[data-pgs="done"]', '#setup [data-pgm="t"]', '#setup [role="progressbar"]', '#setup [data-pgmodel]']) document.querySelector(sel).__first = true; });
+  const text = await status.textContent(), asked = await page.evaluate(() => window.__asked || 0);
+  await expect.poll(() => page.evaluate(() => window.__asked), { timeout: 15000 }).toBeGreaterThanOrEqual(asked + 3);
+  await expect(status).not.toHaveText(text); // the progress did move
+  expect(await body.evaluate(node => node.scrollTop)).toBe(before);
+  await expect(finish).toBeFocused();
+  expect(await page.evaluate(() => ['#setup button[data-pgs="done"]', '#setup [data-pgm="t"]', '#setup [role="progressbar"]', '#setup [data-pgmodel]'].map(sel => document.querySelector(sel).__first === true))).toEqual([true, true, true, true]);
+  expect(Number(await dialog.locator('[role="progressbar"]').getAttribute('aria-valuenow'))).toBeGreaterThan(10);
+  expect(await buttonCount(page)).toBeLessThanOrEqual(3);
+  // The press still works on the button that kept the focus.
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#setup.on')).toHaveCount(0);
+  expect(problems).toEqual([]);
+});
+
+test('setup: when access turns to Allowed during a poll, the focus stays on the control that had it', async ({ page }) => {
+  const problems = await start(page, { native: SETUP, path: '/?setup=auto' });
+  const dialog = page.locator('#setup.on'), row = dialog.locator('[data-permission-row="microphone"]'), go = dialog.locator('button[data-pgs="2"]');
+  await expect(row.locator('[data-pgallow]')).toBeVisible();
+  // Once setup's own re-reading of access is under way (every 1.5 s).
+  const reads = () => page.evaluate(() => window.__calls.filter(c => c.command === 'dictation_microphone_permission').length);
+  const first = await reads();
+  await expect.poll(reads, { timeout: 10000 }).toBeGreaterThanOrEqual(first + 2);
+  await go.focus();
+  await page.evaluate(() => { window.__mic = 'granted'; });
+  await expect(row).toContainText('Allowed', { timeout: 8000 });
+  await expect(go).toBeFocused();
+  // A control that goes away in the redraw hands the focus to the dialog's main button, not to the page behind.
+  await page.evaluate(() => { window.__mic = 'undetermined'; });
+  await expect(row.locator('[data-pgallow]')).toBeVisible({ timeout: 8000 });
+  await row.locator('[data-pgallow]').focus();
+  await page.evaluate(() => { window.__mic = 'granted'; });
+  await expect(row).toContainText('Allowed', { timeout: 8000 });
+  await expect(go).toBeFocused();
+  expect(problems).toEqual([]);
+});
+
+// Coming back from System Settings gives the window the focus, and Settings reads access at that moment too. Setup
+// shows what was read whoever read it (found while closing the gap above: its poll compared two of its own readings,
+// so a change another reader had already taken in was never drawn).
+test('setup: access allowed in System Settings shows as Allowed when the window gets the focus back', async ({ page }) => {
+  const problems = await start(page, { native: SETUP, path: '/?setup=auto' });
+  const dialog = page.locator('#setup.on'), row = dialog.locator('[data-permission-row="microphone"]');
+  await expect(row.locator('[data-pgallow]')).toBeVisible();
+  const reads = () => page.evaluate(() => window.__calls.filter(c => c.command === 'dictation_microphone_permission').length);
+  const first = await reads();
+  await expect.poll(reads, { timeout: 10000 }).toBeGreaterThanOrEqual(first + 2);
+  await page.evaluate(() => { window.__mic = 'granted'; window.dispatchEvent(new Event('focus')); });
+  await expect(row).toContainText('Allowed', { timeout: 8000 });
+  await expect(row.locator('[data-pgallow]')).toHaveCount(0);
   expect(problems).toEqual([]);
 });
 
