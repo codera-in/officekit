@@ -192,8 +192,8 @@
    "category": "Video & audio",
    "new_home": "tool:media_toolkit",
    "phase": "D4",
-   "status": "sample",
-   "note": "Phase D4: Prepare is real (ui/wire/media.js, rules cut from 1.0.190 officekit-media.js): this Mac’s operations from /api/media-capabilities, files from the picker, a window drop or the tool choice (which now lists only this Mac’s operations), a public link, a logo for the overlay watermark, settings with saved local defaults, /api/media-jobs with progress, cancel, per-file results, retry and Save from /api/media-artifacts. Still sample: Automations’ saved pipelines, clipboard monitoring, watched folders, preset zones, the ⌃⇧C hotkey toggle, the Finder Quick Action, app handoffs and file previews (phase-d4-ledger.md)."
+   "status": "real",
+   "note": "Phase D4: Prepare is real (ui/wire/media.js, rules cut from 1.0.190 officekit-media.js): this Mac’s operations from /api/media-capabilities, files from the picker, a window drop or the tool choice (which now lists only this Mac’s operations), a public link, a logo for the overlay watermark, settings with saved local defaults, /api/media-jobs with progress, cancel, per-file results, retry and Save from /api/media-artifacts. Automatic is real too: watched folders and the ⌃⇧C switch (ui-tests/media-real.spec.mjs), and since 2026-12-25 saved pipelines, preset zones, Latest outcome, “Prepare every picture I copy”, the Finder Quick Action, “After saving” to an app or a Shortcut, and file details with the preview viewer (tests/app-gaps-media-toolkit.test.mjs, tests/app-gaps-media.test.mjs, tests/app-media-automatic.test.mjs and their specs; each closed in docs/parity/test-migration/node-media-images-dictation.md and browser-media-audio-dictation.md)."
   },
   {
    "id": "tool.image_resize",
@@ -4533,8 +4533,8 @@
    "prod_source": "src-tauri/src/lib.rs:6770",
    "new_home": "ui/proto/parity-fix-overlays.js:90",
    "phase": "D4",
-   "status": "sample",
-   "note": "Phase H: a Mac that turned ⌃⇧C on keeps it: at start the shortcut is registered again and a press prepares the clipboard image (pinned clipboard pipeline or Optimize) through /api/media-image-stagings and /api/media-jobs and puts the copy back on the clipboard (ui/wire/media.js, spec screenshot-real). Stays sample until the Media Toolkit Automations panel, which holds the on/off switch, is wired (D4)."
+   "status": "real",
+   "note": "Phase H: a Mac that turned ⌃⇧C on keeps it: at start the shortcut is registered again and a press prepares the clipboard image (pinned clipboard pipeline or Optimize) through /api/media-image-stagings and /api/media-jobs and puts the copy back on the clipboard (ui/wire/media.js, spec screenshot-real). The switch that turns it on and off is on Media Toolkit › Automatic (media_clipboard_hotkey_set_enabled; ui-tests/media-real.spec.mjs), with “Prepare every picture I copy” under it (2026-12-25; tests/app-media-automatic.test.mjs, ui-tests/media-automatic.spec.mjs)."
   },
   {
    "id": "shortcut.global.desktops-goto",
