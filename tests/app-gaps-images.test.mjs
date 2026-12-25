@@ -61,3 +61,75 @@ test('Compare images leaves the region line out when the route answers no box, o
   }
   assert.doesNotMatch(await compared({ ...CHANGED, changed_pixels: 0, changed_ratio: 0 }), /All the changes fit/, 'no change, no region');
 });
+
+// ── Image ↔ data URI: text the server refuses (image-data-uri-recovery.spec.mjs; browser ledger Gap 2) ──
+const DATAURI = between(images, '  /* ── Image ↔ data URI ── */', '  /* ── Compare images ── */');
+function dataUriPage(answer) {
+  const seen = { html: '', bar: null, handlers: null, saved: [], hint: null };
+  const spec = { id: 'image_data_uri', custom: 'img-datauri' }, state = {};
+  const context = {
+    T, BESPOKE: {}, DROPS: {}, tstate: () => state, here: () => true, esc, ico: () => '', hydrate() {}, barLinks() {}, thumb: () => '', okExt: () => true, EXT: [], FI_TYPES: 'PNG',
+    fiF: { sel: () => '' }, fiShell: (s, t, inner) => inner, $: () => seen.hint, askPaid: () => true, pickFiles: async () => [], paidOr: (t, name, fn) => fn, base: () => 'x',
+    savedLine: (saved, line) => line, resultCopy: async () => {}, toast() {}, saveBlob: async (blob, name) => { seen.saved.push(name); return { state: 'saved', name }; },
+    ownBar: (status, buttons, tone) => { seen.bar = { status, buttons, tone }; }, fiWire: (view, s, handlers) => { seen.handlers = handlers; },
+    postForm: async () => { const next = answer(); if (next instanceof Error) throw next; return { blob: async () => new Blob(['png']) }; }, Error, Blob, JSON, FormData,
+  };
+  const view = {};
+  Object.defineProperty(view, 'innerHTML', { set: html => { seen.html = html; }, get: () => seen.html });
+  vm.runInNewContext(`${protoLine('const fiErr=')}\n${DATAURI}`, context);
+  context.BESPOKE['img-datauri'](spec, view, { n: 'Image ↔ data URI' });
+  seen.handlers.set('dir', 'decode'); seen.handlers.draw();
+  // As a keystroke reaches the page: the box and the line under it are changed in place.
+  const type = text => { const attrs = new Map(); seen.box = { value: text, attrs, setAttribute: (k, v) => attrs.set(k, v), removeAttribute: k => attrs.delete(k) }; seen.hint = { dataset: {}, textContent: '' }; seen.handlers.act('input:uri', seen.box); };
+  const save = async () => { await seen.bar.buttons[0].fn(); await flush(); };
+  const field = () => /<textarea[^>]*id="fi-uri"[^>]*>/.exec(seen.html)[0], hint = () => /<div class="help fi-chk" data-tone="([^"]*)" aria-live="polite">([^<]*)<\/div>/.exec(seen.html).slice(1);
+  return { seen, state, type, save, field, hint };
+}
+const refusal = (status, message) => Object.assign(Error(message), { status });
+const WELL_FORMED = 'data:image/png;base64,aGVsbG8=';
+
+test('Image ↔ data URI: text the server refuses marks the box invalid and says why under it, with no Report bug', async () => {
+  let next = refusal(422, 'The file contents do not match its image type.');
+  const page = dataUriPage(() => next);
+  page.type(WELL_FORMED);
+  assert.equal(page.seen.bar.buttons[0].dis, false, 'well-formed text can be sent');
+  await page.save();
+  assert.match(page.field(), /aria-invalid="true"/);
+  assert.deepEqual(page.hint(), ['bad', 'The file contents do not match its image type.']);
+  assert.doesNotMatch(page.seen.html, /Looks like an image data URI\./);
+  // The refusal is the user's text to mend: no alert line, which is where the page adds Report bug.
+  assert.doesNotMatch(page.seen.html, /role="alert"|class="errline"/);
+  assert.match(page.field() + page.seen.html, />data:image\/png;base64,aGVsbG8=<\/textarea>/, 'the text stays to be mended');
+  assert.equal(page.seen.bar.buttons[0].dis, false, 'Save image stays on');
+  assert.deepEqual(page.seen.saved, []);
+  // Mending the text clears the refusal at once, and the next save goes through.
+  page.type('data:image/png;base64,iVBORw0KGgo=');
+  assert.equal(page.seen.box.attrs.has('aria-invalid'), false);
+  assert.deepEqual([page.seen.hint.dataset.tone, page.seen.hint.textContent], ['ok', 'Looks like an image data URI.']);
+  next = null;
+  await page.save();
+  assert.deepEqual(page.seen.saved, ['decoded-image.png']);
+  assert.doesNotMatch(page.field(), /aria-invalid/);
+  assert.deepEqual(page.hint(), ['ok', 'Looks like an image data URI.']);
+});
+
+test('Image ↔ data URI: a refusal is written as text, and goes when the direction changes', async () => {
+  const page = dataUriPage(() => refusal(422, '<img src=x onerror="alert(1)">'));
+  page.type(WELL_FORMED);
+  await page.save();
+  assert.deepEqual(page.hint(), ['bad', '&lt;img src=x onerror=&quot;alert(1)&quot;&gt;']);
+  assert.doesNotMatch(page.seen.html, /<img src=x/);
+  page.seen.handlers.set('dir', 'decode'); page.seen.handlers.draw();
+  assert.deepEqual(page.hint(), ['ok', 'Looks like an image data URI.']);
+});
+
+test('Image ↔ data URI: a failure that is not about the text stays an alert, which may be reported', async () => {
+  for (const failure of [refusal(500, 'The image tool could not finish. Try again.'), Error('OfficeKit could not reach its local service. Try again.')]) {
+    const page = dataUriPage(() => failure);
+    page.type(WELL_FORMED);
+    await page.save();
+    assert.match(page.seen.html, new RegExp(`<div class="errline" role="alert"><span>${failure.message}</span></div>`));
+    assert.doesNotMatch(page.field(), /aria-invalid/, 'the text itself is fine');
+    assert.deepEqual(page.hint(), ['ok', 'Looks like an image data URI.']);
+  }
+});

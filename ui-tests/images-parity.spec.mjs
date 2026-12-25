@@ -64,7 +64,9 @@ test('Image ↔ data URI: the real route encodes a PNG, Copy and Save .txt hold 
   const refused = page.waitForResponse(r => r.request().method() === 'POST' && new URL(r.url()).pathname === '/api/data-uri-images');
   await save.click();
   expect((await refused).status()).toBe(422);
-  await expect(page.locator('#v-tool .errline')).toContainText('The file contents do not match its image type.');
+  // As 1.0.190: the box is marked and the reason is under it (ui-tests/gaps-images.spec.mjs has the whole of it).
+  await expect(field).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.locator('#v-tool .fi-chk')).toHaveText('The file contents do not match its image type.');
   await expect(field).toHaveValue('data:image/png;base64,aGVsbG8=');
   await expect(save).toBeEnabled();
   expect(await saved(page)).toHaveLength(1); // nothing new was saved
