@@ -351,7 +351,7 @@ test('Image ↔ data URI encodes through the route, copies the URI and checks pa
 test('Compare images shows the size mismatch and its fix, then the difference with its counts', async ({ page }) => {
   const diff = `data:image/png;base64,${PNG1}`;
   const { posts } = await start(page, { tools: ['image_compare'], routes: { '/api/image-comparisons': req => req.postData().includes('scale-b-to-a')
-    ? { json: { comparable: true, a: { w: 10, h: 10 }, b: { w: 10, h: 10 }, threshold: 8, changed_pixels: 5, changed_ratio: 0.05, max_channel_delta: 200, difference_png: diff, bbox: { x: 1, y: 2, w: 3, h: 4 } } }
+    ? { json: { comparable: true, a: { w: 10, h: 10 }, b: { w: 10, h: 10 }, threshold: 8, changed_pixels: 5, changed_ratio: 0.05, max_channel_delta: 200, difference_png: diff, changed_bbox: [1, 2, 4, 6] } } // the route's [left, upper, right, lower]
     : { json: { comparable: false, a: { w: 10, h: 10 }, b: { w: 20, h: 20 }, threshold: 8 } } } });
   await open(page, 'image_compare');
   await pick(page, '#v-tool [data-fi="pick"][data-k="a"]', [png('before.png')]);
