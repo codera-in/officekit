@@ -221,3 +221,19 @@ test('Image editor: before the error toast exists the message is still shown', (
   t.show('Clipboard access denied.', 'error');
   assert.deepEqual(t.plain, ['Clipboard access denied.']);
 });
+
+// ── Image editor › Copy text: Save steps down (image-text.spec.mjs › Copy text is the last rail tool…; browser ledger
+// Gap 4). The module marks Save by class; the class has to be the one the new window paints a primary button with. ──
+test('Image editor › Copy text: the class the module takes off Save is the one that makes it the primary button here', () => {
+  const save = /<button type="button" id="screenshot-export-button"[^>]*class="([^"]*)"/.exec(screenshot);
+  assert.ok(save, 'Save is in the editor markup');
+  assert.deepEqual(save[1].split(/\s+/), ['btn', 'primary'], 'Save is drawn as the primary button');
+  assert.match(read('ui/proto/base.css'), /\.btn\.primary\{background:var\(--primary-bg\)/, 'and .primary is what fills it');
+  const module = read('assets/officekit-screenshot-text.js');
+  const stepDown = between(module, '// One primary action at a time', 'if (!on) root.officekitRefreshScreenshotObjectSelection');
+  assert.match(stepDown, /save\?\.classList\.toggle\('primary', !on\);/, 'Copy text on: Save loses .primary; off: it gets it back');
+  // 1.0.190's own classes are still switched, for its tests (tests/image-text.test.mjs).
+  assert.match(stepDown, /save\?\.classList\.toggle\('btn-primary', !on\);\s+save\?\.classList\.toggle\('btn-outline', on\);/);
+  const copyText = /<button type="button" id="screenshot-copy-text-button" class="([^"]*)"/.exec(screenshot);
+  assert.deepEqual(copyText[1].split(/\s+/), ['btn', 'primary'], 'Copy text is the primary button while it shows');
+});

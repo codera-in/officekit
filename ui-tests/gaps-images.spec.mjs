@@ -151,3 +151,32 @@ test('Image editor: a Copy the clipboard refuses says why in a toast that stays 
   await expect(toast).not.toHaveClass(/\bon\b/);
   expect(problems).toEqual([]);
 });
+
+// browser-pdf-images-screenshots.md › Gap 4. Image editor › Copy text: Save does not step down
+// (1.0.190: image-text.spec.mjs › Copy text is the last rail tool…).
+test('Image editor › Copy text: while it is on, Copy text is the one filled button and Save steps down; leaving it makes Save primary again', async ({ page }) => {
+  const { problems } = await editor.start(page);
+  await page.route('**/api/image-texts', route => route.fulfill({ json: { text: 'Invoice 42', engine: 'vision', language: 'en', width: 120, height: 80, lines: [{ text: 'Invoice 42', x: 10, y: 10, width: 80, height: 14 }] } }));
+  await editor.openImage(page);
+  const save = page.locator('#screenshot-export-button'), copyText = page.locator('#screenshot-copy-text-button'), copy = page.locator('#screenshot-copy-button');
+  const fill = locator => locator.evaluate(node => getComputedStyle(node).backgroundColor);
+  const primary = await fill(save);
+  await expect(save).toHaveClass(/\bprimary\b/);
+  expect(primary).not.toBe(await fill(copy));
+  await page.locator('#screenshot-canvas').focus();
+  await page.keyboard.press('g');
+  await expect(copyText).toBeEnabled();
+  await expect(copyText).toHaveClass(/\bprimary\b/);
+  await expect(save).not.toHaveClass(/\bprimary\b/);
+  await expect(save).toBeVisible();
+  // One filled button: Copy text has the primary fill, and Save now looks like Copy beside it.
+  await expect.poll(() => fill(save)).toBe(await fill(copy));
+  expect(await fill(copyText)).toBe(primary);
+  expect(await page.locator('#screenshot-action-dock .btn.primary:visible').count()).toBe(1);
+  await page.keyboard.press('v');
+  await expect(page.locator('#screenshot-text-actions')).toBeHidden();
+  await expect(save).toHaveClass(/\bprimary\b/);
+  await expect.poll(() => fill(save)).toBe(primary);
+  expect(await page.locator('#screenshot-action-dock .btn.primary:visible').count()).toBe(1);
+  expect(problems).toEqual([]);
+});
