@@ -194,6 +194,7 @@ test('a locked Mac asks to activate before generating or scanning, and sends not
   await expect(page.locator('#v-tool .freeline')).toContainText('is part of the full version');
   await page.locator('#b-act').click();
   await expect(page.locator('#v-activate')).toBeVisible();
+  await expect(page.locator('#a-email')).toBeFocused(); // the page focuses this itself; Escape still leaves while it is empty
   await page.keyboard.press('Escape');
   await open(page, 'pii_redaction');
   const fc = page.waitForEvent('filechooser');

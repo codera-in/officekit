@@ -141,6 +141,15 @@ test('a locked Mac reads nothing and every control asks to activate first', asyn
   await expect(v(page).locator('.pg-entext')).toHaveText('Off');
   await v(page).locator('[data-ers="water"]').click();
   await expect(page.locator('#v-activate')).toBeVisible();
+  await expect(page.locator('#a-email')).toBeFocused(); // the page focuses this itself; Escape still leaves while it is empty
+  // Typed details are never thrown away by Escape; emptied again, it leaves.
+  for (const field of ['#a-email', '#a-key']) {
+    await page.locator(field).fill('typed');
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#v-activate')).toBeVisible();
+    await expect(page.locator(field)).toHaveValue('typed');
+    await page.locator(field).fill('');
+  }
   await page.keyboard.press('Escape');
   await v(page).locator('[data-ere="try"]').click();
   await expect(page.locator('#v-activate')).toBeVisible();

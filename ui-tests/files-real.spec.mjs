@@ -60,10 +60,12 @@ test('a locked Mac chooses nothing and runs no file job on any File utilities pa
     expect(await buttonCount(page)).toBeLessThanOrEqual(3);
     await page.locator('#v-tool [data-mfpick]').first().click();
     await expect(page.locator('#v-activate')).toBeVisible();
+    await expect(page.locator('#a-email')).toBeFocused(); // the page focuses this itself; Escape still leaves while it is empty
     await page.keyboard.press('Escape');
     // A drop on the page asks too, and sends nothing.
     await page.locator('#v-tool [data-drop]').first().dispatchEvent('drop', { dataTransfer: await page.evaluateHandle(() => { const d = new DataTransfer(); d.items.add(new File(['x'], 'x.txt')); return d; }) });
     await expect(page.locator('#v-activate')).toBeVisible();
+    await expect(page.locator('#a-email')).toBeFocused(); // the page focuses this itself; Escape still leaves while it is empty
     await page.keyboard.press('Escape');
   }
   expect(await calls(page, 'file_selection_open')).toEqual([]);
