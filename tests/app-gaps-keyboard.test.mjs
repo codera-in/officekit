@@ -209,6 +209,18 @@ test('closing ⌘K gives the focus back to what had it, or lets go of the field 
   assert.equal(blurred, 2);
 });
 
+/* ── the ⌘K field shows it has the focus (legacy focus-consistency.spec "search fields focus their single outer
+   border without an inner ring or layout shift") ── */
+
+test('the stylesheet colors the edge of the ⌘K field’s box while the field has the focus, and gives the field no ring', () => {
+  const css = source('ui/proto/base.css');
+  assert.match(css, /\.pal \.in\{[^}]*border-bottom:1px solid var\(--line\)/, 'the box has one edge');
+  assert.match(css, /\.pal \.in:focus-within\{border-bottom-color:var\(--accent\)\}/, 'which takes the focus color');
+  assert.match(css, /\.pal input\{[^}]*outline:0/, 'and the field keeps no ring of its own');
+  // Nothing later in the look takes the edge away.
+  assert.doesNotMatch(source('ui/look/look.css'), /\.pal \.in[^{]*\{[^}]*border(-bottom)?:(0|none)/);
+});
+
 /* ── a setting opened from search takes the keyboard focus (legacy general-settings.spec "opening Settings at a row
    scrolls to it, highlights it and focuses its control"). Which control takes it is ui-tests/gaps-keyboard.spec.mjs. ── */
 

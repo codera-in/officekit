@@ -198,6 +198,34 @@ test('closing ⌘K gives the focus back to the control that had it', async ({ pa
   expect(await focused(page)).not.toBe('input#pin');
 });
 
+/* ── the ⌘K field shows it has the focus (legacy focus-consistency.spec "search fields focus their single outer
+   border without an inner ring or layout shift") ── */
+
+test('the ⌘K field’s box takes the focus color while the field has the focus, in light and dark, and nothing moves', async ({ page }) => {
+  await start(page);
+  const pin = page.locator('#pin');
+  const look = () => page.evaluate(() => { const box = document.querySelector('#pal .in'), field = document.querySelector('#pin'), c = getComputedStyle(box);
+    const probe = Object.assign(document.createElement('i'), { style: 'color:var(--accent);background:var(--line)' }); document.body.append(probe);
+    const p = getComputedStyle(probe), accent = p.color, line = p.backgroundColor; probe.remove();
+    // Where they are laid out (the panel is still easing in, which is not a move of the field in its box).
+    return { edge: c.borderBottomColor === accent ? 'accent' : c.borderBottomColor === line ? 'line' : c.borderBottomColor, width: c.borderBottomWidth, ring: getComputedStyle(field).outlineStyle, shadow: getComputedStyle(field).boxShadow,
+      box: [box.offsetLeft, box.offsetTop, box.offsetWidth, box.offsetHeight, field.offsetLeft, field.offsetTop, field.offsetWidth, field.offsetHeight].join() }; });
+  for (const colorScheme of ['light', 'dark']) {
+    await page.emulateMedia({ colorScheme });
+    await expect(page.locator('html')).toHaveAttribute('data-theme', colorScheme);
+    await page.keyboard.press('Meta+k');
+    await expect(pin).toBeFocused();
+    const on = await look();
+    expect(on, colorScheme).toMatchObject({ edge: 'accent', width: '1px', ring: 'none', shadow: 'none' }); // one outer edge, no inner ring
+    // The focus on a result instead: the box is back to its plain edge, and the same size.
+    await pin.evaluate(el => el.blur());
+    const off = await look();
+    expect(off, colorScheme).toMatchObject({ edge: 'line', width: '1px', box: on.box });
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#pal')).not.toHaveClass(/on/);
+  }
+});
+
 /* ── a setting opened from search takes the keyboard focus (legacy general-settings.spec "opening Settings at a row
    scrolls to it, highlights it and focuses its control") ── */
 
