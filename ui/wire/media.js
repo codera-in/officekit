@@ -587,7 +587,8 @@ if(OfficeKitData.source==='real'){
       if(R.finished&&R.items.length){ const n=savable().length, missing=R.items.find(x=>x.state==='ready'&&x.artifactId&&(R.saves.get(x.artifactId)||{}).state==='missing'&&R.files.some(f=>f.id===x.fileId));
         const [noun,many]=M.resultNoun(MC,R.items,itemKind), btns=[];
         if(missing) btns.push({l:`Retry ${(R.files.find(f=>f.id===missing.fileId)||missing).name}`,fn:paidOr(t,t.n,()=>run({retryFileId:missing.fileId}))});
-        if(n) btns.push({l:n>1?`Download ${n} ${many}`:`Download ${noun}`,p:1,kc:['⌘','↩'],fn:paidOr(t,t.n,()=>save(savable(),false))});
+        // Download here is for the copies not saved yet, so it never becomes "Show in Finder" for one that is (results.js savedBar).
+        if(n){ savedEnd(); btns.push({l:n>1?`Download ${n} ${many}`:`Download ${noun}`,p:1,kc:['⌘','↩'],fn:paidOr(t,t.n,()=>save(savable(),false))}); }
         return ownBar(st0,btns,R.tone==='ok'?'ok':R.tone==='bad'?'bad':''); }
       const err=R.caps?settingsProblem(R.opId):'', o=op(R.opId), total=checked().length+(R.link?1:0)+(R.staged?1:0);
       const kinds=[...new Set(checked().map(kindOfFile))], lbl=M.runLabel(MC,total,kinds.length?kinds:[R.kind],kinds.length>1?kinds.map(k=>k===R.kind?R.opId:(R.drafts[k]||{}).opId||(M.firstAvailable(R.caps,k)||{}).id):R.opId);

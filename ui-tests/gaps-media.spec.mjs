@@ -25,6 +25,8 @@ async function start(page, { selections = {}, preview = null, job = null, artifa
     Object.assign(window, { __calls: [], __listeners: {} });
     window.__TAURI__ = {
       core: { invoke: async (cmd, args) => {
+        // window.__cancelSave: the person closes the next save panel without saving.
+        if (cmd === 'result_save' && window.__cancelSave) { window.__cancelSave = false; return null; }
         window.__calls.push({ command: cmd, args: args === undefined ? null : JSON.parse(JSON.stringify(args)) });
         if (cmd === 'license_state') return 'active';
         if (cmd === 'license_status') return { device_slots_used: 1, device_slots_allowed: 3 };
@@ -50,11 +52,12 @@ async function start(page, { selections = {}, preview = null, job = null, artifa
     const answer = preview ? preview(id, url.searchParams) : { status: 415 };
     return answer.status ? route.fulfill({ status: answer.status, json: { detail: 'No preview is available for this file type.' } }) : route.fulfill({ json: answer });
   });
-  let jobs = 0;
+  let jobs = 0, polls = 0;
   await page.route('**/api/media-jobs**', route => {
     const req = route.request(), path = new URL(req.url()).pathname;
-    if (req.method() === 'POST' && path === '/api/media-jobs') { jobs += 1; sent.push(req.postDataJSON()); return route.fulfill({ status: 202, json: { id: `job${jobs}` } }); }
-    return route.fulfill({ json: job(sent.at(-1), jobs) });
+    if (req.method() === 'POST' && path === '/api/media-jobs') { jobs += 1; polls = 0; sent.push(req.postDataJSON()); return route.fulfill({ status: 202, json: { id: `job${jobs}` } }); }
+    polls += 1;
+    return route.fulfill({ json: job(sent.at(-1), jobs, polls) });
   });
   await page.route('**/api/media-artifacts/**', route => {
     const a = artifacts[new URL(route.request().url()).pathname.split('/').at(-1)];
@@ -334,4 +337,55 @@ test('a size typed in MB is bytes in the box, and choosing another task leaves a
   await expect(tool(page).locator('.errline')).toHaveCount(0);
   expect(await json()).toEqual({ quality: 82, preserveMetadata: false });
   await expect(act(page)).toBeEnabled();
+});
+
+/* ── Gap 3: the bar's Download is for the copies not saved yet, never "Show in Finder" for one already saved ── */
+test('after an expired copy is retried from the bar, the bar offers Download image and saves the fresh copy', async ({ page }) => {
+  const first = Buffer.from('RIFF0000WEBPfirst-image-bytes'), fresh = Buffer.from('RIFF0000WEBPfresh-second-image-bytes');
+  const job = (body, n) => n === 1 ? done([ready('f1', 'first.png', 'a1'), ready('f2', 'second.png', 'gone')]) : done([ready('f2', 'second.png', 'a3')]);
+  const { sent, problems } = await start(page, { selections: { sel1: [file('f1', 'first.png', 1024), file('f2', 'second.png', 2048)] }, job, artifacts: { a1: first, gone: 404, a3: fresh } });
+  await open(page);
+  await choose(page);
+  await act(page).click();
+  await expect(act(page)).toHaveText(/Download 2 images/);
+  await act(page).click();
+  await expect(status(page)).toHaveText('1 of 2 copies saved. second_prepared.webp is no longer available.');
+  expect(await barButtons(page)).toEqual(['Retry second.png']);
+  await act(page).click();
+  await expect(tool(page).locator('.mt-done')).not.toContainText('Needs a new copy');
+  expect(sent).toHaveLength(2);
+  expect(sent[1].items.map(x => x.source.fileId)).toEqual(['f2']);
+  // The one button is the download of the fresh copy.
+  expect(await barButtons(page)).toEqual(['Download image']);
+  await expect(page.locator('#win')).not.toHaveClass(/is-saved/);
+  expect(await buttonCount(page)).toBe(1);
+  await act(page).click();
+  await expect.poll(async () => (await saves(page)).length).toBe(2);
+  expect(await saves(page)).toEqual([{ name: 'first_prepared.webp', bytes: first.toString('base64') }, { name: 'second_prepared.webp', bytes: fresh.toString('base64') }]);
+  expect(await page.evaluate(() => window.__calls.filter(x => x.command === 'result_reveal').length)).toBe(0);
+  await expect(tool(page).locator('.mt-done .chip-ok')).toHaveText(['Saved', 'Saved']);
+  // Everything saved: no button is left, and the saved copy is shown from the status line's own link.
+  await expect(status(page)).toContainText('Saved second_prepared.webp.');
+  expect(await barButtons(page)).toEqual([]);
+  await status(page).locator('[data-fi="reveal"]').click();
+  await expect.poll(() => page.evaluate(() => window.__calls.filter(x => x.command === 'result_reveal').length)).toBe(1);
+  expect(problems).toEqual([]);
+});
+
+test('a save panel closed halfway leaves Download for the copy that is not saved yet', async ({ page }) => {
+  const first = Buffer.from('first-bytes'), second = Buffer.from('second-bytes');
+  await start(page, { selections: { sel1: [file('f1', 'first.png', 1024), file('f2', 'second.png', 2048)] }, job: () => done([ready('f1', 'first.png', 'a1'), ready('f2', 'second.png', 'a2')]), artifacts: { a1: first, a2: second } });
+  await open(page);
+  await choose(page);
+  await act(page).click();
+  await expect(act(page)).toHaveText(/Download 2 images/);
+  // The first copy is saved; the panel for the second is closed without saving.
+  await page.evaluate(() => { const invoke = window.__TAURI__.core.invoke; let n = 0; window.__TAURI__.core.invoke = (cmd, args) => { if (cmd === 'result_save' && ++n === 2) window.__cancelSave = true; return invoke(cmd, args); }; });
+  await act(page).click();
+  await expect(status(page)).toHaveText('Save cancelled for second_prepared.webp. No copy was saved.');
+  expect(await barButtons(page)).toEqual(['Download image']);
+  await act(page).click();
+  await expect.poll(async () => (await saves(page)).length).toBe(2);
+  expect((await saves(page))[1]).toEqual({ name: 'second_prepared.webp', bytes: second.toString('base64') });
+  await expect(tool(page).locator('.mt-done .chip-ok')).toHaveText(['Saved', 'Saved']);
 });

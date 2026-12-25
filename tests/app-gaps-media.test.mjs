@@ -148,3 +148,67 @@ test('a job is not sent while the JSON box is not valid, and a field or another 
   assert.ok(wire.indexOf(guard) > wire.indexOf('\n  async function run(') && wire.indexOf(guard) < wire.indexOf("'The media job could not be submitted.'"), 'before the job is submitted');
   for (const name of ['setOp', 'selectKind']) assert.match(name === 'setOp' ? line('function setOp(', 'setOp') : fn('selectKind'), /R\.jsonBad=false/, `${name} leaves a broken box behind`);
 });
+
+/* ── Gap 3: "Show in Finder" on the bar's filled button (ui/wire/results.js), run whole on a stand-in bar ── */
+function savedState() {
+  const listeners = {}, timers = [], revealed = [];
+  const button = (id, label, primary) => {
+    const b = { id, hidden: false, disabled: false, primary, _html: `<span>${label}</span>`, hasAttribute: () => false, getAttribute: () => null, title: '',
+      get innerHTML() { return this._html; }, set innerHTML(v) { this._html = v; }, get textContent() { return this._html.replace(/<[^>]*>/g, ''); },
+      classList: { contains: c => c === 'btn' || (c === 'primary' && b.primary) },
+      matches: sel => sel === '#abar .btn', closest: sel => (/#abar|button,a/.test(sel) ? b : null), contains: x => x === b };
+    return b;
+  };
+  const bar = { buttons: [] }, win = { saved: false };
+  const spec = { id: 'media_toolkit' };
+  const page = {
+    st: { view: 'tool', spec }, SAVED_TEST: null, lastPress: null, performance: { now: () => 0 }, Blob, URL, TextEncoder, btoa, String, Uint8Array, Promise, Error, queueMicrotask: fn => timers.push(fn),
+    setTimeout: fn => { timers.push(fn); return 0; }, OfficeKitHelper: { limit: () => () => {} }, OfficeKitApi: { url: p => p }, navigator: {},
+    ico: () => '', esc: s => s, isCopyEl: el => /^\s*copy\b/i.test(el.textContent), copyMorph() {},
+    $: sel => (sel === '#abar' ? { classList: { contains: () => true } } : sel === '#win' ? { classList: { toggle: (c, on) => { win.saved = on; } } } : sel === '#status' ? { textContent: '', className: '', innerHTML: '' } : null),
+    $$: () => bar.buttons.filter(b => b.primary),
+    ownBar() {}, bar() {}, show() {}, toast() {},
+    document: { addEventListener: (type, fn) => { (listeners[type] ||= []).push(fn); } },
+  };
+  page.window = { fetch: async () => null, __TAURI__: { core: { invoke: async (cmd, args) => { if (cmd === 'result_reveal') { revealed.push(1); return null; } return { state: 'saved', name: args.suggestedName }; } } } };
+  vm.createContext(page);
+  vm.runInContext(`${read('ui/wire/results.js')}\n;globalThis.resultSave=resultSave;globalThis.savedState=()=>({spec:SAVED.spec,shown:savedShown()});`, page);
+  const run = () => { while (timers.length) timers.shift()(); };
+  const press = b => { const e = { target: b, preventDefault() {}, stopImmediatePropagation() {} }; for (const fn of listeners.click) fn(e); };
+  return { page, bar, button, press, run, revealed, save: async () => { await page.resultSave(new Blob(['x']), 'first_prepared.webp'); run(); }, state: () => page.savedState(), redraw: () => { page.ownBar(); run(); } };
+}
+
+test('a saved file turns the bar\'s Download into Show in Finder until another bar button is pressed; Copy keeps it', async () => {
+  const s = savedState();
+  const download = s.button('b-act', 'Download 2 images', true);
+  s.bar.buttons = [download];
+  s.press(download);
+  await s.save();
+  assert.equal(download.textContent, 'Show in Finder');
+  assert.equal(s.state().shown, true);
+  // Copy beside it changes nothing.
+  const copy = s.button('b-dl', 'Copy text', false);
+  s.bar.buttons = [copy, download];
+  s.press(copy);
+  assert.equal(s.state().shown, true);
+  s.press(download);
+  assert.equal(s.revealed.length, 1, 'the relabelled button shows the saved file');
+  // The page puts Retry in the bar (the Download is gone); pressing it ends the saved state, so the Download that
+  // comes after the retry stays a download.
+  const retry = s.button('b-act', 'Retry second.png', false);
+  s.bar.buttons = [retry];
+  s.redraw();
+  assert.equal(s.state().spec !== null, true, 'still the saved file\'s page until something is pressed');
+  s.press(retry);
+  assert.equal(s.state().spec, null);
+  const again = s.button('b-act', 'Download image', true);
+  s.bar.buttons = [again];
+  s.redraw();
+  assert.equal(again.textContent, 'Download image');
+  assert.ok(!s.state().shown);
+});
+
+test('the Media Toolkit\'s Download is for the copies not saved yet, so it ends the saved state before it is drawn', () => {
+  const at = wire.indexOf('if(n){ savedEnd(); btns.push({l:n>1?`Download ${n} ${many}`:`Download ${noun}`');
+  assert.ok(at > wire.indexOf("if(R.finished&&R.items.length){ const n=savable().length") && at < wire.indexOf("return ownBar(st0,btns,"), 'in the finished bar, before the bar is drawn');
+});

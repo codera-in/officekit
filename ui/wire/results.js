@@ -71,6 +71,8 @@ async function resultSave(blob,fileName){
     const f=window.__TAURI__&&window.__TAURI__.core&&window.__TAURI__.core.invoke;
     if(savedShown()&&SAVED.btn.contains(e.target)){ e.preventDefault(); e.stopImmediatePropagation();
       if(typeof f==='function') Promise.resolve(f('result_reveal')).catch(()=>toast('Finder could not show the saved file.')); return; }
+    // Another button of the bar (Retry, Start over; not Copy) starts something new: what it leaves in the bar is not the saved file.
+    if(SAVED.spec&&pressed&&pressed.matches('#abar .btn')&&!isCopyEl(pressed)) savedEnd();
   },true);
   const toast_rs=toast;
   toast=function(m){ if(!/^Saved .+\.$/.test(m)||st.view!=='tool') return toast_rs(m);

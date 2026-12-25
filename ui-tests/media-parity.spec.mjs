@@ -353,7 +353,8 @@ test('one expired copy keeps the copy already saved, and its Retry prepares and 
   expect(jobsSent()).toHaveLength(2);
   expect(jobsSent()[1].items.map(x => x.source.fileId)).toEqual(['f2']);
   await expect(rows.nth(0).locator('.chip-ok')).toHaveText('Saved');
-  // The fresh copy is saved from its own row. (The bar's button reads "Show in Finder" here: a gap, see the ledger.)
+  // The bar offers the download of the fresh copy (ui-tests/gaps-media.spec.mjs saves it from there); its own row saves it too.
+  expect(await barButtons(page)).toEqual(['Download image']);
   await expect(tool(page).locator('.mt-done [data-fi="save1"]')).toHaveCount(1);
   await rows.nth(1).locator('[data-fi="save1"]').click();
   await expect.poll(async () => (await saves(page)).length).toBe(2);
