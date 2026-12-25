@@ -63,14 +63,18 @@ test('Protect marks the boxes to fix as 1.0.190 did: the password when it is too
   assert.doesNotMatch(JSON.stringify(P.protectInvalid({ mode: 'Both', passwordBoth: 'open-secret-1', confirmBoth: 'open-secret-2', ownerBoth: 'owner-secret', ownerConfirmBoth: '' })), /secret/);
 });
 
-test('Delete pages carries 1.0.190\'s sentence that deleting is not secure redaction, word for word', () => {
-  // legacy/tests/pdf-workbench-ui.mjs asserted /not secure redaction/ on the page.
+test('Delete pages says again what 1.0.190 said, that the deleted pages are still in the original and its copies, in plain words', () => {
+  // legacy/tests/pdf-workbench-ui.mjs asserted /not secure redaction/ on the page. The page of 2026-12-23 says nothing of
+  // "redaction" on purpose (ui-tests/pdf-before-after.spec.mjs › Page tools keep their shortcuts folded away…), so the
+  // warning is back without that word.
   const old = /note\.textContent = '(Deleting pages creates a new PDF\. It is not secure redaction;[^']+)'/.exec(read('legacy/index.html'))[1];
   assert.equal(old, 'Deleting pages creates a new PDF. It is not secure redaction; removed information may still exist in other copies or files.');
   const wire = read('ui/wire/pdf.js');
   // The real page's own markup (BESPOKE['pdf-pages']), on the delete tools only.
   const page = wire.slice(wire.indexOf("BESPOKE['pdf-pages']="));
-  assert.ok(page.includes(`<div class="pcx-note warn pb-warn">${old}</div>`), 'the sentence is in the page the app draws');
+  const says = 'Deleting pages makes a new PDF. The pages you delete stay in the original file and in any copy of it.';
+  assert.ok(page.includes(`<div class="pcx-note warn pb-warn">${says}</div>`), 'the sentence is in the page the app draws');
+  assert.doesNotMatch(says, /redact/i);
   assert.match(page, /\$\{del\?`<div class="pb-mode">[^\n]*pb-warn/);
 });
 
