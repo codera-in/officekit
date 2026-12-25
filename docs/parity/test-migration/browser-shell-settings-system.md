@@ -267,7 +267,7 @@ Limit of the CSP port: Tauri adds its own script hashes to the header at build t
 | setup asks for access first and the model download comes last | COVERED | ui-tests/setup-real.spec.mjs "setup reads access, starts from what is on, applies the tools on leaving that step, downloads the chosen model and marks itself done"; eight models, the recommended one chosen: SETUP "the model step offers the eight models…" |
 | setup lets the user pick a model and downloads it on the last step | COVERED | the same setup-real test |
 | a slow download carries on in the background after setup is finished | PORTED | SETUP "a download left running shows its progress, survives Finish, and setup opened again offers Finish, not a second download" |
-| skipping the model finishes setup without a download | PORTED | SETUP "the model step offers the eight models with the recommended one chosen; Skip for now downloads nothing and marks setup done" |
+| skipping the model finishes setup without a download | PORTED | SETUP "the model step offers the eleven models with the recommended one chosen; Skip for now downloads nothing and marks setup done" |
 | coming back to the model step while it downloads offers Finish, not a second download | PORTED | SETUP "a download left running…" |
 | the model list keeps its scroll position and focus while the download is polled | GAP | Gap 11 |
 | in a short window the setup buttons stay in view and the list is not cut at its edges | NOT APPLICABLE | 520×460; the window cannot be smaller than 1100 px wide |

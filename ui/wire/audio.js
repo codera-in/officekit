@@ -200,8 +200,10 @@ if(OfficeKitData.source==='real'){
      engine; a step it cannot measure shows only the time spent (workCard). Stop ends it in the engine, not only here. */
   const STOPPED='Transcription stopped';
   const STEP={choose:['Choose a recording…','It is turned into text on this Mac'],reading:['Opening the recording…',''],loading:['Getting the speech model ready…',''],transcribing:['Turning speech into text…','On this Mac'],translating:['Translating into English…','On this Mac']};
+  // SenseVoice and Nemotron are slow to load (PG_WAIT): while a recording waits for the model, the card says why.
+  const modelWait=()=>PG_WAIT[((A.native||{}).model||{}).id]||'';
   function workOpts(){ const w=A.work, [title,step]=STEP[w.step]||STEP.transcribing, known=w.total>0&&w.done!==null;
-    return {key:TOOL[w.view],title,step:w.stopping?'Stopping…':w.name||step,pct:known?w.done/w.total*100:null,count:known?`${AU.clockText(w.done)} of ${AU.clockText(w.total)}`:''}; }
+    return {key:TOOL[w.view],title,step:w.stopping?'Stopping…':w.step==='loading'&&modelWait()||w.name||step,pct:known?w.done/w.total*100:null,count:known?`${AU.clockText(w.done)} of ${AU.clockText(w.total)}`:''}; }
   function workMoved(p){ const w=A.work, was=w.step; if(!STEP[p.step]) return;
     w.step=p.step; w.total=Number.isFinite(p.total_seconds)?p.total_seconds:0; w.done=Number.isFinite(p.done_seconds)?Math.min(p.done_seconds,w.total||p.done_seconds):null;
     if(w.run) w.run.percent=w.total>0&&w.done!==null?w.done/w.total*100:undefined;
@@ -344,7 +346,7 @@ if(OfficeKitData.source==='real'){
     let n=0; const m=N.model||{}, frac=m.progress&&Number.isFinite(m.progress.fraction)?Math.round(Math.max(0,Math.min(1,m.progress.fraction))*100):null;
     const how=k=>N[k]==='denied'?'Open System Settings':'Allow';
     const row=s=>{ const mark=s.done?ico('check'):s.required?String(++n):'';
-      const [title,sub,act]=s.id==='model'?['Download a speech model',!m.state?(s.done?'Model ready. Speech to text works offline.':'Checking what is on this Mac…'):m.state==='not_installed'?`${m.model||'The speech model'}${modelSize(m)}. Downloaded once, then it works offline.`:m.message,s.done||!m.state||m.state==='preparing'||m.state==='unsupported'?'':`<a class="link acc" data-aud="model">${m.state==='failed'?'Retry setup':'Download'}</a>`]
+      const [title,sub,act]=s.id==='model'?['Download a speech model',!m.state?(s.done?'Model ready. Speech to text works offline.':'Checking what is on this Mac…'):m.state==='not_installed'?`${m.model||'The speech model'}${modelSize(m)}. Downloaded once, then it works offline.`:m.state==='preparing'&&PG_WAIT[m.id]?`${m.message||''} ${PG_WAIT[m.id]}`.trim():m.message,s.done||!m.state||m.state==='preparing'||m.state==='unsupported'?'':`<a class="link acc" data-aud="model">${m.state==='failed'?'Retry setup':'Download'}</a>`]
         :s.id==='microphone'?['Allow the microphone',N.inputMissing?'No microphone detected. Connect one, or choose an input in macOS System Settings → Sound → Input.':'macOS asks once',s.done?'':`<a class="link acc" data-audperm="microphone">${how('microphone')}</a>`]
         :s.id==='screen'?['Allow this Mac’s audio','Screen & System Audio Recording, to hear the other people on a call',s.done?'':`<a class="link acc" data-audperm="screen">${how('screen')}</a>`]
         :['App control (optional)','Only needed to type dictation into other apps',s.done?'':`<a class="link acc" data-audperm="accessibility">${how('accessibility')}</a>`];

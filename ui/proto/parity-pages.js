@@ -22,7 +22,7 @@ const PG_PERMS=[
   {id:'screen',label:'Screen Recording',features:['Screenshot capture','Meeting Recorder (system audio)'],missing:'Screenshot capture and meeting system audio need it. Choosing a file still works.'},
   {id:'calendar',label:'Calendar',optional:true,features:['Meeting reminders'],missing:'Meeting reminders cannot read your calendar without it.'}];
 // The same eight models as Settings › Dictation; sizes are the download. MB drives the progress text.
-const PG_MODELS=[['parakeet_v3','Parakeet v3','560 MB','Recommended · 25 European languages · fastest to download',560],['parakeet_v2','Parakeet v2','','English only',0],['qwen3_asr','Qwen3 ASR 0.6B','','Wider language coverage',0],['whisper_base','Whisper Base','148 MB','Multilingual · smallest',148],['whisper_small','Whisper Small','488 MB','Multilingual',488],['whisper_medium','Whisper Medium','1.54 GB','Multilingual · English translation',1577],['whisper_large_v3','Whisper Large v3','3.10 GB','Multilingual · most accurate · English translation',3174],['whisper_large_v3_turbo','Whisper Large v3 Turbo','1.63 GB','Multilingual · fast',1669]];
+const PG_MODELS=[['parakeet_v3','Parakeet v3','560 MB','Recommended · 25 European languages · fastest to download',560],['parakeet_v2','Parakeet v2','','English only',0],['parakeet_unified_en','Parakeet Unified','709 MB','English',709],['qwen3_asr','Qwen3 ASR 0.6B','','Wider language coverage',0],['sensevoice_small','SenseVoice','240 MB','Chinese, Japanese, Korean',240],['nemotron_3_5_asr','Nemotron 3.5','665 MB','Multilingual',665],['whisper_base','Whisper Base','148 MB','Multilingual · smallest',148],['whisper_small','Whisper Small','488 MB','Multilingual',488],['whisper_medium','Whisper Medium','1.54 GB','Multilingual · English translation',1577],['whisper_large_v3','Whisper Large v3','3.10 GB','Multilingual · most accurate · English translation',3174],['whisper_large_v3_turbo','Whisper Large v3 Turbo','1.63 GB','Multilingual · fast',1669]];
 const pgP=id=>PG_PERMS.find(p=>p.id===id);
 // What to press in System Settings; the app fills in the words its version of macOS uses (ui/wire/settings.js).
 PG.steps={accessibility:'In System & App Protection Override, press +, pick OfficeKit, then choose Override System Protections and press OK on each line.'}; PG.asked={};
@@ -31,7 +31,10 @@ const PG_SCREEN='In Screen & System Audio Recording, switch OfficeKit on. Alread
 const pgHowTo=id=>pgOk(id)?'':PG.steps[id]||(id==='screen'&&PG.asked.screen?PG_SCREEN:'');
 const pgOk=id=>PG.perm[id]==='granted';
 const pgHow=id=>pgOk(id)?null:PG.perm[id]==='denied'?'settings':'allow';
+/* Two models are slow to load, and the status lines that show a model being prepared say so (setup, Settings, the audio pages). */
+const PG_WAIT={sensevoice_small:'The first time, macOS prepares this model. It can take about three minutes, and can happen again after a macOS update.',nemotron_3_5_asr:'After OfficeKit starts, the first dictation waits about 25 seconds while this model loads.'};
 const pgModel=()=>PG_MODELS.find(m=>m[0]===PG.model.choice);
+const pgWait=()=>PG_WAIT[PG.model.choice]?' '+PG_WAIT[PG.model.choice]:'';
 const pgReady=()=>PG.model.state==='ready';
 const pgClock=s=>`${String(Math.floor(s/60)).padStart(2,'0')}:${String(s%60).padStart(2,'0')}`;
 const pgNow=()=>{ const d=new Date(); return `Today, ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`; };
@@ -67,7 +70,7 @@ function pgModelText(){
   const m=PG.model, x=pgModel();
   if(m.state==='checking') return 'Checking the local model…';
   if(m.state==='starting') return 'Starting the download…';
-  if(m.state==='downloading') return x[4]?`Downloading… ${m.pct}% · ${Math.round(x[4]*m.pct/100)} of ${x[4]} MB`:`Downloading… ${m.pct}%`;
+  if(m.state==='downloading') return (x[4]?`Downloading… ${m.pct}% · ${Math.round(x[4]*m.pct/100)} of ${x[4]} MB`:`Downloading… ${m.pct}%`)+pgWait();
   if(m.state==='ready') return 'Model ready. Speech to text works offline.';
   if(m.state==='failed') return `Speech model download failed: ${m.err}`;
   return '';

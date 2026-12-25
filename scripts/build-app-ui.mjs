@@ -427,7 +427,18 @@ const DICTATION_CUTS = [
   [/function dictationCaptureRecord\(payload\) \{[\s\S]*?\n {8}\}/, 'function dictationCaptureRecord(payload) {'],
   [/function dictationFailureRecord\(kind, message, payload\) \{[\s\S]*?\n {8}\}/, 'function dictationFailureRecord(kind, message, payload) {'],
 ];
-export const DICTATION_API = '{dictionary:s=>createOfficeKitDictationDictionary(s),suggestions:s=>createOfficeKitDictationSuggestions(s),smart:s=>(dictationSmartPreferencesStore=createOfficeKitDictationSmartPreferences(s)),appModes:s=>createOfficeKitDictationAppModes(s),hotkeyPref:s=>createDictationHotkeyPreference(s),customHotkey:readStoredCustomHotkey,KEYCODES:macDictationKeyCodes,MODELS:DICTATION_MODEL_DETAILS,vocabulary:dictationVocabularyTerms,words:dictationWordList,steps:dictationStepsRecord,failure:dictationFailureRecord}';
+// The three models added after 1.0.190 (FluidAudio 0.18.8, 2026-12-25). legacy/index.html is 1.0.190's page and stays as
+// it was, so their rows join its model table here. ui/proto/parity-settings.js (SM) says the same about each, and
+// tests/app-speech-models.test.mjs holds the two together and against the ids in src-tauri/src/dictation.rs.
+export const DICTATION_MORE_MODELS = Object.freeze({
+  parakeet_unified_en: { translateEnglish: false, languages: 'English', fit: '', footprint: 'About 709 MB on disk after setup, including a 100 MB dictionary model · Apple Silicon',
+    license: 'Model: NVIDIA Parakeet Unified English 0.6B, converted to Core ML by FluidInference. Licensed by NVIDIA Corporation under the NVIDIA Open Model License (nvidia.com/en-us/agreements/enterprise-software/nvidia-open-model-license). Quality varies by accent, microphone and background noise.' },
+  sensevoice_small: { translateEnglish: false, languages: 'Mandarin, Cantonese, English, Japanese and Korean', fit: '', footprint: '240 MB model download · Apple Silicon',
+    license: 'Model: SenseVoiceSmall by FunAudioLLM / FunASR, Alibaba Group (huggingface.co/FunAudioLLM/SenseVoiceSmall), converted to Core ML by FluidInference. License: FunASR Model Open Source License Agreement v1.1. Quality varies by language, accent, microphone and background noise.' },
+  nemotron_3_5_asr: { translateEnglish: false, languages: '28 languages', fit: '', footprint: '665 MB model download · Apple Silicon',
+    license: 'Model: Nemotron 3.5 ASR Streaming 0.6b by NVIDIA Corporation, converted to Core ML by FluidInference. License: OpenMDW-1.1 (openmdw.ai/license/1-1). Quality varies by language, accent, microphone and background noise.' },
+});
+export const DICTATION_API = '{dictionary:s=>createOfficeKitDictationDictionary(s),suggestions:s=>createOfficeKitDictationSuggestions(s),smart:s=>(dictationSmartPreferencesStore=createOfficeKitDictationSmartPreferences(s)),appModes:s=>createOfficeKitDictationAppModes(s),hotkeyPref:s=>createDictationHotkeyPreference(s),customHotkey:readStoredCustomHotkey,KEYCODES:macDictationKeyCodes,MODELS:Object.freeze({...DICTATION_MODEL_DETAILS,...' + JSON.stringify(DICTATION_MORE_MODELS) + '}),vocabulary:dictationVocabularyTerms,words:dictationWordList,steps:dictationStepsRecord,failure:dictationFailureRecord}';
 export function dictationCodeSource(html) {
   const fail = why => { throw new Error(`build-app-ui: the 1.0.190 dictation code in legacy/index.html could not be used (${why}). Update dictationCodeSource in scripts/build-app-ui.mjs to its new shape.`); };
   const cuts = DICTATION_CUTS.map(([re, label]) => { const found = re.exec(html); if (!found) fail(`no "${label}"`); return found[0]; }).join('\n');
@@ -454,6 +465,7 @@ export function dictationCodeSource(html) {
       && JSON.stringify(modes.nativeModes()) === '{"com.tinyspeck.slackmacgap":{"smart":false}}' && pref.shouldEnable() === true
       && custom && custom.keyCode === 2 && custom.modifierMask === 3 && api.customHotkey() === null
       && api.KEYCODES.KeyD === 2 && api.KEYCODES.F13 === 105 && api.MODELS.whisper_medium.translateEnglish === true && api.MODELS.parakeet_v3.translateEnglish !== true
+      && Object.keys(DICTATION_MORE_MODELS).every(id => api.MODELS[id].footprint && api.MODELS[id].license)
       && steps.heard === 'um hello' && steps.afterSmart === 'hello' && steps.delivery === 'paste-requested-clipboard-retained' && steps.settings.smartCleanup === true
       && failed.failure.kind === 'no-speech' && failed.heard === '';
   } catch (_) { ok = false; }

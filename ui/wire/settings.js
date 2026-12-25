@@ -85,6 +85,9 @@ if(OfficeKitData.source==='real'){
   const APPLY={appContext:'context',fieldText:'context',fasterResults:'speed',readySound:'mic',keepMicReadySeconds:'mic',rawAudio:'raw'};
   const KEY_OPTS=Object.entries({fn:'Fn',left_option:'Left Option',right_option:'Right Option',left_control:'Left Control',right_control:'Right Control',left_command:'Left Command',right_command:'Right Command',left_shift:'Left Shift',right_shift:'Right Shift',custom:'Custom key combination…'});
   const LANGS=[['auto','Auto-detect'],['ta','Tamil'],['en','English'],['hi','Hindi'],['te','Telugu'],['ml','Malayalam'],['kn','Kannada'],['bn','Bengali'],['mr','Marathi'],['gu','Gujarati'],['ur','Urdu'],['si','Sinhala'],['ar','Arabic'],['zh','Chinese'],['ja','Japanese'],['ko','Korean'],['fr','French'],['de','German'],['es','Spanish'],['pt','Portuguese'],['ru','Russian'],['id','Indonesian'],['ms','Malay'],['th','Thai']];
+  // Names for the languages SenseVoice and Nemotron take that Whisper's list above does not have, or names differently.
+  const LANG_MORE={zh:'Mandarin',yue:'Cantonese',it:'Italian',nl:'Dutch',tr:'Turkish',vi:'Vietnamese',uk:'Ukrainian',pl:'Polish',sv:'Swedish',cs:'Czech',nb:'Norwegian Bokmål',da:'Danish',bg:'Bulgarian',fi:'Finnish',hr:'Croatian',sk:'Slovak',hu:'Hungarian',ro:'Romanian',et:'Estonian'};
+  const langName=c=>LANG_MORE[c]||(LANGS.find(o=>o[0]===c)||[c,c])[1];
   const MIC_READY=[[0,'Close at once'],[1,'1 second'],[2,'2 seconds'],[5,'5 seconds'],[30,'30 seconds']];
   const COACH={'Practice context':['context',[['casual','Casual conversation'],['practice','Solo practice'],['presentation','Presentation'],['interview','Interview'],['dictation','Dictation']]],
     'Next-session focus':['focus',[['pace','Speaking pace'],['fillers','Filler words'],['pauses','Pauses between points'],['grammar','Grammar suggestions'],['vocabulary','Vocabulary suggestions']]],
@@ -107,7 +110,7 @@ if(OfficeKitData.source==='real'){
         if(key==='custom'){ const b=h&&h.custom_binding, rec=SR.rec==='dict.custom';
           html+=`<div class="srow"><span class="t"><b>Custom key combination</b><span>${rec?'Press the key combination you want to hold while speaking. Escape cancels.':b&&b.label?`Use a modifier with a key, or F13–F20 alone. Current shortcut: ${esc(b.label)}`:'Use a modifier with a key, or F13–F20 alone.'}</span></span><span class="keys" tabindex="0" data-sk="dict.custom" ${on?'aria-disabled="true"':''}>${rec?'<span class="faint">Press shortcut… (Esc to cancel)</span>':b&&b.label?`<span><span class="kc">${esc(b.label)}</span></span>`:'<span class="faint ps-unset">Record shortcut</span>'}</span></div>`; }
         return html; }
-      if(k==='sel'&&l==='Spoken language') return R.sel(r,LANGS,optIdx(LANGS,D().lang),'dict.lang',!String(model).startsWith('whisper_'));
+      if(k==='sel'&&l==='Spoken language') return langRow(r,model);
       if(k==='dictout'){ const tr=!!det.translateEnglish;
         return `<div class="srow"><span class="t"><b>Transcript output</b><span>${tr?'Whisper translates supported speech into English locally. The source transcript is preserved.':'English translation requires Whisper Medium or Large v3. Transcription stays in the spoken language.'}</span></span><select aria-label="Transcript output" data-sk="dict.out"><option value="source" ${D().mode!=='translate_english'?'selected':''}>Transcribe only · keep spoken language</option><option value="en" ${tr?'':'disabled'} ${D().mode==='translate_english'?'selected':''}>${tr?'English · translate transcript':'English · requires Whisper Medium or Large v3'}</option></select></div>`; }
       if(k==='model') return modelRows(m);
@@ -133,6 +136,12 @@ if(OfficeKitData.source==='real'){
       if(k==='note'&&l==='No recordings saved yet.') return R.note(esc(SR.raw||'No recordings saved yet.'));
       if(k==='links'&&r[1][0][0]==='Show in Finder') return R.links([['Show in Finder','data-sk="dict.raw.show"'],['Clear now','data-sk="dict.raw.clear"']]);
     }};
+  // The spoken language is per model: Whisper's list, SenseVoice's five, Nemotron's 28 (OfficeKitDictation.spokenFor).
+  // A model that takes none shows the row switched off, as before.
+  function langRow(r,model){
+    const codes=DXA.spokenFor(model), own=codes.length>1, opts=!own||String(model).startsWith('whisper_')?LANGS:codes.map(c=>[c,langName(c)]);
+    return R.sel(r,opts,own?optIdx(opts,D().lang):0,'dict.lang',!own);
+  }
   const histPolicy=()=>{ try{ const h=hist(); return h?h.retention():{enabled:false,days:30}; }catch(_){ return {enabled:false,days:30}; } };
   function modelRows(m){
     const id=m.model_id||'parakeet_v3', sum=SU.modelSummary(m.state?m:null), info=SM[id]||SM.parakeet_v3, busy=sum.busy;
@@ -140,12 +149,12 @@ if(OfficeKitData.source==='real'){
     const inst=(SR.inventory||[]).filter(x=>x.state==='installed'||x.state==='ready'), speech=inst.filter(x=>x.removable!==false);
     const lib=inst.length?`<div class="ssub">Downloaded models · ${speech.length} ${speech.length===1?'model':'models'} · ${mb(inst.reduce((s,x)=>s+(Number(x.size_bytes)||0),0))}</div>${inst.map(x=>`<div class="srow pitem"><span class="pic">${ico('mic')}</span><span class="t"><b>${esc(x.model)} · ${mb(x.size_bytes)}</b><span>${x.removable===false?'Removed with the last Parakeet model':x.model_id===id?'In use':''}</span></span>${x.removable===false?'':`<a class="link red" data-sk="dict.rmmodel" data-id="${esc(x.model_id)}">Remove model</a>`}</div>`).join('')}<p class="snote">Removing a model only frees its local model files. Saved transcripts stay on this Mac.</p>`
       :SR.invErr?`<p class="snote ps-warn" role="alert">${esc(SR.invErr)} <a class="link acc" data-sk="dict.inv">Retry model list</a></p>`:'';
-    const line=SR.modelMsg||(busy?`${sum.text} It keeps going if you leave this page.`:m.state==='failed'?m.message||'':'');
-    return `<div class="srow"><span class="t"><b>Speech model</b><span>${esc(info[0])}. ${esc(info[1])}</span></span>${chip}<select aria-label="Speech model" data-sk="dict.model" ${busy||m.state==='unsupported'?'disabled':''}>${SU.MODELS.map(x=>`<option value="${esc(x.id)}" ${x.id===id?'selected':''}>${esc(x.label)}${x.size?' · '+esc(x.size):''}</option>`).join('')}</select></div>
+    const wait=PG_WAIT[id]||'', line=SR.modelMsg||(busy?`${sum.text} It keeps going if you leave this page.${wait?' '+wait:''}`:m.state==='failed'?m.message||'':'');
+    return `<div class="srow"><span class="t"><b>Speech model</b><span>${esc(info[0])}.${info[1]?' '+esc(info[1]):''}</span></span>${chip}<select aria-label="Speech model" data-sk="dict.model" ${busy||m.state==='unsupported'?'disabled':''}>${SU.MODELS.map(x=>`<option value="${esc(x.id)}" ${x.id===id?'selected':''}>${esc(x.label)}${x.size?' · '+esc(x.size):''}${x.recommended?' · Recommended':''}</option>`).join('')}</select></div>
       ${busy?`<div class="srow ps-dl"><div class="prog" role="progressbar" aria-label="Speech model download" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${sum.fraction||0}"><i style="width:${sum.fraction||0}%"></i></div><span class="faint">${esc(sum.text)}</span></div>`:''}
       ${!sum.ready&&!busy&&m.state&&m.state!=='unsupported'&&m.state!=='error'?`<div class="srow"><span class="t"><b>${m.state==='failed'?'The download did not finish. Try Download again.':'This model is not on this Mac yet'}</b><span>${esc(info[2])}</span></span><a class="link acc" data-sk="dict.download">Download</a></div>`:''}
       ${line?`<p class="snote${m.state==='failed'||SR.modelErr?' ps-warn':''}" role="status">${esc(line)}</p>`:''}
-      <p class="snote">${sum.ready||busy||!m.state||m.state==='unsupported'||m.state==='error'?esc(info[2])+'. ':''}${esc(info[3])} Quality varies by language, accent, microphone and background noise.</p>${lib}`;
+      <p class="snote">${sum.ready||busy||!m.state||m.state==='unsupported'||m.state==='error'?esc(info[2])+'. ':''}${wait&&!(busy&&!SR.modelMsg)?esc(wait)+' ':''}${esc(info[3])} Quality varies by language, accent, microphone and background noise.</p>${lib}`;
   }
   async function readApple(){ const f=native(); if(!f) return; try{ SR.apple=!!await f('dictation_polish_available'); }catch(_){ SR.apple=undefined; } }
   async function readInventory(){ const f=native(); if(!f) return; try{ SR.inventory=await f('dictation_model_inventory'); SR.invErr=''; }catch(e){ SR.invErr=errText(e,'Could not load downloaded models. Try again.'); } }
@@ -283,10 +292,13 @@ if(OfficeKitData.source==='real'){
     const f=native(), wasOn=!!D().hotkey&&D().hotkey.state!=='disabled'; SR.modelMsg=''; SR.modelErr=false;
     try{ if(wasOn){ await SU.setDictationShortcut(false); SR.resume=true; }
       await f('dictation_model_select',{modelId:id}); await SU.saveSettings({modelId:id});
-      // 1.0.190 selectDictationModel: a new model starts transcribing in its spoken language.
-      D().mode='transcribe'; D().lang='auto';
-      try{ localStorage.setItem('officekit.dictation.mode','transcribe'); localStorage.setItem('officekit.dictation.language','auto'); localStorage.setItem('officekit.dictation.model',id); }catch(_){ /* the native side has it */ }
-      await f('dictation_set_translation_mode',{enabled:false}); await f('dictation_set_spoken_language',{language:'auto'}); }
+      // A new model starts transcribing in its spoken language. The language stays when the new model takes it (1.0.190's
+      // Settings kept it); one it does not take goes back to Auto-detect here and is never sent. The shell drops both on a switch.
+      const lang=DXA.spokenFor(id).includes(D().lang)?D().lang:'auto';
+      D().mode='transcribe'; D().lang=lang;
+      try{ localStorage.setItem('officekit.dictation.mode','transcribe'); localStorage.setItem('officekit.dictation.language',lang); localStorage.setItem('officekit.dictation.model',id); }catch(_){ /* the native side has it */ }
+      await f('dictation_set_translation_mode',{enabled:false});
+      try{ D().lang=(await f('dictation_set_spoken_language',{language:lang}))||'auto'; }catch(_){ D().lang='auto'; } }
     catch(e){ if(wasOn) await SU.setDictationShortcut(true); SR.resume=false; SR.modelErr=true; SR.modelMsg=errText(e,'The model could not be changed right now.'); await DXA.refreshModel(); redraw('dictation'); return; }
     const m=await DXA.refreshModel(), label=(SU.MODELS.find(x=>x.id===id)||{}).label||'The speech model';
     if(m&&SU.modelSummary(m).ready){ SR.modelMsg=`Switched to ${label}.`; if(SR.resume) await SU.setDictationShortcut(true); SR.resume=false; await DXA.refreshHotkey(); redraw('dictation'); return; }

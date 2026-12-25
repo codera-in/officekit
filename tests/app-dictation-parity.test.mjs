@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
-import { DICTATION_API, audioCodeSource, dictationCodeSource } from '../scripts/build-app-ui.mjs';
+import { DICTATION_API, DICTATION_MORE_MODELS, audioCodeSource, dictationCodeSource } from '../scripts/build-app-ui.mjs';
 
 // Push-to-talk in the new window (ui/wire/dictation.js) and the model rows of Settings › Dictation (ui/wire/settings.js),
 // asked what 1.0.190's page answered in the tests parked as legacy/tests/dictation-ui.mjs (the ledger is
@@ -320,11 +320,12 @@ function modelRows({ model, inventory, inventoryError = '' }) {
   const fn = /\n  function modelRows\(m\)\{[\s\S]*?\n  \}\n/.exec(settingsWire);
   const mb = /\n  const mb=.*\n/.exec(settingsWire);
   const table = /\nconst SM=\{[\s\S]*?\};\n/.exec(prototypeSettings);
-  assert.ok(fn && mb && table, 'modelRows, mb and the model text table are where this test cuts them');
+  const wait = /\nconst PG_WAIT=\{.*\};\n/.exec(read('ui/proto/parity-pages.js'));
+  assert.ok(fn && mb && table && wait, 'modelRows, mb, the model text table and the load waits are where this test cuts them');
   const setupWindow = { document: { readyState: 'loading', addEventListener() {} } };
   vm.runInNewContext(read('assets/officekit-setup.js'), { window: setupWindow });
   const esc = text => String(text).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-  return vm.runInNewContext(`${table[0]}${mb[0]}${fn[0]};modelRows(model)`, { SU: setupWindow.officekitSetup, SR: { inventory, invErr: inventoryError, modelMsg: '', modelErr: false }, esc, ico: () => '', model });
+  return vm.runInNewContext(`${table[0]}${wait[0]}${mb[0]}${fn[0]};modelRows(model)`, { SU: setupWindow.officekitSetup, SR: { inventory, invErr: inventoryError, modelMsg: '', modelErr: false }, esc, ico: () => '', model });
 }
 const rowsOf = html => html.split('<div class="srow pitem">').slice(1).map(row => row.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim());
 
@@ -357,18 +358,17 @@ test('a model list that cannot be read says so and offers a retry', () => {
 
 test('the model text Settings shows says what 1.0.190 said about languages, fit and size for every model', () => {
   const table = vm.runInNewContext(`${/\nconst SM=\{[\s\S]*?\};\n/.exec(prototypeSettings)[0]};SM`, {});
-  const models = vm.runInNewContext(`let dictationSmartPreferencesStore=null;${cuts};DICTATION_MODEL_DETAILS`, {});
+  // 1.0.190's table, and the three models added since (scripts/build-app-ui.mjs; tests/app-speech-models.test.mjs).
+  const models = { ...vm.runInNewContext(`let dictationSmartPreferencesStore=null;${cuts};DICTATION_MODEL_DETAILS`, {}), ...DICTATION_MORE_MODELS };
   assert.deepEqual(Object.keys(table).sort(), Object.keys(models).sort());
   for (const [id, detail] of Object.entries(models)) {
     assert.deepEqual(plain(table[id].slice(0, 3)), [detail.languages, detail.fit, detail.footprint], id);
   }
   assert.equal(table.parakeet_v3[2], 'About 560 MB on disk after setup, including a 100 MB dictionary model · macOS 14+');
   assert.equal(table.parakeet_v2[2], 'About 540 MB on disk after setup, including a 100 MB dictionary model · macOS 14+');
-  // The licence line: every model but Parakeet says what 1.0.190 said (Parakeet's line lost its licence link; see the ledger's Gaps).
-  for (const [id, detail] of Object.entries(models)) {
-    if (!id.startsWith('parakeet_')) assert.ok(detail.license.startsWith(table[id][3]), id);
-    else assert.match(table[id][3], /^Model: NVIDIA Parakeet TDT 0\.6B.*converted to Core ML by FluidInference\. License: CC BY 4\.0/);
-  }
+  // The licence line: every model says what 1.0.190 said, Parakeet with its licence link again (the ledger's gap 5, closed).
+  for (const [id, detail] of Object.entries(models)) assert.ok(detail.license.startsWith(table[id][3]), id);
+  for (const id of ['parakeet_v3', 'parakeet_v2']) assert.match(table[id][3], /^Model: NVIDIA Parakeet TDT 0\.6B.*converted to Core ML by FluidInference\. License: CC BY 4\.0 \(creativecommons\.org\/licenses\/by\/4\.0\)\.$/);
 });
 
 // ── Settings › Dictation actions and the audio pages' setup steps: each function is cut out of its wire file and run on
@@ -388,7 +388,7 @@ function settingsActions({ native = {}, hotkey = { key: 'left_option', state: 'd
   const context = {
     native: () => invoke, errText: (e, fallback) => (typeof e === 'string' && e ? e : (e && e.message) || fallback), esc: escapeHtml,
     SR: { inventory, modelMsg: '', modelErr: false, resume: false }, PG: {}, D: () => state,
-    DXA: { stores: {}, refreshModel: async () => { calls.push(['refreshModel']); state.model = modelAfter || state.model; return state.model; }, refreshHotkey: async () => { calls.push(['refreshHotkey']); } },
+    DXA: { stores: {}, spokenFor: id => (String(id).startsWith('whisper_') ? ['auto', 'ta'] : ['auto']), refreshModel: async () => { calls.push(['refreshModel']); state.model = modelAfter || state.model; return state.model; }, refreshHotkey: async () => { calls.push(['refreshHotkey']); } },
     SU: {
       MODELS: [{ id: 'whisper_medium', label: 'Whisper Medium' }, { id: 'parakeet_v3', label: 'Parakeet v3' }],
       modelSummary: m => ({ ready: !!m && (m.state === 'ready' || m.state === 'installed'), busy: !!m && m.state === 'preparing' }),

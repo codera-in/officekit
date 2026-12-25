@@ -84,10 +84,10 @@ test('the tools follow the access: one whose access is missing cannot be switche
   expect([settings.enabled, settings.windowsEnabled, settings.openAtLogin]).toEqual([true, true, true]);
 });
 
-test('the model step offers the eight models with the recommended one chosen; Skip for now downloads nothing and marks setup done', async ({ page }) => {
+test('the model step offers the eleven models with the recommended one chosen; Skip for now downloads nothing and marks setup done', async ({ page }) => {
   await shell(page);
   await toStep(page, 3);
-  await expect(dialog(page).locator('[role="radio"]')).toHaveCount(8);
+  await expect(dialog(page).locator('[role="radio"]')).toHaveCount(11); // eight, and the three models of 2026-12-25 (ui-tests/speech-models-real.spec.mjs)
   await expect(dialog(page).locator('[data-pgmodel="parakeet_v3"]')).toHaveAttribute('aria-checked', 'true');
   await expect(dialog(page).locator('button[data-pgs="dl"]')).toBeEnabled();
   expect(await buttonCount(page)).toBe(1);

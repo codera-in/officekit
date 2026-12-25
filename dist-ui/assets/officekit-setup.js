@@ -75,10 +75,15 @@
 
   // The same models as the Speech model card. Sizes are the download, not the disk use.
   // Parakeet's size includes the ~100 MB dictionary model it downloads the first time it loads.
+  // The order is the shell's (DictationModel::ALL in src-tauri/src/dictation.rs).
   const MODELS = [
     { id: 'parakeet_v3', label: 'Parakeet v3', size: '560 MB', note: 'Recommended · 25 European languages · fastest to download' },
     { id: 'parakeet_v2', label: 'Parakeet v2', size: '', note: 'English only' },
+    // recommended: the tag the Settings list shows. First-run setup still recommends and preselects Parakeet v3.
+    { id: 'parakeet_unified_en', label: 'Parakeet Unified', size: '709 MB', note: 'English', recommended: true },
     { id: 'qwen3_asr', label: 'Qwen3 ASR 0.6B', size: '', note: 'Wider language coverage' },
+    { id: 'sensevoice_small', label: 'SenseVoice', size: '240 MB', note: 'Chinese, Japanese, Korean' },
+    { id: 'nemotron_3_5_asr', label: 'Nemotron 3.5', size: '665 MB', note: 'Multilingual' },
     { id: 'whisper_base', label: 'Whisper Base', size: '148 MB', note: 'Multilingual · smallest' },
     { id: 'whisper_small', label: 'Whisper Small', size: '488 MB', note: 'Multilingual' },
     { id: 'whisper_medium', label: 'Whisper Medium', size: '1.54 GB', note: 'Multilingual · English translation' },

@@ -17703,7 +17703,7 @@ function dictationFailureRecord(kind, message, payload) {
                 failure: { kind, message: String(message || '').slice(0, 400) },
             };
         }
-return Object.freeze({dictionary:s=>createOfficeKitDictationDictionary(s),suggestions:s=>createOfficeKitDictationSuggestions(s),smart:s=>(dictationSmartPreferencesStore=createOfficeKitDictationSmartPreferences(s)),appModes:s=>createOfficeKitDictationAppModes(s),hotkeyPref:s=>createDictationHotkeyPreference(s),customHotkey:readStoredCustomHotkey,KEYCODES:macDictationKeyCodes,MODELS:DICTATION_MODEL_DETAILS,vocabulary:dictationVocabularyTerms,words:dictationWordList,steps:dictationStepsRecord,failure:dictationFailureRecord});
+return Object.freeze({dictionary:s=>createOfficeKitDictationDictionary(s),suggestions:s=>createOfficeKitDictationSuggestions(s),smart:s=>(dictationSmartPreferencesStore=createOfficeKitDictationSmartPreferences(s)),appModes:s=>createOfficeKitDictationAppModes(s),hotkeyPref:s=>createDictationHotkeyPreference(s),customHotkey:readStoredCustomHotkey,KEYCODES:macDictationKeyCodes,MODELS:Object.freeze({...DICTATION_MODEL_DETAILS,...{"parakeet_unified_en":{"translateEnglish":false,"languages":"English","fit":"","footprint":"About 709 MB on disk after setup, including a 100 MB dictionary model · Apple Silicon","license":"Model: NVIDIA Parakeet Unified English 0.6B, converted to Core ML by FluidInference. Licensed by NVIDIA Corporation under the NVIDIA Open Model License (nvidia.com/en-us/agreements/enterprise-software/nvidia-open-model-license). Quality varies by accent, microphone and background noise."},"sensevoice_small":{"translateEnglish":false,"languages":"Mandarin, Cantonese, English, Japanese and Korean","fit":"","footprint":"240 MB model download · Apple Silicon","license":"Model: SenseVoiceSmall by FunAudioLLM / FunASR, Alibaba Group (huggingface.co/FunAudioLLM/SenseVoiceSmall), converted to Core ML by FluidInference. License: FunASR Model Open Source License Agreement v1.1. Quality varies by language, accent, microphone and background noise."},"nemotron_3_5_asr":{"translateEnglish":false,"languages":"28 languages","fit":"","footprint":"665 MB model download · Apple Silicon","license":"Model: Nemotron 3.5 ASR Streaming 0.6b by NVIDIA Corporation, converted to Core ML by FluidInference. License: OpenMDW-1.1 (openmdw.ai/license/1-1). Quality varies by language, accent, microphone and background noise."}}}),vocabulary:dictationVocabularyTerms,words:dictationWordList,steps:dictationStepsRecord,failure:dictationFailureRecord});
 })();
 // The 1.0.190 tour's auto-start rule (Phase G), in a private scope; ui/wire/setup.js asks it at launch.
 const OfficeKitTourCode=(()=>{
@@ -19085,10 +19085,15 @@ const g={document:{...doc,readyState:'loading'},addEventListener(){},location:{s
 
   // The same models as the Speech model card. Sizes are the download, not the disk use.
   // Parakeet's size includes the ~100 MB dictionary model it downloads the first time it loads.
+  // The order is the shell's (DictationModel::ALL in src-tauri/src/dictation.rs).
   const MODELS = [
     { id: 'parakeet_v3', label: 'Parakeet v3', size: '560 MB', note: 'Recommended · 25 European languages · fastest to download' },
     { id: 'parakeet_v2', label: 'Parakeet v2', size: '', note: 'English only' },
+    // recommended: the tag the Settings list shows. First-run setup still recommends and preselects Parakeet v3.
+    { id: 'parakeet_unified_en', label: 'Parakeet Unified', size: '709 MB', note: 'English', recommended: true },
     { id: 'qwen3_asr', label: 'Qwen3 ASR 0.6B', size: '', note: 'Wider language coverage' },
+    { id: 'sensevoice_small', label: 'SenseVoice', size: '240 MB', note: 'Chinese, Japanese, Korean' },
+    { id: 'nemotron_3_5_asr', label: 'Nemotron 3.5', size: '665 MB', note: 'Multilingual' },
     { id: 'whisper_base', label: 'Whisper Base', size: '148 MB', note: 'Multilingual · smallest' },
     { id: 'whisper_small', label: 'Whisper Small', size: '488 MB', note: 'Multilingual' },
     { id: 'whisper_medium', label: 'Whisper Medium', size: '1.54 GB', note: 'Multilingual · English translation' },
@@ -43309,7 +43314,7 @@ const PG_PERMS=[
   {id:'screen',label:'Screen Recording',features:['Screenshot capture','Meeting Recorder (system audio)'],missing:'Screenshot capture and meeting system audio need it. Choosing a file still works.'},
   {id:'calendar',label:'Calendar',optional:true,features:['Meeting reminders'],missing:'Meeting reminders cannot read your calendar without it.'}];
 // The same eight models as Settings › Dictation; sizes are the download. MB drives the progress text.
-const PG_MODELS=[['parakeet_v3','Parakeet v3','560 MB','Recommended · 25 European languages · fastest to download',560],['parakeet_v2','Parakeet v2','','English only',0],['qwen3_asr','Qwen3 ASR 0.6B','','Wider language coverage',0],['whisper_base','Whisper Base','148 MB','Multilingual · smallest',148],['whisper_small','Whisper Small','488 MB','Multilingual',488],['whisper_medium','Whisper Medium','1.54 GB','Multilingual · English translation',1577],['whisper_large_v3','Whisper Large v3','3.10 GB','Multilingual · most accurate · English translation',3174],['whisper_large_v3_turbo','Whisper Large v3 Turbo','1.63 GB','Multilingual · fast',1669]];
+const PG_MODELS=[['parakeet_v3','Parakeet v3','560 MB','Recommended · 25 European languages · fastest to download',560],['parakeet_v2','Parakeet v2','','English only',0],['parakeet_unified_en','Parakeet Unified','709 MB','English',709],['qwen3_asr','Qwen3 ASR 0.6B','','Wider language coverage',0],['sensevoice_small','SenseVoice','240 MB','Chinese, Japanese, Korean',240],['nemotron_3_5_asr','Nemotron 3.5','665 MB','Multilingual',665],['whisper_base','Whisper Base','148 MB','Multilingual · smallest',148],['whisper_small','Whisper Small','488 MB','Multilingual',488],['whisper_medium','Whisper Medium','1.54 GB','Multilingual · English translation',1577],['whisper_large_v3','Whisper Large v3','3.10 GB','Multilingual · most accurate · English translation',3174],['whisper_large_v3_turbo','Whisper Large v3 Turbo','1.63 GB','Multilingual · fast',1669]];
 const pgP=id=>PG_PERMS.find(p=>p.id===id);
 // What to press in System Settings; the app fills in the words its version of macOS uses (ui/wire/settings.js).
 PG.steps={accessibility:'In System & App Protection Override, press +, pick OfficeKit, then choose Override System Protections and press OK on each line.'}; PG.asked={};
@@ -43318,7 +43323,10 @@ const PG_SCREEN='In Screen & System Audio Recording, switch OfficeKit on. Alread
 const pgHowTo=id=>pgOk(id)?'':PG.steps[id]||(id==='screen'&&PG.asked.screen?PG_SCREEN:'');
 const pgOk=id=>PG.perm[id]==='granted';
 const pgHow=id=>pgOk(id)?null:PG.perm[id]==='denied'?'settings':'allow';
+/* Two models are slow to load, and the status lines that show a model being prepared say so (setup, Settings, the audio pages). */
+const PG_WAIT={sensevoice_small:'The first time, macOS prepares this model. It can take about three minutes, and can happen again after a macOS update.',nemotron_3_5_asr:'After OfficeKit starts, the first dictation waits about 25 seconds while this model loads.'};
 const pgModel=()=>PG_MODELS.find(m=>m[0]===PG.model.choice);
+const pgWait=()=>PG_WAIT[PG.model.choice]?' '+PG_WAIT[PG.model.choice]:'';
 const pgReady=()=>PG.model.state==='ready';
 const pgClock=s=>`${String(Math.floor(s/60)).padStart(2,'0')}:${String(s%60).padStart(2,'0')}`;
 const pgNow=()=>{ const d=new Date(); return `Today, ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`; };
@@ -43354,7 +43362,7 @@ function pgModelText(){
   const m=PG.model, x=pgModel();
   if(m.state==='checking') return 'Checking the local model…';
   if(m.state==='starting') return 'Starting the download…';
-  if(m.state==='downloading') return x[4]?`Downloading… ${m.pct}% · ${Math.round(x[4]*m.pct/100)} of ${x[4]} MB`:`Downloading… ${m.pct}%`;
+  if(m.state==='downloading') return (x[4]?`Downloading… ${m.pct}% · ${Math.round(x[4]*m.pct/100)} of ${x[4]} MB`:`Downloading… ${m.pct}%`)+pgWait();
   if(m.state==='ready') return 'Model ready. Speech to text works offline.';
   if(m.state==='failed') return `Speech model download failed: ${m.err}`;
   return '';
@@ -44150,10 +44158,14 @@ const PS={clipPause:'Off',dictKey:'Left Option',saved:{},err:null,open:{},motion
 const SET_SUB={general:'Everything here stays on this Mac.',storage:'A quiet weekly check that tells you when space can be freed. Nothing is removed on its own.',permissions:'What macOS lets OfficeKit do. Read from macOS each time you open Settings.',agents:'Files stay on this Mac; an agent sends a file path and gets a small result back.',clipboard:'Everything here stays on this Mac.',launcher:'Find apps, tools, snippets and settings from any app.',screenshots:'The screenshot shortcut and the capture bar.',dictation:'Hold a key and talk to type in any app.',windows:'Snap windows to halves and corners; name and switch desktops.',ergonomics:'Reminders to rest your eyes, move and drink water while you work.'};
 /* What each pane says when a change could not be saved (Prototype link at the foot of each pane). */
 const SET_ERR={general:'That change could not be saved.',storage:'The setting could not be saved.',clipboard:'That change could not be saved.',launcher:'That change could not be saved.',screenshots:'That change could not be saved. Nothing was changed.',dictation:'That change could not be saved.',windows:'That change could not be saved.',ergonomics:'Could not save that change. Your other settings are unchanged. Try again.'};
-/* Speech models as Settings › Dictation lists them (today's dictation model table). */
-const SM={parakeet_v3:['25 European languages','Best for supported European languages. Does not cover Tamil or Hindi.','About 560 MB on disk after setup, including a 100 MB dictionary model · macOS 14+','Model: NVIDIA Parakeet TDT 0.6B, converted to Core ML by FluidInference. License: CC BY 4.0.'],
-  parakeet_v2:['English only','A compact choice when you dictate in English.','About 540 MB on disk after setup, including a 100 MB dictionary model · macOS 14+','Model: NVIDIA Parakeet TDT 0.6B v2 (English), converted to Core ML by FluidInference. License: CC BY 4.0.'],
+/* Speech models as Settings › Dictation lists them (today's dictation model table): languages, fit, size, credit.
+   The three models of 2026-12-25 have no fit sentence (owner decision); their rows also live in scripts/build-app-ui.mjs. */
+const SM={parakeet_v3:['25 European languages','Best for supported European languages. Does not cover Tamil or Hindi.','About 560 MB on disk after setup, including a 100 MB dictionary model · macOS 14+','Model: NVIDIA Parakeet TDT 0.6B, converted to Core ML by FluidInference. License: CC BY 4.0 (creativecommons.org/licenses/by/4.0).'],
+  parakeet_v2:['English only','A compact choice when you dictate in English.','About 540 MB on disk after setup, including a 100 MB dictionary model · macOS 14+','Model: NVIDIA Parakeet TDT 0.6B v2 (English), converted to Core ML by FluidInference. License: CC BY 4.0 (creativecommons.org/licenses/by/4.0).'],
+  parakeet_unified_en:['English','','About 709 MB on disk after setup, including a 100 MB dictionary model · Apple Silicon','Model: NVIDIA Parakeet Unified English 0.6B, converted to Core ML by FluidInference. Licensed by NVIDIA Corporation under the NVIDIA Open Model License (nvidia.com/en-us/agreements/enterprise-software/nvidia-open-model-license).'],
   qwen3_asr:['30 languages + 22 Chinese dialects','Includes Hindi. Broader language coverage uses more disk space; Tamil is not in the published language list.','About 4 GB on disk after setup · macOS 15+','Model license: Apache 2.0.'],
+  sensevoice_small:['Mandarin, Cantonese, English, Japanese and Korean','','240 MB model download · Apple Silicon','Model: SenseVoiceSmall by FunAudioLLM / FunASR, Alibaba Group (huggingface.co/FunAudioLLM/SenseVoiceSmall), converted to Core ML by FluidInference. License: FunASR Model Open Source License Agreement v1.1.'],
+  nemotron_3_5_asr:['28 languages','','665 MB model download · Apple Silicon','Model: Nemotron 3.5 ASR Streaming 0.6b by NVIDIA Corporation, converted to Core ML by FluidInference. License: OpenMDW-1.1 (openmdw.ai/license/1-1).'],
   whisper_tiny:['99+ languages · Tamil included','Fastest and smallest Whisper option. Best for short, clear clips on low storage; expect more mistakes than the larger models.','78 MB model download · Apple Silicon','whisper.cpp runtime: MIT. Whisper model weights: MIT.'],
   whisper_base:['99+ languages · Tamil included','Smallest Whisper option. Best for short clips and lower storage use; quality varies by language.','148 MB model download · Apple Silicon','whisper.cpp runtime: MIT. Whisper model weights: MIT.'],
   whisper_small:['99+ languages · Tamil included','Balanced multilingual accuracy and speed for everyday dictation.','488 MB model download · Apple Silicon','whisper.cpp runtime: MIT. Whisper model weights: MIT.'],
@@ -44242,7 +44254,7 @@ Object.assign(SET,{
   dictation:{t:'Dictation',g:'Mac features',cards:[
     ['Key and language',[['dictsw'],
       ['dictkey'],
-      ['sel','Spoken language','Whisper models use it as a hint; the other models detect it',['Auto-detect','Tamil','English','Hindi','Telugu','Malayalam','Kannada','Bengali','Marathi','Gujarati','Urdu','Sinhala','Arabic','Chinese','Japanese','Korean','French','German','Spanish','Portuguese','Russian','Indonesian','Malay','Thai'],0],
+      ['sel','Spoken language','Whisper, SenseVoice and Nemotron use it as a hint; the other models detect it',['Auto-detect','Tamil','English','Hindi','Telugu','Malayalam','Kannada','Bengali','Marathi','Gujarati','Urdu','Sinhala','Arabic','Chinese','Japanese','Korean','French','German','Spanish','Portuguese','Russian','Indonesian','Malay','Thai'],0],
       ['dictout']]],
     ['Speech model',[['model']]],
     ['Smart dictation <span class="chip-ok">Runs on this Mac</span>',[['note','Cleaner text without leaving your Mac. Nothing you say or type is sent anywhere or written to logs.'],
@@ -44351,7 +44363,7 @@ function srow(r){
   if(k==='model'){ const m=PG.model, info=SM[m.choice]||SM.parakeet_v3, busy=m.state==='starting'||m.state==='downloading', have=m.have||[];
     const chip=m.state==='ready'?'<span class="chip-ok">Downloaded</span>':busy?`<span class="chip-n">Downloading ${m.pct}%</span>`:m.state==='failed'?'<span class="chip-warn">Download failed</span>':'<span class="chip-n">Not downloaded</span>';
     const lib=have.length?`<div class="ssub">Downloaded models · ${have.length} model${have.length>1?'s':''} · ${have.map(id=>(PG_MODELS.find(x=>x[0]===id)||[])[2]||'').filter(Boolean).join(' + ')||'on this Mac'}</div>${have.map(id=>`<div class="srow pitem"><span class="pic">${ico('mic')}</span>${T(esc(modelName(id)),id===m.choice?'In use':'')}<a class="link red" data-ps-rmmodel="${id}">Remove model</a></div>`).join('')}<p class="snote">Removing a model only frees its local model files. Saved transcripts stay on this Mac.</p>`:'';
-    return `<div class="srow">${T('Speech model',`${info[0]}. ${info[1]}`)}${chip}<select aria-label="Speech model" data-ps-model ${busy?'disabled':''}>${PG_MODELS.map(x=>`<option value="${x[0]}" ${x[0]===m.choice?'selected':''}>${x[1]}${x[2]?' · '+x[2]:''}</option>`).join('')}</select></div>
+    return `<div class="srow">${T('Speech model',`${info[0]}.${info[1]?' '+info[1]:''}`)}${chip}<select aria-label="Speech model" data-ps-model ${busy?'disabled':''}>${PG_MODELS.map(x=>`<option value="${x[0]}" ${x[0]===m.choice?'selected':''}>${x[1]}${x[2]?' · '+x[2]:''}</option>`).join('')}</select></div>
       ${busy?`<div class="srow ps-dl"><div class="prog" role="progressbar" aria-label="Speech model download" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${m.pct}"><i data-pgm="b" style="width:${m.pct}%"></i></div><span class="faint" data-pgm="t">${esc(pgModelText())}</span></div><p class="snote">It keeps going if you leave this page.</p>`:''}
       ${m.state==='none'||m.state==='failed'||m.state==='checking'?`<div class="srow">${T(m.state==='failed'?'The download did not finish. Try Download again.':'This model is not on this Mac yet',info[2])}<a class="link acc" data-ps-dl>Download</a></div>`:''}
       <p class="snote">${m.state==='ready'||busy?esc(info[2])+'. ':''}${esc(info[3])} Quality varies by language, accent, microphone and background noise.</p>${lib}`; }
@@ -53900,8 +53912,10 @@ if(OfficeKitData.source==='real'){
      engine; a step it cannot measure shows only the time spent (workCard). Stop ends it in the engine, not only here. */
   const STOPPED='Transcription stopped';
   const STEP={choose:['Choose a recording…','It is turned into text on this Mac'],reading:['Opening the recording…',''],loading:['Getting the speech model ready…',''],transcribing:['Turning speech into text…','On this Mac'],translating:['Translating into English…','On this Mac']};
+  // SenseVoice and Nemotron are slow to load (PG_WAIT): while a recording waits for the model, the card says why.
+  const modelWait=()=>PG_WAIT[((A.native||{}).model||{}).id]||'';
   function workOpts(){ const w=A.work, [title,step]=STEP[w.step]||STEP.transcribing, known=w.total>0&&w.done!==null;
-    return {key:TOOL[w.view],title,step:w.stopping?'Stopping…':w.name||step,pct:known?w.done/w.total*100:null,count:known?`${AU.clockText(w.done)} of ${AU.clockText(w.total)}`:''}; }
+    return {key:TOOL[w.view],title,step:w.stopping?'Stopping…':w.step==='loading'&&modelWait()||w.name||step,pct:known?w.done/w.total*100:null,count:known?`${AU.clockText(w.done)} of ${AU.clockText(w.total)}`:''}; }
   function workMoved(p){ const w=A.work, was=w.step; if(!STEP[p.step]) return;
     w.step=p.step; w.total=Number.isFinite(p.total_seconds)?p.total_seconds:0; w.done=Number.isFinite(p.done_seconds)?Math.min(p.done_seconds,w.total||p.done_seconds):null;
     if(w.run) w.run.percent=w.total>0&&w.done!==null?w.done/w.total*100:undefined;
@@ -54044,7 +54058,7 @@ if(OfficeKitData.source==='real'){
     let n=0; const m=N.model||{}, frac=m.progress&&Number.isFinite(m.progress.fraction)?Math.round(Math.max(0,Math.min(1,m.progress.fraction))*100):null;
     const how=k=>N[k]==='denied'?'Open System Settings':'Allow';
     const row=s=>{ const mark=s.done?ico('check'):s.required?String(++n):'';
-      const [title,sub,act]=s.id==='model'?['Download a speech model',!m.state?(s.done?'Model ready. Speech to text works offline.':'Checking what is on this Mac…'):m.state==='not_installed'?`${m.model||'The speech model'}${modelSize(m)}. Downloaded once, then it works offline.`:m.message,s.done||!m.state||m.state==='preparing'||m.state==='unsupported'?'':`<a class="link acc" data-aud="model">${m.state==='failed'?'Retry setup':'Download'}</a>`]
+      const [title,sub,act]=s.id==='model'?['Download a speech model',!m.state?(s.done?'Model ready. Speech to text works offline.':'Checking what is on this Mac…'):m.state==='not_installed'?`${m.model||'The speech model'}${modelSize(m)}. Downloaded once, then it works offline.`:m.state==='preparing'&&PG_WAIT[m.id]?`${m.message||''} ${PG_WAIT[m.id]}`.trim():m.message,s.done||!m.state||m.state==='preparing'||m.state==='unsupported'?'':`<a class="link acc" data-aud="model">${m.state==='failed'?'Retry setup':'Download'}</a>`]
         :s.id==='microphone'?['Allow the microphone',N.inputMissing?'No microphone detected. Connect one, or choose an input in macOS System Settings → Sound → Input.':'macOS asks once',s.done?'':`<a class="link acc" data-audperm="microphone">${how('microphone')}</a>`]
         :s.id==='screen'?['Allow this Mac’s audio','Screen & System Audio Recording, to hear the other people on a call',s.done?'':`<a class="link acc" data-audperm="screen">${how('screen')}</a>`]
         :['App control (optional)','Only needed to type dictation into other apps',s.done?'':`<a class="link acc" data-audperm="accessibility">${how('accessibility')}</a>`];
@@ -54499,6 +54513,11 @@ try{
 if(OfficeKitData.source==='real'){
   const DC=OfficeKitDictationCode;
   const SPOKEN=['auto','ta','en','hi','te','ml','kn','bn','mr','gu','ur','si','ar','zh','ja','ko','fr','de','es','pt','ru','id','ms','th'];
+  // The spoken languages each model can be told, as the shell takes them (spoken_language_allowed in src-tauri/src/lib.rs):
+  // SPOKEN is Whisper's, SenseVoice has five, Nemotron 28; every other model detects the language and is told none.
+  const SPOKEN_BY={sensevoice_small:['auto','zh','yue','en','ja','ko'],
+    nemotron_3_5_asr:['auto','en','es','fr','it','pt','nl','de','tr','ru','ar','hi','ja','ko','vi','uk','pl','sv','cs','nb','da','bg','fi','hr','sk','zh','hu','ro','et']};
+  const spokenFor=id=>String(id).startsWith('whisper_')?SPOKEN:Object.hasOwn(SPOKEN_BY,String(id))?SPOKEN_BY[id]:['auto'];
   const KEY_LABELS={fn:'Fn',left_option:'Left Option',right_option:'Right Option',left_control:'Left Control',right_control:'Right Control',left_command:'Left Command',right_command:'Right Command',left_shift:'Left Shift',right_shift:'Right Shift',custom:'Custom shortcut'};
   const native=()=>{ const f=window.__TAURI__&&window.__TAURI__.core&&window.__TAURI__.core.invoke; return typeof f==='function'?f:null; };
   const ls=()=>{ try{ return window.localStorage; }catch(_){ return null; } };
@@ -54516,8 +54535,8 @@ if(OfficeKitData.source==='real'){
   const entries=()=>{ try{ return S.dict?S.dict.list():[]; }catch(_){ return []; } };
   const prefs=()=>{ try{ return S.smart?S.smart.all():null; }catch(_){ return null; } };
 
-  // 1.0.190 dictationLanguageHint: the chosen spoken language, else English for the English-only Parakeet model.
-  const languageHint=()=>DX.lang&&DX.lang!=='auto'?DX.lang:get('officekit.dictation.model')==='parakeet_v2'?'en':undefined;
+  // 1.0.190 dictationLanguageHint: the chosen spoken language, else English for the English-only Parakeet models.
+  const languageHint=()=>DX.lang&&DX.lang!=='auto'?DX.lang:['parakeet_v2','parakeet_unified_en'].includes(get('officekit.dictation.model'))?'en':undefined;
   const nativeModes=()=>{ try{ return S.modes?S.modes.nativeModes():{}; }catch(_){ return {}; } };
   function rememberApp(app){ const p=prefs(); if(!S.modes||!app||!p||!p.appContext) return; try{ S.modes.remember(app.bundle_id,app.name); }catch(_){ /* only a convenience */ } }
   const syncVocabulary=()=>{ const f=native(); if(f) Promise.resolve(f('dictation_set_vocabulary',{terms:DC.vocabulary(entries())})).catch(()=>{}); };
@@ -54575,9 +54594,10 @@ if(OfficeKitData.source==='real'){
       if(!DX.modeInit){ DX.modeInit=true;
         if(get('officekit.dictation.mode')==='translate_english'&&DC.MODELS[status.model_id]&&DC.MODELS[status.model_id].translateEnglish){
           DX.mode='translate_english'; try{ await f('dictation_set_translation_mode',{enabled:true}); }catch(_){ DX.mode='transcribe'; } }
-        if(String(status.model_id).startsWith('whisper_')){ const lang=get('officekit.dictation.language');
-          if(lang&&SPOKEN.includes(lang)){ try{ DX.lang=(await f('dictation_set_spoken_language',{language:lang}))||'auto'; }catch(_){ DX.lang='auto'; } } } }
-      if(!String(status.model_id).startsWith('whisper_')) DX.lang='auto';
+        // The saved language goes to a model that takes it; one the model does not take is never sent, and Auto-detect shows.
+        const langs=spokenFor(status.model_id), lang=get('officekit.dictation.language');
+        if(langs.length>1&&lang&&langs.includes(lang)){ try{ DX.lang=(await f('dictation_set_spoken_language',{language:lang}))||'auto'; }catch(_){ DX.lang='auto'; } } }
+      if(!spokenFor(status.model_id).includes(DX.lang)) DX.lang='auto';
       if(!(DC.MODELS[status.model_id]||{}).translateEnglish&&DX.mode==='translate_english') DX.mode='transcribe';
       DX.model=status;
       if(status.state==='preparing'&&!DX.poll) DX.poll=setInterval(()=>refreshModel().catch(()=>{}),1000);
@@ -54657,7 +54677,7 @@ if(OfficeKitData.source==='real'){
   (function boot(){ if(st.lic==='checking') return setTimeout(boot,250); if(unlocked()&&!DX.started) start(); })(); // the licence turning active may have started it already
 
   window.OfficeKitDictation=Object.freeze({state:DX,stores:S,start,refreshHotkey,refreshModel,refreshPermissions,restoreHotkey,apply,syncVocabulary,say,
-    entries,prefs,SPOKEN,KEY_LABELS,on:fn=>{ listeners.add(fn); return ()=>listeners.delete(fn); }});
+    entries,prefs,SPOKEN,spokenFor,KEY_LABELS,on:fn=>{ listeners.add(fn); return ()=>listeners.delete(fn); }});
 }
 }catch(e){ OfficeKitWiring.fail("ui/wire/dictation.js",e); }
 
@@ -54798,6 +54818,9 @@ if(OfficeKitData.source==='real'){
   const APPLY={appContext:'context',fieldText:'context',fasterResults:'speed',readySound:'mic',keepMicReadySeconds:'mic',rawAudio:'raw'};
   const KEY_OPTS=Object.entries({fn:'Fn',left_option:'Left Option',right_option:'Right Option',left_control:'Left Control',right_control:'Right Control',left_command:'Left Command',right_command:'Right Command',left_shift:'Left Shift',right_shift:'Right Shift',custom:'Custom key combination…'});
   const LANGS=[['auto','Auto-detect'],['ta','Tamil'],['en','English'],['hi','Hindi'],['te','Telugu'],['ml','Malayalam'],['kn','Kannada'],['bn','Bengali'],['mr','Marathi'],['gu','Gujarati'],['ur','Urdu'],['si','Sinhala'],['ar','Arabic'],['zh','Chinese'],['ja','Japanese'],['ko','Korean'],['fr','French'],['de','German'],['es','Spanish'],['pt','Portuguese'],['ru','Russian'],['id','Indonesian'],['ms','Malay'],['th','Thai']];
+  // Names for the languages SenseVoice and Nemotron take that Whisper's list above does not have, or names differently.
+  const LANG_MORE={zh:'Mandarin',yue:'Cantonese',it:'Italian',nl:'Dutch',tr:'Turkish',vi:'Vietnamese',uk:'Ukrainian',pl:'Polish',sv:'Swedish',cs:'Czech',nb:'Norwegian Bokmål',da:'Danish',bg:'Bulgarian',fi:'Finnish',hr:'Croatian',sk:'Slovak',hu:'Hungarian',ro:'Romanian',et:'Estonian'};
+  const langName=c=>LANG_MORE[c]||(LANGS.find(o=>o[0]===c)||[c,c])[1];
   const MIC_READY=[[0,'Close at once'],[1,'1 second'],[2,'2 seconds'],[5,'5 seconds'],[30,'30 seconds']];
   const COACH={'Practice context':['context',[['casual','Casual conversation'],['practice','Solo practice'],['presentation','Presentation'],['interview','Interview'],['dictation','Dictation']]],
     'Next-session focus':['focus',[['pace','Speaking pace'],['fillers','Filler words'],['pauses','Pauses between points'],['grammar','Grammar suggestions'],['vocabulary','Vocabulary suggestions']]],
@@ -54820,7 +54843,7 @@ if(OfficeKitData.source==='real'){
         if(key==='custom'){ const b=h&&h.custom_binding, rec=SR.rec==='dict.custom';
           html+=`<div class="srow"><span class="t"><b>Custom key combination</b><span>${rec?'Press the key combination you want to hold while speaking. Escape cancels.':b&&b.label?`Use a modifier with a key, or F13–F20 alone. Current shortcut: ${esc(b.label)}`:'Use a modifier with a key, or F13–F20 alone.'}</span></span><span class="keys" tabindex="0" data-sk="dict.custom" ${on?'aria-disabled="true"':''}>${rec?'<span class="faint">Press shortcut… (Esc to cancel)</span>':b&&b.label?`<span><span class="kc">${esc(b.label)}</span></span>`:'<span class="faint ps-unset">Record shortcut</span>'}</span></div>`; }
         return html; }
-      if(k==='sel'&&l==='Spoken language') return R.sel(r,LANGS,optIdx(LANGS,D().lang),'dict.lang',!String(model).startsWith('whisper_'));
+      if(k==='sel'&&l==='Spoken language') return langRow(r,model);
       if(k==='dictout'){ const tr=!!det.translateEnglish;
         return `<div class="srow"><span class="t"><b>Transcript output</b><span>${tr?'Whisper translates supported speech into English locally. The source transcript is preserved.':'English translation requires Whisper Medium or Large v3. Transcription stays in the spoken language.'}</span></span><select aria-label="Transcript output" data-sk="dict.out"><option value="source" ${D().mode!=='translate_english'?'selected':''}>Transcribe only · keep spoken language</option><option value="en" ${tr?'':'disabled'} ${D().mode==='translate_english'?'selected':''}>${tr?'English · translate transcript':'English · requires Whisper Medium or Large v3'}</option></select></div>`; }
       if(k==='model') return modelRows(m);
@@ -54846,6 +54869,12 @@ if(OfficeKitData.source==='real'){
       if(k==='note'&&l==='No recordings saved yet.') return R.note(esc(SR.raw||'No recordings saved yet.'));
       if(k==='links'&&r[1][0][0]==='Show in Finder') return R.links([['Show in Finder','data-sk="dict.raw.show"'],['Clear now','data-sk="dict.raw.clear"']]);
     }};
+  // The spoken language is per model: Whisper's list, SenseVoice's five, Nemotron's 28 (OfficeKitDictation.spokenFor).
+  // A model that takes none shows the row switched off, as before.
+  function langRow(r,model){
+    const codes=DXA.spokenFor(model), own=codes.length>1, opts=!own||String(model).startsWith('whisper_')?LANGS:codes.map(c=>[c,langName(c)]);
+    return R.sel(r,opts,own?optIdx(opts,D().lang):0,'dict.lang',!own);
+  }
   const histPolicy=()=>{ try{ const h=hist(); return h?h.retention():{enabled:false,days:30}; }catch(_){ return {enabled:false,days:30}; } };
   function modelRows(m){
     const id=m.model_id||'parakeet_v3', sum=SU.modelSummary(m.state?m:null), info=SM[id]||SM.parakeet_v3, busy=sum.busy;
@@ -54853,12 +54882,12 @@ if(OfficeKitData.source==='real'){
     const inst=(SR.inventory||[]).filter(x=>x.state==='installed'||x.state==='ready'), speech=inst.filter(x=>x.removable!==false);
     const lib=inst.length?`<div class="ssub">Downloaded models · ${speech.length} ${speech.length===1?'model':'models'} · ${mb(inst.reduce((s,x)=>s+(Number(x.size_bytes)||0),0))}</div>${inst.map(x=>`<div class="srow pitem"><span class="pic">${ico('mic')}</span><span class="t"><b>${esc(x.model)} · ${mb(x.size_bytes)}</b><span>${x.removable===false?'Removed with the last Parakeet model':x.model_id===id?'In use':''}</span></span>${x.removable===false?'':`<a class="link red" data-sk="dict.rmmodel" data-id="${esc(x.model_id)}">Remove model</a>`}</div>`).join('')}<p class="snote">Removing a model only frees its local model files. Saved transcripts stay on this Mac.</p>`
       :SR.invErr?`<p class="snote ps-warn" role="alert">${esc(SR.invErr)} <a class="link acc" data-sk="dict.inv">Retry model list</a></p>`:'';
-    const line=SR.modelMsg||(busy?`${sum.text} It keeps going if you leave this page.`:m.state==='failed'?m.message||'':'');
-    return `<div class="srow"><span class="t"><b>Speech model</b><span>${esc(info[0])}. ${esc(info[1])}</span></span>${chip}<select aria-label="Speech model" data-sk="dict.model" ${busy||m.state==='unsupported'?'disabled':''}>${SU.MODELS.map(x=>`<option value="${esc(x.id)}" ${x.id===id?'selected':''}>${esc(x.label)}${x.size?' · '+esc(x.size):''}</option>`).join('')}</select></div>
+    const wait=PG_WAIT[id]||'', line=SR.modelMsg||(busy?`${sum.text} It keeps going if you leave this page.${wait?' '+wait:''}`:m.state==='failed'?m.message||'':'');
+    return `<div class="srow"><span class="t"><b>Speech model</b><span>${esc(info[0])}.${info[1]?' '+esc(info[1]):''}</span></span>${chip}<select aria-label="Speech model" data-sk="dict.model" ${busy||m.state==='unsupported'?'disabled':''}>${SU.MODELS.map(x=>`<option value="${esc(x.id)}" ${x.id===id?'selected':''}>${esc(x.label)}${x.size?' · '+esc(x.size):''}${x.recommended?' · Recommended':''}</option>`).join('')}</select></div>
       ${busy?`<div class="srow ps-dl"><div class="prog" role="progressbar" aria-label="Speech model download" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${sum.fraction||0}"><i style="width:${sum.fraction||0}%"></i></div><span class="faint">${esc(sum.text)}</span></div>`:''}
       ${!sum.ready&&!busy&&m.state&&m.state!=='unsupported'&&m.state!=='error'?`<div class="srow"><span class="t"><b>${m.state==='failed'?'The download did not finish. Try Download again.':'This model is not on this Mac yet'}</b><span>${esc(info[2])}</span></span><a class="link acc" data-sk="dict.download">Download</a></div>`:''}
       ${line?`<p class="snote${m.state==='failed'||SR.modelErr?' ps-warn':''}" role="status">${esc(line)}</p>`:''}
-      <p class="snote">${sum.ready||busy||!m.state||m.state==='unsupported'||m.state==='error'?esc(info[2])+'. ':''}${esc(info[3])} Quality varies by language, accent, microphone and background noise.</p>${lib}`;
+      <p class="snote">${sum.ready||busy||!m.state||m.state==='unsupported'||m.state==='error'?esc(info[2])+'. ':''}${wait&&!(busy&&!SR.modelMsg)?esc(wait)+' ':''}${esc(info[3])} Quality varies by language, accent, microphone and background noise.</p>${lib}`;
   }
   async function readApple(){ const f=native(); if(!f) return; try{ SR.apple=!!await f('dictation_polish_available'); }catch(_){ SR.apple=undefined; } }
   async function readInventory(){ const f=native(); if(!f) return; try{ SR.inventory=await f('dictation_model_inventory'); SR.invErr=''; }catch(e){ SR.invErr=errText(e,'Could not load downloaded models. Try again.'); } }
@@ -54996,10 +55025,13 @@ if(OfficeKitData.source==='real'){
     const f=native(), wasOn=!!D().hotkey&&D().hotkey.state!=='disabled'; SR.modelMsg=''; SR.modelErr=false;
     try{ if(wasOn){ await SU.setDictationShortcut(false); SR.resume=true; }
       await f('dictation_model_select',{modelId:id}); await SU.saveSettings({modelId:id});
-      // 1.0.190 selectDictationModel: a new model starts transcribing in its spoken language.
-      D().mode='transcribe'; D().lang='auto';
-      try{ localStorage.setItem('officekit.dictation.mode','transcribe'); localStorage.setItem('officekit.dictation.language','auto'); localStorage.setItem('officekit.dictation.model',id); }catch(_){ /* the native side has it */ }
-      await f('dictation_set_translation_mode',{enabled:false}); await f('dictation_set_spoken_language',{language:'auto'}); }
+      // A new model starts transcribing in its spoken language. The language stays when the new model takes it (1.0.190's
+      // Settings kept it); one it does not take goes back to Auto-detect here and is never sent. The shell drops both on a switch.
+      const lang=DXA.spokenFor(id).includes(D().lang)?D().lang:'auto';
+      D().mode='transcribe'; D().lang=lang;
+      try{ localStorage.setItem('officekit.dictation.mode','transcribe'); localStorage.setItem('officekit.dictation.language',lang); localStorage.setItem('officekit.dictation.model',id); }catch(_){ /* the native side has it */ }
+      await f('dictation_set_translation_mode',{enabled:false});
+      try{ D().lang=(await f('dictation_set_spoken_language',{language:lang}))||'auto'; }catch(_){ D().lang='auto'; } }
     catch(e){ if(wasOn) await SU.setDictationShortcut(true); SR.resume=false; SR.modelErr=true; SR.modelMsg=errText(e,'The model could not be changed right now.'); await DXA.refreshModel(); redraw('dictation'); return; }
     const m=await DXA.refreshModel(), label=(SU.MODELS.find(x=>x.id===id)||{}).label||'The speech model';
     if(m&&SU.modelSummary(m).ready){ SR.modelMsg=`Switched to ${label}.`; if(SR.resume) await SU.setDictationShortcut(true); SR.resume=false; await DXA.refreshHotkey(); redraw('dictation'); return; }
