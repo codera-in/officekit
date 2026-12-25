@@ -318,7 +318,13 @@ test('Image to text: a slow read of an earlier image never replaces the text of 
   await pick(page, '#v-tool [data-fi="pick"]', image('first.png', solid(8, 8, [0, 0, 0])));
   await expect(page.locator('#status')).toHaveText('Reading text…');
   await expect.poll(() => asked.length).toBe(1);
-  await pick(page, '#v-tool [data-fi="pick"]', image('second.png', solid(8, 8, [9, 9, 9])));
+  // After 300 ms of reading the progress card is up and the image card steps back (wkPlace in ui/look/work.js), so
+  // "Change image" cannot be pressed until the read ends. The spec used to press it, which only worked on a Mac
+  // fast enough to get there in under 300 ms: on the CI runner it waited 90 s (run 51770131593). A paste is taken
+  // at any moment of a read, so the next image comes that way, with the progress card already showing.
+  await expect(page.locator('#v-tool .wk')).toBeVisible();
+  await expect.poll(() => page.locator('#v-tool [data-fi="pick"]').evaluate(link => !!link.closest('[inert]'))).toBe(true);
+  await transfer(page, 'paste', 'second.png');
   await expect(page.locator('#fi-ocrt')).toHaveValue('Receipt 77');
   // Leave, and let the first read finish while another page is open.
   await goTool(page, 'image_data_uri');
