@@ -61,6 +61,7 @@ if(OfficeKitData.source==='real'){
   // A tool picked in the launcher's drop list opens straight away while it fits these files; otherwise the choice stays.
   function showSet(set){
     intakeShow(set);
+    dvOpenFocus('#ok-iq',250); // the search has the caret each time files arrive, also when they replace the ones on screen (1.0.190)
     const op=/^media_toolkit:(.+)$/.exec(set.tool||''), mine=st.intake;
     if(op&&NB.mediaRows) NB.mediaRows().then(()=>{ if(st.intake===mine&&st.view==='intake') openPick(set,`[data-ok-op="${CSS.escape(op[1])}"]`); });
     else if(typeof set.tool==='string') openPick(set,`[data-ok-pick="${CSS.escape(set.tool)}"]`);

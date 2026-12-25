@@ -162,7 +162,7 @@ function openPage({ respond, file = new File(['id,amount\n007,10\n008,\n'], 'peo
   const context = {
     window: { fetch, localStorage: storage }, OfficeKitApi: { url: p => p }, OfficeKitEditorCode: { data: core }, DCORE: loadDevCore(), WB: core,
     FormData, Blob, File, URL, st: { view: 'tool', spec: null }, BESPOKE: {}, DV: {}, view,
-    ico: () => '', $: () => null, $$: () => [], hydrate() {}, dvTip() {}, toast() {}, filterHTML: () => '', filterBind() {}, setTimeout: () => 0, clearTimeout() {},
+    ico: () => '', $: () => null, $$: () => [], hydrate() {}, dvTip() {}, dvOpenFocus() {}, toast() {}, filterHTML: () => '', filterBind() {}, setTimeout: () => 0, clearTimeout() {},
     mine: (spec, fn) => e => (context.st.spec === spec ? fn(e) : undefined),
     errLine: m => (m ? `<div class="errline">${String(m).replace(/</g, '&lt;')}</div>` : ''),
     say: (m, tone) => said.push([m, tone]), ownBar: (status, btns, tone) => bars.push({ status, btns, tone }),

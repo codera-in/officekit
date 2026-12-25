@@ -15,14 +15,14 @@ const TOOLS = [rec('roi', 'Return on investment', C), rec('weighted_average', 'A
   rec('devtools_format', 'JSON & YAML', D), rec('jwt_inspector', 'JWT', D), rec('url_codec', 'URL', D), rec('developer_utilities', 'Base64 and hashes', D), rec('text_diff', 'Compare', D), rec('data_converter', 'Convert data', D)];
 
 // The app with a native bridge (an active licence; copies and saves are kept in window.__copied / window.__saved).
-async function start(page, { tools = TOOLS } = {}) {
+async function start(page, { tools = TOOLS, native = {} } = {}) {
   await stubNativeLicense(page, 'active');
-  await page.addInitScript(() => {
+  await page.addInitScript(native => {
     const invoke = window.__TAURI__.core.invoke; window.__copied = []; window.__saved = [];
-    window.__TAURI__.core.invoke = (c, a) => c === 'officekit_api_token' ? Promise.resolve('0123456789abcdef0123456789abcdef') : c === 'officekit_api_origin' ? Promise.resolve('http://127.0.0.1:8000')
+    window.__TAURI__.core.invoke = (c, a) => c in native ? Promise.resolve(native[c]) : c === 'officekit_api_token' ? Promise.resolve('0123456789abcdef0123456789abcdef') : c === 'officekit_api_origin' ? Promise.resolve('http://127.0.0.1:8000')
       : c === 'result_copy_text' ? (window.__copied.push(a.text), Promise.resolve(null))
       : c === 'result_save' ? (window.__saved.push(a.suggestedName), Promise.resolve({ state: 'saved', name: a.suggestedName })) : invoke(c, a);
-  });
+  }, native);
   await serveCatalogue(page, { tools });
   const posts = []; page.on('request', r => { if (r.method() === 'POST' && /\/api\/(calculator|export|math|units)\//.test(r.url())) posts.push({ path: new URL(r.url()).pathname, body: r.postDataJSON() }); });
   const problems = await openApp(page);
@@ -429,6 +429,114 @@ test('Color converter: a color chosen in Colors… keeps the opacity in the fiel
   await expect(page.locator('#cpin')).toHaveValue('#10B98140');
   await expect(recent(page).first()).toHaveAttribute('data-c', '#10B98140');
   expect(await storedRecent(page)).toEqual(['#10B98140']);
+});
+
+/* ── Gap 5 (browser ledger): a page puts the caret in its main field when it opens ── */
+// Opens a tool as a search result does, whatever is on screen.
+const openById = (page, id) => page.evaluate(tool => {
+  const b = Object.assign(document.createElement('button'), { hidden: true });
+  b.dataset.tool = tool; document.querySelector('#win').append(b); b.click(); b.remove();
+}, id);
+
+test('JSON & YAML and Convert data open with the caret in their input, each time they are opened', async ({ page }) => {
+  const { problems } = await start(page);
+  await goTool(page, 'devtools_format');
+  await expect(page.locator('#dvj-in')).toBeFocused();
+  await page.keyboard.insertText('{"a":1}');
+  await expect(page.locator('#dvj-out')).toContainText('"a": 1');
+  await goTool(page, 'data_converter');
+  await expect(page.locator('#dc-in')).toBeFocused();
+  await page.keyboard.insertText('a,b\n1,2');
+  await expect(page.locator('#dc-in')).toHaveValue('a,b\n1,2');
+  await goTool(page, 'devtools_format');
+  await expect(page.locator('#dvj-in')).toBeFocused();
+  await expect(page.locator('#dvj-in')).toHaveValue('{"a":1}');
+  expect(problems).toEqual([]);
+});
+
+test('JSON & YAML opened from the finder gets the caret once the finder has closed', async ({ page }) => {
+  await start(page);
+  await goTool(page, 'roi');
+  await page.keyboard.press('Meta+k');
+  await expect(page.locator('#pal')).toHaveClass(/\bon\b/);
+  await page.locator('#pin').fill('JSON');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#dvj-in')).toBeVisible();
+  await expect(page.locator('#pal')).not.toHaveClass(/\bon\b/);
+  await expect(page.locator('#dvj-in')).toBeFocused();
+});
+
+test('a page opened from under a sheet gets the caret once the sheet has closed', async ({ page }) => {
+  await start(page);
+  await goTool(page, 'roi');
+  await expect(page.locator('#tresult .hero')).toBeVisible();
+  await page.locator('#b-dl').click();
+  await expect(page.locator('#sheet')).toHaveClass(/\bon\b/);
+  await page.locator('#ok-xf').focus();
+  await openById(page, 'devtools_format');
+  await expect(page.locator('#sheet')).not.toHaveClass(/\bon\b/);
+  await expect(page.locator('#dvj-in')).toBeFocused();
+});
+
+test('a page that opens while the tour is pointing at the window does not take the caret', async ({ page }) => {
+  await start(page);
+  await goTool(page, 'roi');
+  // The tour bubble is raised by the app, not by a key or a press: it is put up here as the tour puts it up.
+  await page.evaluate(() => document.querySelector('#tourtip').classList.add('on'));
+  await openById(page, 'devtools_format');
+  await expect(page.locator('#dvj-in')).toBeVisible();
+  await page.waitForTimeout(1500);
+  expect(await focusedId(page)).not.toBe('dvj-in');
+  await page.evaluate(() => document.querySelector('#tourtip').classList.remove('on'));
+  // Opened again with the tour gone, it takes the caret as usual.
+  await openById(page, 'data_converter');
+  await expect(page.locator('#dc-in')).toBeFocused();
+});
+
+test('arrow keys along the developer tabs keep the caret on the tabs when they reach JSON & YAML', async ({ page }) => {
+  await start(page);
+  await goTool(page, 'developer_utilities');
+  await page.locator('#v-tool [data-dvtab="Base64"]').focus();
+  await page.keyboard.press('ArrowLeft');
+  await expect(page.locator('#dvj-in')).toBeVisible();
+  await expect(page.locator('#v-tool [data-dvtab="JSON & YAML"]')).toBeFocused();
+  await page.waitForTimeout(1500);
+  await expect(page.locator('#v-tool [data-dvtab="JSON & YAML"]')).toBeFocused();
+  // A press on the tab opens the page ready for a paste.
+  await page.keyboard.press('ArrowRight');
+  await expect(page.locator('#v-tool [data-dvtab="Base64"]')).toBeFocused();
+  await page.locator('#v-tool [data-dvtab="JSON & YAML"]').click();
+  await expect(page.locator('#dvj-in')).toBeFocused();
+});
+
+test('the tool choice opens with the caret in its search, so typing narrows the tools at once', async ({ page }) => {
+  await start(page, { native: { file_selection_open: { id: 'sel-pick', displayNames: [], access: 'read', expiresAt: 0 }, file_intake_pending: [], file_intake_ack: null } });
+  // The picker is stood in for: it hands back a selection, and the API lists the one file in it.
+  await page.route('**/api/file-selections/**', route => route.request().method() === 'DELETE' ? route.fulfill({ status: 204 })
+    : route.fulfill({ json: { id: 'sel-pick', displayNames: [], access: 'read', expiresAt: 0, files: [{ id: 'f1', name: 'Quarterly report.pdf', size_bytes: 2621440 }], offset: 0, hasMore: false } }));
+  await page.locator('#tray [data-act="choose"]').click();
+  await expect(page.locator('#v-intake')).toBeVisible();
+  await expect(page.locator('#v-intake .ok-ifile')).toContainText('Quarterly report.pdf');
+  await expect(page.locator('#ok-iq')).toBeFocused();
+  await page.keyboard.insertText('report');
+  await expect(page.locator('#ok-iq')).toHaveValue('report');
+  await expect(page.locator('#ok-iq')).toBeFocused();
+});
+
+test('files that replace the ones on the tool choice leave the caret in its search, and the question before that keeps the keyboard', async ({ page }) => {
+  await start(page, { native: { file_selection_open: { id: 'sel-pick', displayNames: [], access: 'read', expiresAt: 0 }, file_intake_pending: [], file_intake_ack: null } });
+  await page.route('**/api/file-selections/**', route => route.request().method() === 'DELETE' ? route.fulfill({ status: 204 })
+    : route.fulfill({ json: { id: 'sel-pick', displayNames: [], access: 'read', expiresAt: 0, files: [{ id: 'f1', name: 'Quarterly report.pdf', size_bytes: 2621440 }], offset: 0, hasMore: false } }));
+  await page.locator('#tray [data-act="choose"]').click();
+  await expect(page.locator('#ok-iq')).toBeFocused();
+  await page.locator('#ok-iq').blur();
+  await page.keyboard.press('Meta+o');
+  await expect(page.locator('#sheet')).toContainText('Replace this file?');
+  await page.waitForTimeout(400);
+  expect(await focusedId(page)).not.toBe('ok-iq');
+  await page.locator('#sheet [data-pgdo]').click();
+  await expect(page.locator('#sheet')).not.toHaveClass(/\bon\b/);
+  await expect(page.locator('#ok-iq')).toBeFocused();
 });
 
 /* ── Gap 1 (browser ledger): thirteen calculators save and download their result again ── */

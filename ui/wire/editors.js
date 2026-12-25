@@ -528,6 +528,7 @@ if(OfficeKitData.source==='real'){
     v.ondragover=mine(spec,e=>{ if(e.target.closest('#dc-inpane,.drop')) e.preventDefault(); });
     v.ondrop=mine(spec,e=>{ if(!e.target.closest('#dc-inpane,.drop')) return; e.preventDefault(); e.stopPropagation(); const f=e.dataTransfer&&e.dataTransfer.files&&e.dataTransfer.files[0]; if(f) useDataFile(f); });
     dcDraw(); if(DX.mode==='Clean & explore'){ if(EX.table) exRefresh(); else if(dataSource()) exSourceChanged(dataSource()); }
+    dvOpenFocus('#dc-in'); // ready for a paste when the page opens (1.0.190); there is no such field once a file is chosen
     intakeFile(spec).then(useDataFile);
   };
   // ⌘O in the converter opens the real picker, never the prototype's sample workbook.

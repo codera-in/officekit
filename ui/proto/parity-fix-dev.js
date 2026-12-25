@@ -33,6 +33,21 @@ function dvSaved(name){ toast(`Saved ${name}.`); }
 function dvStrip(view){ return `<div class="ttabs dv-strip" role="tablist" aria-label="${DV_TEXT.includes(view)?'Text tools':'Developer tools'}">${dvSet(view).map(x=>`<button role="tab" aria-selected="${x===view}" tabindex="${x===view?0:-1}" data-dvtab="${esc(x)}">${esc(x)}</button>`).join('')}</div>`; }
 /* A field whose value is refused is marked and tied to the message beside it; both go when it is corrected (1.0.190). */
 function dvBad(el,bad,msgId){ if(!el) return; if(bad){ el.setAttribute('aria-invalid','true'); el.setAttribute('aria-describedby',msgId); } else if(el.getAttribute('aria-describedby')===msgId){ el.removeAttribute('aria-invalid'); el.removeAttribute('aria-describedby'); } }
+/* A page puts the caret in its main field when it opens (1.0.190: the JSON input, the data converter's input, the
+   tool-choice search), so a paste needs no click first. The page settles for a moment after it opens (the view comes
+   in, a list is drawn again, a sheet finishes closing), so the field is looked at for about a second: it gets the
+   caret while nothing else has it. Never from under a sheet, the finder, setup or the tour, never from anything else
+   on the page that has the keyboard, and not after a key or a press. */
+function dvOpenFocus(sel,wait){
+  let tries=0, user=false; const stop=()=>{ user=true; }, EV=['keydown','pointerdown'], end=()=>EV.forEach(k=>document.removeEventListener(k,stop,true));
+  const step=()=>{ const i=$(sel), a=document.activeElement; if(user||tries++>=14||!i) return end();
+    const held=['#sheet','#pal','#setup','#tourtip'].some(s=>{ const e=$(s); return e&&e.classList.contains('on'); });
+    const free=!a||a===document.body||!a.getClientRects().length||!!a.closest('#sheet,#pal,#setup'); // nothing, something hidden, or what a sheet left behind
+    if(a!==i&&!free) return end();
+    if(a!==i&&!held&&i.getClientRects().length) i.focus({preventScroll:true});
+    setTimeout(step,80); };
+  EV.forEach(k=>document.addEventListener(k,stop,true)); setTimeout(step,wait||0);
+}
 function dvGo(view){
   if(view==='Base64'||view==='Hash'){ const ts=tstate(SPECS.developer_utilities); ts.view=view; DVS.b64.op=view==='Hash'?'Calculate hashes':'Encode Base64'; DVS.b64.out=''; DVS.b64.err=''; }
   openTool(DV_HOME[view],true);
@@ -159,6 +174,7 @@ function dvJsonView(v,spec){
     </div>`;
   hydrate(v);
   const inp=$('#dvj-in'); let tm; inp.oninput=()=>{ S.text=inp.value; clearTimeout(tm); tm=setTimeout(paint,150); };
+  dvOpenFocus('#dvj-in'); // ready for a paste when the page opens (1.0.190)
   inp.onscroll=()=>{ $('#dvj-gut').scrollTop=inp.scrollTop; };
   v.onclick=e=>{ const q=s=>e.target.closest(s); let el;
     if((el=q('[data-dvj-view]'))){ S.view=el.dataset.dvjView; $$('[data-dvj-view]',v).forEach(b=>b.setAttribute('aria-pressed',b===el)); paint(); return; }
