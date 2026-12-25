@@ -12,7 +12,7 @@ const TOOLS = [rec('roi', 'Return on investment', C), rec('weighted_average', 'A
   rec('fractions_ratios', 'Fractions', C), rec('gcd_lcm', 'GCD and LCM', C), rec('descriptive_statistics', 'Statistics', C), rec('date_difference', 'Date difference', C),
   rec('age_calculator', 'Age', C), rec('quadratic_solver', 'Quadratic', C), rec('geometry', 'Geometry', C), rec('freelance_rate', 'Freelance rate', C),
   rec('units_convert', 'Units', U), rec('color_converter', 'Color converter', U),
-  rec('json_formatter', 'JSON & YAML', D), rec('jwt_inspector', 'JWT', D), rec('url_codec', 'URL', D), rec('developer_utilities', 'Base64 and hashes', D), rec('text_diff', 'Compare', D), rec('data_converter', 'Convert data', D)];
+  rec('devtools_format', 'JSON & YAML', D), rec('jwt_inspector', 'JWT', D), rec('url_codec', 'URL', D), rec('developer_utilities', 'Base64 and hashes', D), rec('text_diff', 'Compare', D), rec('data_converter', 'Convert data', D)];
 
 // The app with a native bridge (an active licence; copies and saves are kept in window.__copied / window.__saved).
 async function start(page, { tools = TOOLS } = {}) {
@@ -192,6 +192,107 @@ test('VAT: the amount and the rate are each marked for their own message', async
   await expect(out(page)).toContainText('Fill in every field to see the result.');
   await expect(marked(page)).toHaveCount(0);
   await expect(alertLine(page)).toHaveCount(0);
+});
+
+/* ── Gap 6 (browser ledger): developer, color and unit fields are marked while their value is refused ── */
+const badField = async (page, field, message) => {
+  await expect(page.locator(field)).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.locator(field)).toHaveAttribute('aria-describedby', message.replace(/^#/, ''));
+};
+const goodField = async (page, field) => { await expect(page.locator(field)).not.toHaveAttribute('aria-invalid'); };
+
+test('JSON & YAML: the input is marked while it does not parse, its message is spoken, and an input mistake offers no bug report', async ({ page }) => {
+  const { problems } = await start(page);
+  await goTool(page, 'devtools_format');
+  await page.locator('#dvj-in').fill('{"a": 1}');
+  await expect(page.locator('#dvj-out')).toContainText('"a": 1');
+  await goodField(page, '#dvj-in');
+  await page.locator('#dvj-in').fill('{"a": 1,}');
+  await expect(page.locator('#dvj-err .dv-ecard')).toContainText('Line 1');
+  await badField(page, '#dvj-in', '#dvj-err');
+  await expect(page.locator('#dvj-err')).toHaveAttribute('role', 'alert');
+  await page.waitForTimeout(300);
+  await expect(page.locator('#dvj-err .ok-rb')).toHaveCount(0);
+  await page.locator('#dvj-in').fill('{"a": 2}');
+  await expect(page.locator('#dvj-out')).toContainText('"a": 2');
+  await goodField(page, '#dvj-in');
+  await expect(page.locator('#dvj-in')).not.toHaveAttribute('aria-describedby');
+  expect(problems).toEqual([]);
+});
+
+test('JWT: a token that cannot be decoded marks the token field and speaks why', async ({ page }) => {
+  await start(page);
+  await goTool(page, 'jwt_inspector');
+  await page.locator('#dvw-in').fill('a.b');
+  await expect(page.locator('#dvw-err')).toContainText('three parts');
+  await expect(page.locator('#dvw-err')).toHaveAttribute('role', 'alert');
+  await badField(page, '#dvw-in', '#dvw-err');
+  await page.waitForTimeout(300);
+  await expect(page.locator('#dvw-err .ok-rb')).toHaveCount(0);
+  const b64 = o => Buffer.from(JSON.stringify(o)).toString('base64url');
+  await page.locator('#dvw-in').fill(`${b64({ alg: 'HS256', typ: 'JWT' })}.${b64({ sub: 'user-1' })}.c2ln`);
+  await expect(page.locator('#dvw-out')).toContainText('user-1');
+  await goodField(page, '#dvw-in');
+  await page.locator('#dvw-in').fill('');
+  await goodField(page, '#dvw-in');
+});
+
+test('URL: an escape that cannot be decoded marks the encoded side, and typing on the plain side clears it', async ({ page }) => {
+  await start(page);
+  await goTool(page, 'url_codec');
+  await page.locator('#dvu-enc').fill('name%3');
+  await expect(page.locator('#dvu-err .errline')).toBeVisible();
+  await expect(page.locator('#dvu-err')).toHaveAttribute('role', 'alert');
+  await badField(page, '#dvu-enc', '#dvu-err');
+  await goodField(page, '#dvu-plain');
+  await page.locator('#dvu-plain').fill('name=Ada');
+  await expect(page.locator('#dvu-enc')).toHaveValue('name%3DAda');
+  await goodField(page, '#dvu-enc');
+  await expect(page.locator('#dvu-err .errline')).toHaveCount(0);
+});
+
+test('Hash: an HMAC key over 4,096 bytes marks the key field, not the text', async ({ page }) => {
+  await start(page);
+  await goTool(page, 'developer_utilities');
+  await page.locator('#v-tool [data-dvtab="Hash"]').click();
+  await page.locator('#dvb-in').fill('sample');
+  await expect(page.locator('#dvb-res')).toContainText('SHA-256');
+  await page.locator('#dvb-key').fill('€'.repeat(2000)); // 2,000 characters, 6,000 bytes
+  await expect(page.locator('#dvb-err')).toContainText('4,096');
+  await badField(page, '#dvb-key', '#dvb-err');
+  await goodField(page, '#dvb-in');
+  await page.locator('#dvb-key').fill('s3cret');
+  await expect(page.locator('#dvb-res')).toContainText('HMAC-SHA256');
+  await goodField(page, '#dvb-key');
+});
+
+test('Color converter: a value that is not a color marks the field and speaks the reason beside it', async ({ page }) => {
+  await start(page);
+  await goTool(page, 'color_converter');
+  await page.locator('#cpin').fill('#1F6FEB');
+  await expect(page.locator('#cp-hint')).toContainText('Paste or type any format');
+  await goodField(page, '#cpin');
+  await expect(page.locator('#cpin')).toHaveAttribute('aria-describedby', 'cp-hint');
+  await page.locator('#cpin').fill('not a color');
+  await expect(page.locator('#cp-hint')).toContainText('The last valid color stays shown.');
+  await expect(page.locator('#cp-hint')).toHaveAttribute('role', 'alert');
+  await badField(page, '#cpin', '#cp-hint');
+  await page.locator('#cpin').fill('#10B981');
+  await expect(page.locator('#cp-hint')).toContainText('Paste or type any format');
+  await goodField(page, '#cpin');
+});
+
+test('Units: an amount that cannot be converted marks the amount field', async ({ page }) => {
+  await start(page);
+  await goTool(page, 'units_convert');
+  await expect(page.locator('#tresult .hero')).toBeVisible();
+  await goodField(page, '#un-amt');
+  await page.locator('#un-amt').fill('5 furlongs');
+  await expect(page.locator('#un-err')).toHaveText('OfficeKit does not know this unit. Pick one below.');
+  await badField(page, '#un-amt', '#un-err');
+  await page.locator('#un-amt').fill('12');
+  await expect(page.locator('#tresult .hero')).toBeVisible();
+  await goodField(page, '#un-amt');
 });
 
 /* ── Gap 1 (browser ledger): thirteen calculators save and download their result again ── */

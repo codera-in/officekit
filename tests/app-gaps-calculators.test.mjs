@@ -61,6 +61,33 @@ test('a message about no one field marks none', () => {
   assert.equal(K.fault('roi', null), null);
 });
 
+/* ── developer fields are marked while their value is refused (browser ledger Gap 6) ── */
+test('a refused developer field is marked and tied to its message, and only its own marking is taken off again', () => {
+  const source = /^function dvBad\(el,bad,msgId\)\{.*\}$/m.exec(read('proto/parity-fix-dev.js'));
+  assert.ok(source, 'dvBad is in the developer pages');
+  const dvBad = vm.runInNewContext(`${source[0]};dvBad`);
+  const field = (attrs = {}) => ({ attrs: { ...attrs }, setAttribute(k, v) { this.attrs[k] = String(v); }, getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; }, removeAttribute(k) { delete this.attrs[k]; } });
+  const input = field();
+  dvBad(input, true, 'dvj-err');
+  assert.deepEqual(input.attrs, { 'aria-invalid': 'true', 'aria-describedby': 'dvj-err' });
+  dvBad(input, false, 'dvj-err');
+  assert.deepEqual(input.attrs, {});
+  // Two messages can name one field: clearing one leaves the other's marking alone.
+  const shared = field();
+  dvBad(shared, true, 'first-err');
+  dvBad(shared, false, 'second-err');
+  assert.deepEqual(shared.attrs, { 'aria-invalid': 'true', 'aria-describedby': 'first-err' });
+  // A field that was never marked keeps what it had; a field that is not on the page is left alone.
+  const plainField = field({ 'aria-describedby': 'hint' });
+  dvBad(plainField, false, 'dvj-err');
+  assert.deepEqual(plainField.attrs, { 'aria-describedby': 'hint' });
+  assert.doesNotThrow(() => dvBad(null, true, 'dvj-err'));
+  // Each page marks its own field against its own message.
+  const dev = read('proto/parity-fix-dev.js');
+  for (const call of ["dvBad(inp,!!(r.big||r.err||r.yerr),'dvj-err')", "dvBad($('#dvb-key'),!!(S.err&&S.errKey),'dvb-err')", "dvBad($('#dvu-enc'),!!S.err&&S.last!=='plain','dvu-err')",
+    "dvBad($('#dvu-plain'),!!S.err&&S.last==='plain','dvu-err')", "dvBad($('#dvw-in'),!!(d&&d.err),'dvw-err')"]) assert.ok(dev.includes(call), call);
+});
+
 /* ── thirteen calculators offer Save result and Download… again (browser ledger Gap 1) ── */
 // Each calculator's field values and an answer in the API's shape (officekit/routes/calculators.py).
 const SLICE = {
