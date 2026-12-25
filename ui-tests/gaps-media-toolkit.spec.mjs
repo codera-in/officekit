@@ -100,6 +100,24 @@ test('on Windows the drop target is sent in physical pixels, so it covers the Pr
   expect(sent.targets).toEqual([]);
 });
 
+/* ── "Latest outcome" ── */
+test('Automatic says what the last job did: nothing yet, then the time, the task, the count and how it ended', async ({ page }) => {
+  await start(page, { selections: { sel1: [file('f1', 'photo.png', 1024), file('f2', 'second.png', 2048)] },
+    job: () => done([ready('f1', 'photo.png'), { fileId: 'f2', name: 'second.png', state: 'failed', artifactId: null, outputName: null, inputBytes: 2048, outputBytes: null, attributes: {}, errorCode: 'MEDIA_FAILED' }], 'partial') });
+  await open(page);
+  await automatic(page);
+  const latest = tool(page).locator('.mt-ac', { has: page.getByRole('heading', { name: 'Latest outcome' }) });
+  await expect(latest.locator('[data-mt="latest"]')).toHaveText('No preparation run in this session yet. Results appear after you prepare files.');
+  await page.getByRole('tab', { name: 'Prepare' }).click();
+  await choose(page);
+  await act(page).click();
+  await expect(tool(page).locator('.mt-done')).toBeVisible();
+  await automatic(page);
+  await expect(latest.locator('[data-mt="latest"]')).toHaveText(/^\d{1,2}[:.]\d{2}( [AP]M)? · Optimize image · 1 of 2 files · partial\. Detailed results are shown in Prepare\.$/);
+  expect(await buttonCount(page)).toBeLessThanOrEqual(3);
+  expect(await noHorizontalOverflow(page)).toBe(true);
+});
+
 test('on a Mac the drop target is sent in points, whatever the display scale', async ({ page }) => {
   await start(page, { before: () => { Object.defineProperty(window, 'devicePixelRatio', { get: () => 2 }); } });
   await open(page);

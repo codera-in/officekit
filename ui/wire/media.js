@@ -563,6 +563,8 @@ if(OfficeKitData.source==='real'){
   async function setClip(id){
     try{ const r=await autoRecipe([id]); await api('/api/media-pipeline-triggers/clipboard',json('',{pipelineId:r.id},'PUT'),'This could not be saved.'); AU.clip=id; autoSay(`⌃⇧C now does this: ${autoName(id)}.`); }
     catch(e){ autoSay(e.message,true); } if(here()) R.draw(); }
+  // What the last job did, said where the automatic ways of starting one are (1.0.190 "Latest outcome"; run() writes it).
+  const latestHTML=()=>`<div class="card mt-ac"><h2>Latest outcome</h2><p class="mt-p" data-mt="latest">${R.latest?esc(R.latest):'No preparation run in this session yet. Results appear after you prepare files.'}</p></div>`;
   function autoHTML(){
     const all=ops(), ready=all.filter(o=>o.available).length, saved=Object.keys(R.defaults), kinds=MC.kinds.filter(k=>autoOps(k).length);
     if(!AU.steps.length||AU.steps.some(id=>!kindOfOp(id))) AU.steps=autoOps('image').length?[(autoOps('image').find(x=>x[0]==='image-optimize')||autoOps('image')[0])[0]]:[];
@@ -578,6 +580,7 @@ if(OfficeKitData.source==='real'){
       <div class="card mt-ac"><h2>The picture you just copied</h2><div class="mt-wrow"><div class="fn"><b>Press ⌃⇧C to prepare it</b><span>The new picture replaces the one on the clipboard, ready to paste. Nothing is read until you press.</span></div><span class="pg-swc" role="switch" tabindex="0" data-fk="hotkey" data-v="${hotkeyOn()?'off':'on'}" aria-label="⌃⇧C prepares the copied picture" aria-checked="${hotkeyOn()}"><span class="sw"></span></span></div>
         ${autoOps('image').length?`<div class="mt-step"><span>What to do</span>${autoSelect('data-fk="clip"','What ⌃⇧C does',AU.clip||'image-optimize',['image'])}</div>`:''}</div>
       ${saved.length?`<div class="card mt-ac"><h2>Settings you saved</h2><div class="mt-list">${saved.map(id=>`<div class="mt-wrow"><div class="fn"><b>${esc(autoName(id))}</b><span>${esc(M.KIND_LABEL[id.split('-')[0]]||'')}</span></div><button class="row-act" data-fi="usedef" data-o="${esc(id)}">Open</button></div>`).join('')}</div><p class="help" style="margin-top:8px"><a class="link" data-fi="cleardef">Forget them all</a></p></div>`:''}
+      ${latestHTML()}
       <details class="mt-link"><summary>For AI agents and the command line</summary><p class="help">The same tasks run from <span class="mono">OfficeKit.app/Contents/Resources/binaries/officekit-media</span>, also as an MCP server with <span class="mono">--mcp-server</span>. ${R.caps?`${ready} of ${all.length} operations available in this build.`:'Availability unavailable.'}</p></details>`;
   }
 

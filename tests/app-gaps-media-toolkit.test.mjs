@@ -76,3 +76,17 @@ test('the same drop target is not sent twice, a new pixel ratio sends it again, 
   busy.syncDrop();
   assert.deepEqual(busy.calls, [['media_toolkit_drop_set_enabled', { enabled: false, x: null, y: null, width: null, height: null, targets: [] }]]);
 });
+
+/* ── "Latest outcome" on Automatic ── */
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const latestCard = R => vm.runInNewContext(`(() => { ${line('const latestHTML=', 'latestHTML')}\nreturn latestHTML(); })()`, { R, esc });
+
+test('Latest outcome says that nothing ran yet, then what the last job did, with its name written as text', () => {
+  assert.equal(latestCard({ latest: '' }), '<div class="card mt-ac"><h2>Latest outcome</h2><p class="mt-p" data-mt="latest">No preparation run in this session yet. Results appear after you prepare files.</p></div>');
+  assert.match(latestCard({ latest: '14:05 · Optimize image · 2 of 3 files · partial. Detailed results are shown in Prepare.' }), /<p class="mt-p" data-mt="latest">14:05 · Optimize image · 2 of 3 files · partial\. Detailed results are shown in Prepare\.<\/p>/);
+  // The job's name is an operation label from the service or a pipeline's saved name: never markup.
+  const hostile = latestCard({ latest: '14:05 · </p><img src=x onerror=alert(1)> · 1 of 1 files · ready.' });
+  assert.ok(!hostile.includes('<img'), 'a name is not read as markup');
+  assert.ok(hostile.includes('&lt;/p&gt;&lt;img src=x onerror=alert(1)&gt;'));
+  assert.match(cut(/\n  function autoHTML\(\)\{[\s\S]*?\n  \}/, 'autoHTML'), /\$\{latestHTML\(\)\}/, 'the card is on the Automatic tab');
+});
