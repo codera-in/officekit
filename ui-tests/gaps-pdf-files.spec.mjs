@@ -208,3 +208,50 @@ test('Convert: "Keep null values distinct from empty text" sends the null marker
   expect(await buttonCount(page)).toBe(2);
   expect(problems).toEqual([]);
 });
+
+test('Convert: a workbook whose worksheet names cannot be read is not converted; the page says so and Retry recovers', async ({ page }) => {
+  // legacy/ui-tests/data-conversion.spec.mjs › XLSX conversion stays disabled when worksheet lookup fails and retry recovers.
+  const { problems } = await startReal(page);
+  let lookups = 0; const asked = [];
+  await page.route('**/api/convert/data/sheets', route => { lookups += 1; return route.fulfill(lookups === 1 ? { status: 503, json: { detail: 'unavailable' } } : { json: { sheets: ['Transactions', 'Summary <b>'] } }); });
+  await page.route('**/api/convert/data', route => { asked.push(field(route.request(), 'sheet_name')); return route.fulfill({ contentType: 'application/json', body: '[{"code":"000045"}]' }); });
+  await openData(page, 'data_converter');
+  await chooseData(page, { name: 'ledger.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: Buffer.from('mock xlsx payload') });
+  const line = page.locator('#dc-inpane .dc-sheeterr');
+  await expect(line).toContainText('Could not read worksheet names. Retry or select the workbook again.');
+  await expect(line).toHaveAttribute('role', 'alert'); // the lookup itself failed: the app's failure, so it can be reported
+  await expect(line.locator('a.ok-rb')).toHaveText('Report bug');
+  await expect(page.locator('#b-act')).toBeDisabled();
+  await expect(page.locator('#b-dl')).toBeDisabled();
+  await expect(page.locator('[data-dcsel="sheet"]')).toHaveCount(0);
+  await expect(page.locator('#dc-prev')).toHaveText('The converted result appears here.');
+  expect(asked).toEqual([]); // not converted with the first worksheet
+  // Retry is a link in the work area, so the page keeps its two buttons.
+  expect(await buttonCount(page)).toBe(2);
+  const retry = line.locator('a[data-dc="sheets"]');
+  await expect(retry).toHaveText('Retry');
+  await retry.focus(); await page.keyboard.press('Enter');
+  await expect(line).toHaveCount(0);
+  await expect(page.locator('[data-dcsel="sheet"] option')).toHaveText(['Transactions', 'Summary <b>']);
+  await expect(page.locator('#dc-prev')).toContainText('000045');
+  await expect(page.locator('#b-act')).toBeEnabled();
+  expect(lookups).toBe(2);
+  expect(asked[0]).toBe('Transactions');
+  expect(problems).toEqual([]);
+});
+
+test('Convert: a workbook the app cannot read says the same without Report bug, and another file clears it', async ({ page }) => {
+  const { problems } = await startReal(page);
+  await page.route('**/api/convert/data/sheets', route => route.fulfill({ status: 422, json: { detail: 'The workbook could not be read.' } }));
+  await openData(page, 'data_converter');
+  await chooseData(page, { name: 'broken.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: Buffer.from('not a workbook') });
+  const line = page.locator('#dc-inpane .dc-sheeterr');
+  await expect(line).toContainText('Could not read worksheet names. Retry or select the workbook again.');
+  await expect(line).toHaveAttribute('role', 'status');
+  await expect(page.locator('#v-tool .ok-rb')).toHaveCount(0);
+  await expect(page.locator('#b-act')).toBeDisabled();
+  await chooseData(page, { name: 'people.json', mimeType: 'application/json', buffer: Buffer.from('[{"name":"Ada"}]') });
+  await expect(line).toHaveCount(0);
+  await expect(page.locator('#dc-prev table')).toContainText('Ada');
+  expect(problems).toEqual([]);
+});

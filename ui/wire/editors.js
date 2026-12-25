@@ -227,12 +227,22 @@ if(OfficeKitData.source==='real'){
     if(!r.ok){ let d=''; try{ d=(await r.json()).detail; }catch(_){ } throw Error(typeof d==='string'&&d?d:'This data could not be converted.'); }
     return r.blob();
   }
+  // 1.0.190 loadXlsxSheetNames: a list is used only when every name is usable; a lookup that fails is said on the page
+  // with Retry, and the workbook is not converted meanwhile (it would be the first worksheet, without a word).
+  const SHEET_FAIL='Could not read worksheet names. Retry or select the workbook again.';
+  const sheetNames=d=>{ const s=d&&d.sheets; return Array.isArray(s)&&s.length>=1&&s.length<=256&&new Set(s).size===s.length
+    &&s.every(n=>typeof n==='string'&&n&&n.length<=128&&!/[\u0000-\u001f\u007f]/.test(n))?[...s]:null; };
   async function loadSheets(file){
-    DX.sheets=[]; DX.sheet='';
+    DX.sheets=[]; DX.sheet=''; DX.sheetErr=''; DX.sheetBug=false;
     if(!/\.xlsx$/i.test(file.name)) return;
+    let status=-1, names=null;
     try{ const body=new FormData(); body.append('file',file,file.name);
-      const r=await window.fetch(OfficeKitApi.url('/api/convert/data/sheets'),{method:'POST',body}), d=r.ok?await r.json().catch(()=>null):null;
-      DX.sheets=Array.isArray(d&&d.sheets)?d.sheets.filter(n=>typeof n==='string').slice(0,256):[]; DX.sheet=DX.sheets[0]||''; }catch(_){ /* one sheet is used */ }
+      const r=await window.fetch(OfficeKitApi.url('/api/convert/data/sheets'),{method:'POST',body}); status=r.status;
+      names=r.ok?sheetNames(await r.json().catch(()=>null)):null; }catch(_){ /* said below */ }
+    if(DX.file!==file) return;
+    if(names){ DX.sheets=names; DX.sheet=names[0]; }
+    // A workbook the local API refuses (4xx) is the person's to replace; any other failure is the app's and can be reported.
+    else{ DX.sheetErr=SHEET_FAIL; DX.sheetBug=!(status>=400&&status<500); }
   }
   const previewOf=(target,output,note='')=>{
     if(['csv','tsv'].includes(target)){ const p=DCORE.parseDelimited(output,target==='tsv'?'\t':','); return {kind:'table',rows:p.rows,truncated:p.truncated,note}; }
@@ -243,6 +253,7 @@ if(OfficeKitData.source==='real'){
     if(!src){ DX.detected=''; DX.busy=false; dcPaint(); return; }
     const target=targetFor(src);
     DX.detected=DX.file?`${src.ext.toUpperCase()} file`:`${src.ext.toUpperCase()}${DX.from==='auto'?' detected':''}`;
+    if(DX.file&&DX.sheetErr){ DX.busy=false; dcPaint(); return; }
     if(src.blob.size>DCORE.MAX_TEXT_BYTES*64){ DX.err='That file is larger than 64 MB.'; DX.busy=false; dcPaint(); return; }
     DX.busy=true; dcPaint();
     try{
@@ -256,7 +267,7 @@ if(OfficeKitData.source==='real'){
   const dcBase=()=>DX.file?(DX.file.name.replace(/\.[^.]+$/,'')||'converted'):'converted';
   async function useDataFile(file){
     if(!file) return;
-    DX.file=file; const ext=extOf(file.name); DX.from=FROM.some(x=>x[0]===ext)?ext:'auto';
+    DX.file=file; DX.sheetErr=''; const ext=extOf(file.name); DX.from=FROM.some(x=>x[0]===ext)?ext:'auto';
     await loadSheets(file); dcChanged();
   }
   const dcPick=()=>pickFile('.csv,.tsv,.tab,.txt,.xlsx,.xls,.json,.yaml,.yml').then(useDataFile);
@@ -272,8 +283,8 @@ if(OfficeKitData.source==='real'){
       p.innerHTML=DX.err?errLine(DX.err):!v?'<p class="faint">The converted result appears here.</p>':`${v.note?`<p class="muted dv-hint">${esc(v.note)}</p>`:''}${v.kind==='table'?`${v.rows.length?tableHtml(v.rows,true):''}${v.truncated?`<p class="faint dv-hint">Showing the first ${DCORE.PREVIEW_ROWS} rows. Download for the rest.</p>`:''}`:'<pre class="out dv-code dv-out"></pre>'}`;
       const pre=$('pre',p); if(pre&&v&&v.kind==='text') pre.textContent=v.text; }
     const sel=$('[data-dcsel="to"]'), src=dataSource(); if(sel){ [...sel.options].forEach((o,i)=>{ o.disabled=!!src&&TO[i][0]===src.ext; }); sel.value=label(TO,DX.to); }
-    ownBar(!has?'Paste a table or choose a file':DX.busy?'':ok?`${ico('check')}Converted as you type`:DX.err?'✕ Check the input and the From menu':'',
-      [{l:'Copy',dis:!DX.out||DX.to==='xlsx',kc:['⌘','↩'],fn:dcCopy},{l:`Download .${DX.to}`,p:1,dis:!ok,fn:()=>edSave(DX.blob,`${dcBase()}.${DX.to}`)}],ok?'ok':DX.err?'bad':'');
+    ownBar(!has?'Paste a table or choose a file':DX.busy?'':ok?`${ico('check')}Converted as you type`:DX.err?'✕ Check the input and the From menu':DX.file&&DX.sheetErr?'✕ The worksheet names could not be read':'',
+      [{l:'Copy',dis:!DX.out||DX.to==='xlsx',kc:['⌘','↩'],fn:dcCopy},{l:`Download .${DX.to}`,p:1,dis:!ok,fn:()=>edSave(DX.blob,`${dcBase()}.${DX.to}`)}],ok?'ok':DX.err||(DX.file&&DX.sheetErr)?'bad':'');
   }
   function dcCopy(){ if(DX.mode==='Clean & explore') return exCopy(); if(DX.out&&DX.to!=='xlsx') edCopy(DX.out,'Copied.'); }
   function dcTop(){
@@ -289,6 +300,7 @@ if(OfficeKitData.source==='real'){
     if(DX.mode==='Clean & explore'){ exDraw(v); return; }
     const src=dataSource(); if(src) targetFor(src);
     const input=DX.file?`<div class="frow dc-file"><span class="ftype xls">${esc(extOf(DX.file.name).toUpperCase())}</span><div class="fn"><b>${esc(DX.file.name)}</b><span>${dvFmt(DX.file.size)} bytes</span></div><a class="link" data-dc="paste">Paste text instead</a></div>
+        ${DX.sheetErr?`<div class="errline dc-sheeterr" role="${DX.sheetBug?'alert':'status'}">${ico('info')}<span>${esc(DX.sheetErr)} <a class="link acc" data-dc="sheets">Retry</a></span></div>`:''}
         ${DX.sheets.length>1?`<div class="fld" style="margin-top:10px"><label>Worksheet</label>${dvSel('sheet',DX.sheets,DX.sheet,'Worksheet','data-dcsel="sheet"')}</div>`:''}`
       :`<textarea class="ta dv-code dv-tall" id="dc-in" wrap="off" maxlength="1048576" spellcheck="false" placeholder="Paste CSV, TSV, JSON or YAML, or drop a file here">${esc(DX.text)}</textarea>`;
     v.innerHTML=`<div class="tool dv-wide">${dcTop()}<div class="dv-panes"><div class="card dv-pane" id="dc-inpane"><div class="dv-ph"><b>Input</b><span class="faint" id="dc-det">${esc(DX.detected)}</span><a class="link" data-dc="choose">Choose file…</a></div>${input}</div>
@@ -512,7 +524,8 @@ if(OfficeKitData.source==='real'){
         if(k==='pattern'&&EX.form){ EX.form.pattern=!EX.form.pattern; el.setAttribute('aria-checked',EX.form.pattern); } return; }
       if((el=q('[data-dc]'))){ const k=el.dataset.dc;
         if(k==='choose') dcPick();
-        else if(k==='paste'){ DX.file=null; DX.sheets=[]; DX.sheet=''; DX.from='auto'; dcChanged(); setTimeout(()=>{ const i=$('#dc-in'); i&&i.focus(); }); }
+        else if(k==='sheets'){ if(DX.file) useDataFile(DX.file); }
+        else if(k==='paste'){ DX.file=null; DX.sheets=[]; DX.sheet=''; DX.sheetErr=''; DX.from='auto'; dcChanged(); setTimeout(()=>{ const i=$('#dc-in'); i&&i.focus(); }); }
         else if(k==='cancel'){ EX.form=null; exRedraw(); }
         else if(k==='addstep'){ const s=exFormStep(); if(typeof s==='string'){ EX.form.err=s; exRedraw(); } else exAddStep(s); }
         else if(k==='newrule'){ EX.ruleForm={column:(exColumns()[0]||{}).name||'',kind:'required',min:'',max:'',values:'',pattern:''}; EX.rerr=''; exRedraw(); }

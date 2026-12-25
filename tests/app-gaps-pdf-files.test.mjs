@@ -104,3 +104,16 @@ test('the CSV/TSV null marker is sent as 1.0.190 sent it: only when ticked, only
   assert.match(read('ui/wire/editors.js'), /body\.append\('null_token',/);
   assert.match(read('app.py'), /null_token: Optional\[str\] = Form\(default=None, max_length=64\)/);
 });
+
+test('a worksheet list is used only when it is one 1.0.190 would have used; anything else is a failed lookup', () => {
+  // legacy/index.html loadXlsxSheetNames: 1 to 256 names, each a non-empty string of at most 128 characters without
+  // control characters, no name twice.
+  const sheetNames = vm.runInNewContext(`${wireConst('ui/wire/editors.js', 'sheetNames')}\nsheetNames`);
+  assert.deepEqual(plain(sheetNames({ sheets: ['Transactions', 'Summary', '<img onerror=1>'] })), ['Transactions', 'Summary', '<img onerror=1>']);
+  assert.equal(sheetNames({ sheets: Array.from({ length: 256 }, (_, i) => `S${i}`) }).length, 256);
+  for (const bad of [null, undefined, {}, { detail: 'unavailable' }, { sheets: 'Transactions' }, { sheets: [] }, { sheets: Array.from({ length: 257 }, (_, i) => `S${i}`) },
+    { sheets: ['A', ''] }, { sheets: ['A', 7] }, { sheets: ['A', 'A'] }, { sheets: ['x'.repeat(129)] }, { sheets: ['a\nb'] }]) assert.equal(sheetNames(bad), null, String(JSON.stringify(bad)).slice(0, 60));
+  const wire = read('ui/wire/editors.js');
+  assert.ok(wire.includes("const SHEET_FAIL='Could not read worksheet names. Retry or select the workbook again.';"), '1.0.190\'s words');
+  assert.doesNotMatch(wire, /one sheet is used/); // the failure is no longer swallowed
+});
