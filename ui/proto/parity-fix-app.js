@@ -19,6 +19,10 @@ function helpMenu(){
   m.innerHTML=`${act?`<button class="mrow" role="menuitem" data-act="update">${upd?`<span class="ok-mdot" aria-hidden="true"></span>Update to ${OKN}`:'Check for updates…'}</button>`:''}<button class="mrow" role="menuitem" data-act="tour">Take the tour</button><button class="mrow" role="menuitem" data-act="shortcuts">Keyboard shortcuts<span class="kcs"><span class="kc">⌘</span><span class="kc">/</span></span></button><button class="mrow" role="menuitem" data-act="report">Report a problem…</button><div class="msep"></div><div class="mrow" style="cursor:default">Appearance<div class="seg" style="margin-left:auto" id="helptheme">${['Light','Dark','Auto'].map(x=>`<button aria-pressed="${(document.documentElement.dataset.theme||'light')===x.toLowerCase()}" data-ht="${x.toLowerCase()}">${x}</button>`).join('')}</div></div><div class="msep"></div><button class="mrow faint ok-ver" role="menuitem" ${tgt?`data-act="${tgt}"`:'disabled'}>Version ${OKV} · ${word}</button><div class="mrow faint" style="cursor:default;font-size:12.5px">Files stay on this Mac</div>`;
   m.setAttribute('role','menu'); m.classList.add('on'); growFrom(m);
 }
+/* The ? button says whether its menu is open (1.0.190 aria-expanded). The menu is closed from many places (a row, a
+   press outside, Escape, Tab, the bell), so the button follows the menu's own class. */
+{ const m=$('#helpmenu'), h=$('#helpbtn'), say=()=>{ const on=String(m.classList.contains('on')); if(h.getAttribute('aria-expanded')!==on) h.setAttribute('aria-expanded',on); };
+  if(m&&h){ say(); new MutationObserver(say).observe(m,{attributes:true,attributeFilter:['class']}); } }
 function okHelpDot(){ const h=$('#helpbtn'); if(!h) return; let d=h.querySelector('.ok-hdot'); if(!d){ d=document.createElement('span'); d.className='ok-hdot'; d.setAttribute('aria-hidden','true'); h.appendChild(d); } d.hidden=!(unlocked()&&UPD.avail); }
 document.addEventListener('keydown',e=>{
   const m=$('#helpmenu'), open=m&&m.classList.contains('on');

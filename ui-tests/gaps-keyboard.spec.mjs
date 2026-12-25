@@ -67,3 +67,36 @@ test('a tool’s star: Return adds the favourite and Space removes it, and the f
   expect(await buttonCount(page)).toBeLessThanOrEqual(3);
   expect(problems).toEqual([]);
 });
+
+/* ── the ? button says whether its menu is open (legacy app-chrome.spec, the ? menu test) ── */
+
+test('the ? button says its menu is open, and closed again however the menu was closed', async ({ page }) => {
+  const problems = await start(page);
+  const button = page.locator('#helpbtn'), menu = page.locator('#helpmenu');
+  await expect(button).toHaveAttribute('aria-haspopup', 'menu');
+  await expect(button).toHaveAttribute('aria-expanded', 'false');
+  const open = async () => { await button.click(); await expect(menu).toHaveClass(/on/); await expect(button).toHaveAttribute('aria-expanded', 'true'); };
+  const closed = async () => { await expect(menu).not.toHaveClass(/on/); await expect(button).toHaveAttribute('aria-expanded', 'false'); };
+  await open();
+  await button.click(); // the button itself
+  await closed();
+  await open();
+  await page.keyboard.press('Escape');
+  await closed();
+  await open();
+  await page.locator('#v-start').click({ position: { x: 20, y: 300 } }); // a press outside
+  await closed();
+  await open();
+  await menu.getByRole('menuitem', { name: /Keyboard shortcuts/ }).click(); // a row of the menu
+  await closed();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#sheet.on')).toHaveCount(0);
+  // The Down arrow on the focused button opens it, and Tab out of the menu closes it.
+  await button.focus();
+  await page.keyboard.press('ArrowDown');
+  await expect(button).toHaveAttribute('aria-expanded', 'true');
+  await expect(menu.getByRole('menuitem').first()).toBeFocused();
+  await page.keyboard.press('Tab');
+  await closed();
+  expect(problems).toEqual([]);
+});

@@ -76,3 +76,13 @@ test('Return and Space on a tool’s star do what a click does, once; a held key
   assert.equal(clicks, 2);
   assert.deepEqual(favorites(app), []);
 });
+
+/* ── the ? button says whether its menu is open (legacy app-chrome.spec, the ? menu test: aria-expanded) ── */
+
+test('the ? button is marked as opening a menu, closed, in the window’s markup', () => {
+  const button = (/<button[^>]*\sid="helpbtn"[^>]*>/.exec(source('index.html')) || [''])[0];
+  assert.match(button, /\saria-haspopup="menu"/);
+  assert.match(button, /\saria-expanded="false"/);
+  assert.match(button, /\saria-controls="helpmenu"/);
+  assert.match(source('index.html'), /<div class="helpmenu" id="helpmenu" role="menu">/);
+});
