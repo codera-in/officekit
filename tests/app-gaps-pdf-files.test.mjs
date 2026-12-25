@@ -139,3 +139,35 @@ test('Hide personal details refuses a review answer that is for another file tha
   assert.equal((await ask(report('b.txt'), 'a\\b.txt')).matches.length, 1);
   assert.match(read('officekit/engines/engine_pii_redaction.py'), /return PurePosixPath\(filename\.replace\("\\\\", "\/"\)\)\.name/);
 });
+
+test('meeting notes that cannot be saved say why: the store\'s own reason, as 1.0.190 showed it', () => {
+  // legacy/tests/local-records.mjs › linking a coach note in a nearly full store…: the failure code is storage-full,
+  // and 1.0.190 passed it to showRecordStoreError. The real saveMeetingNotes runs here on the real record store.
+  const audio = read('ui/wire/audio.js'), from = audio.indexOf('  function saveMeetingNotes(r){');
+  const save = audio.slice(from, audio.indexOf('\n  }\n', from) + 4);
+  assert.ok(from > 0 && save.includes('REC.saveResultSnapshot('), 'saveMeetingNotes is where it was');
+  const recWindow = {}; vm.runInNewContext(read('ui/data/records.js'), { window: recWindow });
+  const data = {}; let n = 0, failWrites = false;
+  const storage = { getItem: k => (k in data ? data[k] : null), setItem: (k, v) => { if (failWrites) throw new Error('quota'); data[k] = String(v); }, removeItem: k => { delete data[k]; } };
+  const REC = recWindow.OfficeKitRecords.create(storage, () => `00000000-0000-4000-8000-${String(++n).padStart(12, '0')}`, () => new Date(Date.UTC(2026, 11, 25, 9, 0, n)).toISOString());
+  const reasons = [], said = [];
+  // recFail is the app's own (ui/wire/catalogue.js): the corner note with 1.0.190's sentence.
+  const recFail = vm.runInNewContext(`${read('ui/wire/catalogue.js').split('\n').find(l => l.startsWith('const recFail='))}\nrecFail`, { okCornerNote: text => reasons.push(text) });
+  const saveMeetingNotes = vm.runInNewContext(`${save}\nsaveMeetingNotes`, { REC, recFail, say: (...a) => said.push(a), A: {}, meetingTitle: () => 'Meeting notes', Date });
+  for (let i = 0; i < 7; i += 1) assert.ok(saveMeetingNotes({ notes: `${i}`.padEnd(262_144, 'x') }), `meeting ${i + 1} fits`);
+  assert.deepEqual(reasons, []);
+  assert.equal(saveMeetingNotes({ notes: '8'.padEnd(262_144, 'x') }), null, 'an eighth does not fit');
+  assert.deepEqual(reasons, ['Could not save this preference on this device (storage-full). The tool is still available.']);
+  assert.deepEqual(said, [['meeting', 'Could not save these notes. Your edited notes are unchanged.', 'bad']]);
+  assert.equal(REC.read().state.savedResults.length, 7, 'what was saved is still there');
+  // A store that cannot be written at all says that instead.
+  failWrites = true;
+  assert.equal(saveMeetingNotes({ notes: 'short notes' }), null);
+  assert.equal(reasons[1], 'Could not save this preference on this device (storage-unavailable). The tool is still available.');
+  // A store that cannot be read: its own code, or storage-unavailable when it gives none (1.0.190: loaded?.code || 'storage-unavailable').
+  data['officekit.records.v1'] = '{not json';
+  assert.equal(saveMeetingNotes({ notes: 'short notes' }), null);
+  assert.equal(reasons[2], 'Could not save this preference on this device (corrupt). The tool is still available.');
+  // No reason holds what the notes said.
+  assert.doesNotMatch(reasons.join('\n'), /short notes|xxxx/);
+});

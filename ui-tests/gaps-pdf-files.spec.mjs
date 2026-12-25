@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import * as audio from './audio-shell.mjs';
 import { buttonCount } from './catalogue-real.mjs';
 import { copied, open as openData, saved, startReal } from './developer-parity.mjs';
 import { API, AUTH, choose, fixture, open, pdf, textPdf } from './pdf-parity-kit.mjs';
@@ -282,4 +283,35 @@ test('Hide personal details draws the real engine\'s answer for the chosen file,
   await expect(page.locator('#v-tool')).not.toContainText('maya@example.com');
   await few(page);
   expect(problems).toEqual([]);
+});
+
+/* ── Meeting Notes (the stubbed shell of ui-tests/audio-shell.mjs) ── */
+const TALK = '[00:04] You: Morning all.\n[00:12] Others: We decided to ship on Friday.\n[00:31] Others: Support has read it.';
+test('meeting notes that do not fit in the store say why: the store is full', async ({ page }) => {
+  await audio.start(page);
+  await audio.open(page, 'Meeting Notes');
+  await audio.record(page);
+  await audio.fire(page, 'dictation-meeting-stopped', { duration_seconds: 1980, text: TALK, recording_id: 'rec-1', failed_seconds: 0, can_retry: true, owner: 'meeting' });
+  const v = audio.v(page);
+  await expect(v.locator('.pg-msg')).toHaveText('Meeting notes are ready. Review or edit them before sharing.');
+  const stored = () => page.evaluate(() => JSON.parse(localStorage.getItem('officekit.records.v1')).savedResults);
+  await expect.poll(async () => (await stored()).length).toBe(1);
+  // Seven long saved meetings and a little more: the store (2 MB) has room for nothing else.
+  await page.evaluate(() => {
+    const KEY = 'officekit.records.v1', state = JSON.parse(localStorage.getItem(KEY)), base = state.savedResults[0];
+    const meeting = (i, text) => ({ ...base, id: `0000000${i}-0000-4000-8000-000000000000`, result: { markdown: text } });
+    for (let i = 1; i <= 7; i += 1) state.savedResults.push(meeting(i, 'x'.repeat(262144)));
+    state.savedResults.push(meeting(8, 'x'));
+    state.savedResults.at(-1).result.markdown = 'x'.repeat(1_999_990 - JSON.stringify(state).length);
+    localStorage.setItem(KEY, JSON.stringify(state));
+  });
+  expect(await stored()).toHaveLength(9);
+  const line = v.locator('.nt[data-s="Decisions"] [data-nt]').first();
+  await line.fill('Ship on Friday, and keep the old page for a month');
+  await line.press('Enter');
+  await expect(page.locator('#ok-corner')).toContainText('Could not save this preference on this device (storage-full). The tool is still available.');
+  // What was saved is still there, and the edit is still on the page.
+  expect((await stored())[0].result.markdown).not.toContain('keep the old page for a month');
+  await expect(v.locator('[data-notes]')).toContainText('keep the old page for a month');
+  expect(await buttonCount(page)).toBeLessThanOrEqual(3);
 });

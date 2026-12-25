@@ -54,13 +54,14 @@ if(OfficeKitData.source==='real'){
   // Another meeting that happens to have the same notes keeps its own copy. A coached meeting keeps its coach note's id.
   function saveMeetingNotes(r){
     const markdown=r.notes||''; if(!markdown.trim()||markdown.length>262144||!REC) return null;
-    const bad=()=>{ say('meeting','Could not save these notes. Your edited notes are unchanged.','bad'); return null; };
-    const loaded=REC.read(); if(!loaded||!loaded.ok) return bad();
+    // The store's own reason is shown with it, as 1.0.190 did (showRecordStoreError): a full store is fixed by deleting a saved meeting.
+    const bad=code=>{ recFail(code); say('meeting','Could not save these notes. Your edited notes are unchanged.','bad'); return null; };
+    const loaded=REC.read(); if(!loaded||!loaded.ok) return bad(loaded&&loaded.code||'storage-unavailable');
     const list=loaded.state.savedResults, coach=r.coachSessionId||'', fresh=!['history','saved'].includes(r.from);
     const same=list.find(x=>x.kind==='meeting-notes'&&x.result&&x.result.markdown===markdown&&(r.snapshotId?x.id===r.snapshotId:!fresh)&&(!coach||(x.inputs&&x.inputs.coachSessionId)===coach)); if(same) return same.id;
     const old=list.find(x=>x.id===r.snapshotId), title=(r.title||meetingTitle()).trim().slice(0,120);
     const saved=REC.saveResultSnapshot({kind:'meeting-notes',toolId:'dictate_stt',title,createdAt:old&&old.createdAt||new Date().toISOString(),inputs:coach?{coachSessionId:coach}:{},result:{markdown},replaceId:r.snapshotId||undefined});
-    return saved.ok?saved.snapshot.id:bad();
+    return saved.ok?saved.snapshot.id:bad(saved.code);
   }
   // The notes were made or edited. Once they are saved, what the person wrote is in them, so its draft and any audio kept for it go.
   function notesReady(){

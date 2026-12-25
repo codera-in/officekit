@@ -147,7 +147,8 @@ function notesSaver(store, markdown = '## Notes') {
   assert.ok(body, 'saveMeetingNotes exists in the application');
   let notes = markdown;
   const context = {
-    errors: [], REC: store, Date, A: { calendar: null },
+    errors: [], reasons: [], REC: store, Date, A: { calendar: null },
+    recFail(code) { context.reasons.push(code); },
     say(where, message, tone) { context.errors.push([where, message, tone].join(' · ')); },
     setNotes(value) { notes = value; },
     save: (options = {}) => context.saveMeetingNotes({ notes, from: options.newRecording ? 'record' : 'saved', snapshotId: options.replaceId || null, coachSessionId: options.coachSessionId || null }),
@@ -212,6 +213,7 @@ test('linking a coach note in a nearly full store swaps the copy in one write, a
   context.setNotes('8'.padEnd(262_144, 'x'));
   assert.equal(context.save({ quiet: true, newRecording: true }), null, 'an eighth does not fit');
   assert.deepEqual(context.errors, [NOT_SAVED]);
+  assert.deepEqual(context.reasons, ['storage-full'], 'and the store\'s reason goes with it');
   assert.ok(store.read().state.savedResults.some(item => item.id === linked), 'what was saved is still there');
 
   const before = values.get('officekit.records.v1');
