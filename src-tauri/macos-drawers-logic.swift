@@ -355,3 +355,24 @@ func quickControlsFrame(size: CGSize, screen: CGRect, visible: CGRect, pointer: 
     let height = min(size.height, top - visible.minY)
     return CGRect(x: x.rounded(), y: top - height, width: width, height: height)
 }
+
+/// Only one panel hangs from the menu bar at a time (a stats drawer, Desktops, Quick controls). Each says when it
+/// opens, with how to close it, and when it has closed.
+final class MenuBarPanels {
+    static let shared = MenuBarPanels()
+    private var open: [(name: String, close: () -> Void)] = []
+
+    /// The panels that are open, by name.
+    var names: [String] { open.map(\.name) }
+
+    /// `name` is about to open: every other open panel is closed first. The list is set before they are told, so a
+    /// panel that reports its close from inside `close` finds itself already gone.
+    func opening(_ name: String, close: @escaping () -> Void) {
+        let others = open.filter { $0.name != name }
+        open = [(name, close)]
+        others.forEach { $0.close() }
+    }
+
+    /// `name` has closed, by whatever means.
+    func closed(_ name: String) { open.removeAll { $0.name == name } }
+}

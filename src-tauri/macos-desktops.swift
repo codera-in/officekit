@@ -721,6 +721,8 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
             return
         }
         guard let button = item?.button else { return }
+        // A stats drawer or Quick controls may be open: a press on this item is not a press outside them.
+        MenuBarPanels.shared.opening("desktops") { [weak self] in self?.closePopover() }
         // A fresh read on open picks up accessibility and shortcut changes made outside OfficeKit.
         readSettings()
         sendReport()
@@ -752,7 +754,10 @@ private final class DesktopsController: NSObject, NSPopoverDelegate, NSTextField
     }
 
     func popoverDidClose(_ notification: Notification) {
+        // A close reported after the drawer was opened again is the old popover's: the new one stays as it is.
+        if let closed = notification.object as? NSPopover, let current = popover, closed !== current { return }
         outsideClicks.stop()
+        MenuBarPanels.shared.closed("desktops")
         popover = nil
         drawerController = nil
         editingUUID = nil

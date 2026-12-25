@@ -189,6 +189,24 @@ struct MacOSDrawersLogicTests {
         require(sideDock.contains(placeIn(small, sideDock, CGPoint(x: 80, y: 790), nil, true)), "It does not go under a Dock at the side")
         require(placeIn(small, sideDock, CGPoint(x: 80, y: 790), nil, true).maxY == 776, "and still hangs from the menu bar")
 
+        // One panel under the menu bar at a time (review finding 2026-12-25): opening one closes the other.
+        let panels = MenuBarPanels()
+        var closedLog: [String] = []
+        let open = { (name: String) in panels.opening(name) { closedLog.append(name); panels.closed(name) } }
+        open("drawer")
+        require(closedLog.isEmpty && panels.names == ["drawer"], "The first panel opens with nothing to close")
+        open("desktops")
+        require(closedLog == ["drawer"] && panels.names == ["desktops"], "Opening Desktops closes the open drawer: \(closedLog), open \(panels.names)")
+        open("desktops")
+        require(closedLog == ["drawer"] && panels.names == ["desktops"], "A panel opening again (another drawer) closes itself its own way, not through here")
+        open("quick-controls")
+        require(closedLog == ["drawer", "desktops"] && panels.names == ["quick-controls"], "Quick controls closes Desktops: \(closedLog)")
+        panels.closed("desktops")
+        require(panels.names == ["quick-controls"], "A panel that reports its close late does not clear the one that is open")
+        panels.closed("quick-controls")
+        open("drawer")
+        require(closedLog == ["drawer", "desktops"] && panels.names == ["drawer"], "A panel that closed by itself is not closed again")
+
         print("\(passed) drawer logic checks passed")
     }
 
