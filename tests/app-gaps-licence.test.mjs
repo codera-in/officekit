@@ -170,3 +170,57 @@ test('an answer that comes during the wait is followed at once, and the wait end
     if (proceeds) { for (let i = 0; i < 25; i++) await step(app); assert.notEqual(app.run('st.view'), 'activate'); assert.equal(went, 1); }
   }
 });
+
+/* ── the notice slot is a polite live region, written only when what it says changes (legacy locked-app-ui "the markup
+   carries the live region…" and "a poll that finds the same overdue strip does not rewrite the live region (UX-1)") ── */
+
+test('the notice slot is a polite live region in the window’s markup, and starts hidden and empty', () => {
+  const slot = fs.readFileSync(path.join(root, 'index.html'), 'utf8').match(/<div class="notice" id="notice"[^>]*><\/div>/)?.[0];
+  assert.ok(slot, 'the notice slot exists, empty');
+  assert.match(slot, /role="status"/);
+  assert.match(slot, /aria-live="polite"/);
+  assert.match(slot, /\shidden>/);
+});
+
+test('a re-read that finds the same notice writes nothing to the live region; a changed notice is written, and a hidden one is emptied', async () => {
+  const OVERDUE = { ...ACTIVE_STATUS, check_overdue: true, offline_until_epoch: ACTIVE_STATUS.last_checked_epoch + 3 * 86400 };
+  const app = await open({ state: 'active', native: { license_status: OVERDUE } });
+  const slot = app.el('#notice');
+  assert.equal(slot.hidden, false);
+  assert.match(text(slot), /^Connect to the internet within 7 days\./);
+  // Stand in for "count every write": what the slot holds is swapped for a marker a write would replace.
+  const first = slot.innerHTML;
+  const reRead = async () => { for (const l of app.listeners.window.focus || []) l.fn(); await app.settle(); };
+  slot.__state.innerHTML = 'UNTOUCHED';
+  const statusReads = app.sent('license_status').length;
+  for (let poll = 0; poll < 3; poll++) await reRead();
+  assert.ok(app.sent('license_status').length >= statusReads + 3, 'each re-read looked at the licence record again');
+  assert.equal(slot.innerHTML, 'UNTOUCHED', 'three re-reads with the same strip write nothing, so a screen reader is not told again');
+  assert.equal(slot.hidden, false);
+  // The licence state notices go through the same rule.
+  app.events['license-state-changed']({ payload: 'revoked' }); await app.settle();
+  assert.match(text(slot), /^This license is no longer active\./);
+  slot.__state.innerHTML = 'UNTOUCHED';
+  app.run('notice()'); app.run('notice()');
+  assert.equal(slot.innerHTML, 'UNTOUCHED');
+  // A notice that goes is emptied, so the same words are announced again if they come back.
+  app.answers.license_status = ACTIVE_STATUS;
+  app.events['license-state-changed']({ payload: 'active' }); await app.settle();
+  assert.equal(slot.hidden, true);
+  assert.equal(slot.innerHTML, '', 'a hidden notice holds nothing');
+  app.answers.license_status = OVERDUE;
+  await reRead();
+  assert.equal(slot.hidden, false);
+  assert.equal(slot.innerHTML, first, 'the strip is written afresh when it returns');
+});
+
+test('the update and the service notices use the same rule: redrawing them without a change writes nothing', async () => {
+  const app = await open({ state: 'active', routes: { '/api/communications/banner': { active: true, banner_type: 'info', message: 'Statement parsing is slower today.' } } });
+  const slot = app.el('#notice');
+  assert.equal(slot.hidden, false);
+  assert.match(text(slot), /Statement parsing is slower today\./);
+  slot.__state.innerHTML = 'UNTOUCHED';
+  app.run('notice()'); app.run('notice()');
+  assert.equal(slot.innerHTML, 'UNTOUCHED');
+  assert.equal(slot.hidden, false);
+});

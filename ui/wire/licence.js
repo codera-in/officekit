@@ -69,7 +69,7 @@ if(OfficeKitData.source==='real'){
     const n=st.lic==='active'&&H.overdueNotice(LS.status), el=$('#notice');
     if(!n){ PG.lic.overdue=false; return notice0(); }
     el.hidden=false; el.className='notice pg-notice warn';
-    el.innerHTML=`${ico('clock')}<span><b>${esc(n.title)}</b> ${esc(n.text)}</span>`;
+    noticeHtml(el,`${ico('clock')}<span><b>${esc(n.title)}</b> ${esc(n.text)}</span>`);
   };
 
   /* Activate: the email and key go to license_activate; its error text is shown as the shell words it. */

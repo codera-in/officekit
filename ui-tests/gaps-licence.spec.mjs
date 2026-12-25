@@ -114,3 +114,41 @@ for (const [how, options] of [['the shell keeps answering checking', {}], ['the 
     expect(problems).toEqual([]);
   });
 }
+
+test('the notice is a polite live region: a screen reader is told when it appears, and not again on every re-read', async ({ page }) => {
+  const { problems } = await start(page, 'active');
+  await expect(notice(page)).toBeHidden();
+  await expect(notice(page)).toHaveAttribute('role', 'status');
+  await expect(notice(page)).toHaveAttribute('aria-live', 'polite');
+  expect(await notice(page).evaluate(n => n.childNodes.length)).toBe(0); // hidden means empty, so its return is announced
+  // What assistive technology hears is what is added to the region: count it.
+  await page.evaluate(() => {
+    window.__told = 0;
+    new MutationObserver(records => { window.__told += records.filter(r => r.type !== 'attributes' && (r.addedNodes.length || r.type === 'characterData')).length; })
+      .observe(document.querySelector('#notice'), { childList: true, characterData: true, subtree: true });
+  });
+  const told = () => page.evaluate(() => window.__told);
+  const reRead = async () => {
+    const before = await called(page, 'license_status');
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await expect.poll(() => called(page, 'license_status')).toBeGreaterThan(before);
+  };
+  // The licence enters its last week: the strip appears, once.
+  await page.evaluate(() => { window.__status = { ...window.__status, check_overdue: true, offline_until_epoch: Math.floor(Date.now() / 1000) + 3 * 86400 }; });
+  await reRead();
+  await expect(notice(page)).toContainText('Connect to the internet within 7 days.');
+  expect(await told()).toBe(1);
+  for (let i = 0; i < 3; i++) await reRead();
+  await expect(notice(page)).toContainText('Connect to the internet within 7 days.');
+  expect(await told(), 'three more reads of the same strip add nothing to the region').toBe(1);
+  // A different notice is told.
+  await setLic(page, 'revoked');
+  await expect(notice(page)).toContainText('This license is no longer active.');
+  expect(await told()).toBe(2);
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await page.waitForTimeout(300);
+  expect(await told()).toBe(2);
+  expect(await notice(page).locator('button').count()).toBe(0);
+  expect(await buttonCount(page)).toBeLessThanOrEqual(3);
+  expect(problems).toEqual([]);
+});

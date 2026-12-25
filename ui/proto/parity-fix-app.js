@@ -35,10 +35,10 @@ document.addEventListener('keydown',e=>{
 function updateBanner(){
   const n=$('#notice');
   if(UPD.installed){ const ok=UPD.installed==='ok'; n.hidden=false; n.className='notice'+(ok?'':' warn');
-    n.innerHTML=`${ico(ok?'check':'info')}<span>${ok?`<b>Updated to OfficeKit ${OKN}.</b> Your data and settings stayed. <a class="link acc" data-act="whatsnew">What’s new</a>`:`<b>The update didn’t install.</b> Nothing was changed. OfficeKit ${OKV} is still installed.`}</span><button class="tbtn ok-nx" data-act="closenotice" aria-label="Hide">${ico('x')}</button>`; return; }
+    noticeHtml(n,`${ico(ok?'check':'info')}<span>${ok?`<b>Updated to OfficeKit ${OKN}.</b> Your data and settings stayed. <a class="link acc" data-act="whatsnew">What’s new</a>`:`<b>The update didn’t install.</b> Nothing was changed. OfficeKit ${OKV} is still installed.`}</span><button class="tbtn ok-nx" data-act="closenotice" aria-label="Hide">${ico('x')}</button>`); return; }
   if(!(unlocked()&&UPD.avail)||UPD.dismissed===OKN) return;
   n.hidden=false; n.className='notice';
-  n.innerHTML=`${ico('download')}<span><b>OfficeKit ${OKN} is available.</b> You have ${OKV}. Your data and settings stay. <a class="link acc" data-act="whatsnew">What’s new</a></span><span class="ok-nacts"><a class="link acc" data-act="updatedlg">Update…</a><button class="tbtn ok-nx" data-act="closenotice" aria-label="Hide until the next version">${ico('x')}</button></span>`;
+  noticeHtml(n,`${ico('download')}<span><b>OfficeKit ${OKN} is available.</b> You have ${OKV}. Your data and settings stay. <a class="link acc" data-act="whatsnew">What’s new</a></span><span class="ok-nacts"><a class="link acc" data-act="updatedlg">Update…</a><button class="tbtn ok-nx" data-act="closenotice" aria-label="Hide until the next version">${ico('x')}</button></span>`);
 }
 const okSteps=(upTo,fail)=>`<ol class="ok-steps">${['Opening the update','Checking it is signed by OfficeKit','Copying the new version','Closing and reopening OfficeKit (a few seconds)'].map((s,i)=>`<li class="${i<upTo?'done':i===upTo?(fail?'bad':'run'):''}">${i<upTo?ico('check'):i===upTo&&fail?ico('x'):'<span class="ok-sd"></span>'}${s}${i===2&&i===upTo&&!fail?`<div class="prog"><i style="width:${UPD.pct}%"></i></div>`:''}${i===upTo&&fail?`<small>${esc(fail)}</small>`:''}</li>`).join('')}</ol>`;
 const okNotesHTML=()=>OK_NOTES.map(([v,d,g])=>`<div class="ok-rel"><b>${v}</b><span class="faint"> · ${d}</span>${Object.entries(g).map(([k,ls])=>`<div class="ok-relg">${k}</div><ul>${ls.map(l=>`<li>${esc(l)}</li>`).join('')}</ul>`).join('')}</div>`).join('');
@@ -349,7 +349,7 @@ setTimeout(()=>{
     psrequest:el=>{ closePal(); reportDialog({type:'Request a feature',title:`Request tool: ${el.dataset.q||''}`.slice(0,160),desc:'What should this tool do?\n\nWhat would you give it (files, text or numbers)?\n\nWhat should come out?\n'}); },
     allsettings:el=>{ st.sset=el&&el.dataset.s||'general'; closeSheet(); navTo('settings'); }
   });
-  const n0=notice; notice=function(){ n0(); okHelpDot(); if($('#notice').hidden) updateBanner(); };
+  const n0=notice; notice=function(){ n0(); okHelpDot(); const n=$('#notice'); if(n.hidden) updateBanner(); if(n.hidden) noticeHtml(n,''); };
   okHelpDot();
   const pin=$('#pin'); if(pin) pin.maxLength=256; // today's search box takes up to 256 characters
 },0);

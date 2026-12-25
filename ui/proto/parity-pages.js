@@ -150,6 +150,10 @@ function setLic(v,quiet){
   $$('[data-pg-buy]').forEach(x=>{ x.hidden=!pgBuys(); }); // an open Activate page follows the answer without losing what was typed
   if(!quiet&&st.lic==='active') toast("Activated. Every tool is open on this Mac.");
 }
+/* The notice slot is a polite live region (index.html #notice): it is written only when what it says changes, so a
+   screen reader is told once and not again on every re-read (1.0.190 officekitRenderLicenseNotice). A notice that
+   goes is emptied (the wrapper in parity-fix-app.js), so the same words are told again if they come back. */
+function noticeHtml(el,html){ if(el.okHtml===html) return; el.innerHTML=html; el.okHtml=html; }
 function notice(){
   const el=$('#notice'), L=PG.lic; let n=null;
   if(st.lic==='checking') n=['','spin','Checking your license.',''];
@@ -159,7 +163,7 @@ function notice(){
   else if(st.lic==='removed') n=['','lock','This Mac was removed from your license.','It was deactivated from another place, or the license was reset. If you still want OfficeKit here, activate again with your email and current key. Lost your key? <a class="link acc" data-act="pgreset">Reset your license on officekit.app ↗</a>.'];
   if(!n){ el.hidden=true; return; }
   el.hidden=false; el.className='notice pg-notice '+n[0];
-  el.innerHTML=`${n[1]==='spin'?'<span class="spin pg-nspin" aria-hidden="true"></span>':ico(n[1])}<span><b>${n[2]}</b>${n[3]?' '+n[3]:''}</span>`;
+  noticeHtml(el,`${n[1]==='spin'?'<span class="spin pg-nspin" aria-hidden="true"></span>':ico(n[1])}<span><b>${n[2]}</b>${n[3]?' '+n[3]:''}</span>`);
 }
 /* The pill shows only while the licence needs attention: Checking, Activate, or Check now when expired. */
 function pgPill(){
