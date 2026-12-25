@@ -152,3 +152,24 @@ test('the notice is a polite live region: a screen reader is told when it appear
   expect(await buttonCount(page)).toBeLessThanOrEqual(3);
   expect(problems).toEqual([]);
 });
+
+test('the purchase email loses its invalid mark as soon as it is typed in again', async ({ page }) => {
+  const { problems } = await start(page, 'locked');
+  await page.locator('#v-start .deal [data-act="activate"]').click();
+  const email = page.locator('#a-email'), key = page.locator('#a-key');
+  await email.fill('buyer@');
+  await key.fill('OKIT-SECRET-KEY-1234');
+  await page.locator('#a-go').click();
+  await expect(page.locator('#amsg')).toHaveText('Enter the email you purchased with to continue.');
+  await expect(email).toHaveAttribute('aria-invalid', 'true');
+  await expect(email).toBeFocused();
+  // Typing in the key leaves the email marked; one key in the email clears it, before any new submit.
+  await key.pressSequentially('5');
+  await expect(email).toHaveAttribute('aria-invalid', 'true');
+  await email.pressSequentially('e');
+  await expect(email).not.toHaveAttribute('aria-invalid');
+  await expect(page.locator('#amsg')).toHaveText('Enter the email you purchased with to continue.');
+  expect(await called(page, 'license_activate')).toBe(0);
+  expect(await buttonCount(page)).toBe(1);
+  expect(problems).toEqual([]);
+});

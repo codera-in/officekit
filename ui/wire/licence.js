@@ -92,6 +92,9 @@ if(OfficeKitData.source==='real'){
     await follower.read();
     if(b.isConnected&&st.view==='activate') activated();
   };
+  // Typing in the purchase email clears its invalid mark, so the field is not announced as invalid while it is being
+  // corrected (1.0.190 clearLicenseEmailInvalid). The message stays until the next submit.
+  document.addEventListener('input',e=>{ const t=e.target; if(t&&t.id==='a-email') t.removeAttribute('aria-invalid'); });
   // Leaving the Activate page drops what was typed there ("Neither is saved").
   const show0=show;
   show=function(view){ if(view!=='activate') ['#a-email','#a-key'].forEach(s=>{ const i=$(s); if(i) i.value=''; }); return show0.apply(this,arguments); };

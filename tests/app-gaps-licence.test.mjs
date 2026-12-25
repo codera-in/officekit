@@ -224,3 +224,31 @@ test('the update and the service notices use the same rule: redrawing them witho
   assert.equal(slot.innerHTML, 'UNTOUCHED');
   assert.equal(slot.hidden, false);
 });
+
+/* ── typing in the purchase email clears its invalid mark (legacy license-activation-ui "an invalid email sets
+   aria-invalid, and typing or the next submit clears it") ── */
+
+test('an invalid purchase email is marked invalid, and typing in the field clears the mark at once; typing elsewhere does not', async () => {
+  const app = await open({ state: 'locked', native: { license_activate: { device_slots_used: 1, device_slots_allowed: 1 } } });
+  app.run('activate()');
+  const email = app.el('#a-email'), key = app.el('#a-key');
+  email.value = 'nope'; key.value = 'OK1.key.secret';
+  const submit = async () => { app.run('doActivate()'); await app.tick(); };
+  const type = el => { for (const l of app.listeners.document.input || []) l.fn({ type: 'input', target: el }); };
+  await submit();
+  assert.equal(email.getAttribute('aria-invalid'), 'true');
+  assert.equal(app.el('#amsg').textContent, 'Enter the email you purchased with to continue.');
+  type(key);
+  assert.equal(email.getAttribute('aria-invalid'), 'true', 'typing the key leaves the email marked');
+  type(email);
+  assert.equal(email.getAttribute('aria-invalid'), null, 'the field is no longer announced as invalid while it is corrected');
+  assert.equal(app.el('#amsg').textContent, 'Enter the email you purchased with to continue.', 'the message stays until the next submit');
+  // Still wrong at the next submit: marked again. Right: sent, with no mark.
+  await submit();
+  assert.equal(email.getAttribute('aria-invalid'), 'true');
+  assert.equal(app.sent('license_activate').length, 0);
+  email.value = 'buyer@example.com'; type(email);
+  await submit(); await app.settle();
+  assert.equal(email.getAttribute('aria-invalid'), null);
+  assert.equal(app.sent('license_activate').length, 1);
+});
