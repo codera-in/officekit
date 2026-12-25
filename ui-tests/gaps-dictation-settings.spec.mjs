@@ -143,3 +143,21 @@ test('Allow on the Record page turns the waiting shortcut on as soon as the micr
   expect(await buttonCount(page)).toBeLessThanOrEqual(3);
   expect(problems).toEqual([]);
 });
+
+test('a transcript that passes its period while the window sits on Home is gone from this Mac within the hour', async ({ page }) => {
+  await page.clock.install();
+  const now = Date.now(), day = 86400000;
+  const history = [{ id: 'fresh', text: 'Said this week.', source: 'push-to-talk', createdAt: new Date(now - 2 * day).toISOString() },
+    { id: 'due', text: 'Said almost thirty days ago.', source: 'push-to-talk', createdAt: new Date(now - 30 * day + 30 * 60000).toISOString() }];
+  const { problems } = await start(page, { history, storage: { 'officekit.dictation.history.retention.v1': JSON.stringify({ enabled: true, days: 30 }) } });
+  await listening(page);
+  const kept = () => page.evaluate(() => JSON.parse(localStorage.getItem('officekit.dictation.history.v1')).map(entry => entry.id));
+  expect(await kept()).toEqual(['fresh', 'due']); // half an hour short of its thirty days
+  await expect(page.locator('#v-start')).toBeVisible(); // no audio page is opened at any point
+
+  await page.clock.fastForward('01:00:05');
+  await expect.poll(kept).toEqual(['fresh']);
+  // The ⌘⌥V panel keeps dictations in memory: it is given the list without the expired one.
+  await expect.poll(async () => ((await calls(page, 'global_panel_set_dictations')).at(-1) || { items: [] }).items.map(item => item.id)).toEqual(['fresh']);
+  expect(problems).toEqual([]);
+});

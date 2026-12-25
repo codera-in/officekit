@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
-import { DICTATION_API, dictationCodeSource } from '../scripts/build-app-ui.mjs';
+import { DICTATION_API, audioCodeSource, dictationCodeSource } from '../scripts/build-app-ui.mjs';
 
 // The dictation gaps recorded in docs/parity/test-migration/node-media-images-dictation.md (Gaps › Dictation, and the
 // two dictation lines under Media, audio and meetings), closed on 2026-12-25. ui/wire/dictation.js runs whole on a
@@ -259,4 +259,66 @@ test('Allow in Settings › Permissions and the audio pages both try the waiting
   assert.deepEqual((await run({ permission: 'undetermined' }, off, on)).done, [], 'not before the microphone is allowed');
   assert.deepEqual((await run({ permission: 'granted' }, on, on)).done, [], 'not for a shortcut that is on');
   assert.deepEqual((await run(null, null, on)).done, [], 'not when this Mac could not be read');
+});
+
+// ── Gap (6): expired transcripts are cleared every hour ──
+// The History statements of ui/wire/audio.js run on 1.0.190's real store (the code the bundle carries).
+function historyPage({ entries, retention, lic = 'active' }) {
+  const { cuts: audioCuts } = audioCodeSource(read('legacy/index.html'), read('assets/officekit-audio-tools.js'), read('assets/officekit-meeting-card.js'));
+  const values = new Map([['officekit.dictation.history.v1', JSON.stringify(entries)]]);
+  if (retention) values.set('officekit.dictation.history.retention.v1', JSON.stringify(retention));
+  const writes = [], calls = [], paints = [], intervals = [];
+  const localStorage = { getItem: key => (values.has(key) ? values.get(key) : null), setItem: (key, value) => { writes.push(key); values.set(key, String(value)); }, removeItem: key => { values.delete(key); } };
+  const statements = [
+    cut('ui/wire/audio.js', /\n  let HS=null; try\{ HS=AC\.history\(window\.localStorage\); \}catch\(_\)\{ HS=null; \}\n/, 'the History store'),
+    cut('ui/wire/audio.js', /\n  const histList=.*\n  const histPolicy=.*\n/, 'histList and histPolicy'),
+    cut('ui/wire/audio.js', /\n  function syncPanel\(\)\{[\s\S]*?\n    Promise\.resolve\(.*\n/, 'syncPanel'),
+    cut('ui/wire/audio.js', /\n  const sweepHistory=.*\n  setInterval\(sweepHistory,60\*60\*1000\);\n/, 'the hourly sweep'),
+  ].join('');
+  vm.runInNewContext(`${audioCuts}\nconst AC={history:storage=>createOfficeKitDictationHistory(storage)};${statements}`, {
+    window: { localStorage }, crypto: { randomUUID: () => 'id' }, A: { hist: {} }, unlocked: () => lic === 'active', paint: () => paints.push('paint'),
+    native: () => async (command, args) => { calls.push([command, plain(args)]); return null; },
+    setInterval: (fn, ms) => { intervals.push([fn, ms]); return intervals.length; },
+  });
+  return { intervals, writes, calls, paints, kept: () => JSON.parse(values.get('officekit.dictation.history.v1')).map(entry => entry.text) };
+}
+const daysAgo = days => new Date(Date.now() - days * 86400000).toISOString();
+const transcripts = () => [
+  { id: 'new', text: 'said this morning', source: 'push-to-talk', createdAt: daysAgo(0.1) },
+  { id: 'old', text: 'said five weeks ago', source: 'push-to-talk', createdAt: daysAgo(35) },
+];
+
+test('expired transcripts leave this Mac within the hour, even while the window stays on another page', async () => {
+  const page = historyPage({ entries: transcripts(), retention: { enabled: true, days: 30 } });
+  assert.deepEqual(page.intervals.map(([, ms]) => ms), [60 * 60 * 1000], 'one timer, every hour (1.0.190)');
+  assert.deepEqual(page.kept(), ['said this morning', 'said five weeks ago'], 'nothing has read History yet, so the old one is still stored');
+  page.intervals[0][0]();
+  await settle();
+  assert.deepEqual(page.kept(), ['said this morning'], 'the hourly read removes what is past its period');
+  // The ⌘⌥V panel holds the transcripts in memory; it is given the list without the expired one.
+  assert.deepEqual(page.calls.map(([command, args]) => [command, args.items.map(item => [item.id, item.text])]), [['global_panel_set_dictations', [['new', 'said this morning']]]]);
+  assert.deepEqual(page.paints, ['paint'], 'an open audio page is redrawn');
+
+  // The next hour, with nothing new to remove, writes nothing.
+  const writes = page.writes.length;
+  page.intervals[0][0]();
+  assert.equal(page.writes.length, writes);
+});
+
+test('the hourly read keeps everything while automatic cleanup is off, and sends nothing on a Mac that is not activated', async () => {
+  const off = historyPage({ entries: transcripts(), retention: { enabled: false, days: 30 } });
+  off.intervals[0][0]();
+  await settle();
+  assert.deepEqual(off.kept(), ['said this morning', 'said five weeks ago']);
+  assert.deepEqual([off.calls, off.paints, off.writes], [[], [], []]);
+
+  const never = historyPage({ entries: transcripts() });
+  never.intervals[0][0]();
+  assert.deepEqual(never.kept(), ['said this morning', 'said five weeks ago'], 'no retention saved means keep');
+
+  const locked = historyPage({ entries: transcripts(), retention: { enabled: true, days: 7 }, lic: 'locked' });
+  locked.intervals[0][0]();
+  await settle();
+  assert.deepEqual(locked.kept(), ['said this morning'], 'the local store is still cleaned');
+  assert.deepEqual(locked.calls, [], 'every native command is paid');
 });

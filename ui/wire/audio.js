@@ -38,6 +38,10 @@ if(OfficeKitData.source==='real'){
   function syncPanel(){ const f=native(); if(!f||!unlocked()) return;
     const items=histList().filter(e=>typeof e.text==='string'&&e.text.trim()).slice(0,50).map(e=>({id:String(e.id),text:e.text,createdAt:Date.parse(e.createdAt)||0}));
     Promise.resolve(f('global_panel_set_dictations',{items})).catch(()=>{}); }
+  // 1.0.190 read History every hour: reading is what removes transcripts past the chosen period, so they leave this Mac
+  // (and the panel's memory) while the window stays on another page. Nothing is read while automatic cleanup is off.
+  const sweepHistory=()=>{ if(!histPolicy().enabled) return; histList(); syncPanel(); paint(); };
+  setInterval(sweepHistory,60*60*1000);
   // Returns the saved entry's id, or false when it could not be saved (1.0.190 saveDictationHistory).
   function saveHistory(text,source,steps,extra){
     try{ if(!HS) throw Error('Transcript history is unavailable in this window.');
