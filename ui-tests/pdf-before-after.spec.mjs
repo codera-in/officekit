@@ -76,13 +76,21 @@ test('Compress offers no copy that is not smaller', async ({ page }) => {
   await expect(page.locator('#dk .dk-h')).toContainText('already as small as it gets', { timeout: 20_000 });
 });
 
+// Stamp the date draws the file's pages and the new ones at every width, and nothing takes them away again. (Text from a
+// PDF, which this test used, reads the file by itself as soon as it is chosen: its answer replaces the pages, and at one
+// column it draws none, so the test passed only when the pages happened to come first.)
 test('The pages show even when a request for them fails once', async ({ page }) => {
-  await open(page, 'pdf_text_extract');
-  let asked = 0; // WebKit now and then sends a just-picked file empty: the first page is read, then the request for all of them fails
-  await page.route('**/api/pdf/page-thumbnails', r => ++asked === 2 ? r.fulfill({ status: 422, contentType: 'application/json', body: '{"detail":"The PDF file is invalid."}' }) : r.fallback());
+  await open(page, 'pdf_date_stamp');
+  let asked = 0, refused = 0; // WebKit now and then sends a just-picked file empty: one request for the pages is refused as an unreadable PDF
+  await page.route('**/api/pdf/page-thumbnails', r => ++asked === 2 ? (refused++, r.fulfill({ status: 422, contentType: 'application/json', body: '{"detail":"The PDF file is invalid."}' })) : r.fallback());
   const fc = page.waitForEvent('filechooser'); await page.locator('#v-tool [data-tact="choose"]').first().click(); await (await fc).setFiles(pdf('book.pdf', pages));
-  await expect.poll(() => asked, { timeout: 20_000 }).toBeGreaterThan(2);
-  await expect(page.locator('#dk img').first()).toBeVisible();
+  // Before and After are offered only once both the file's pages and the new pages have been read.
+  await expect(page.locator('#dk .dk-h [data-dk]')).toHaveText(['Before', 'After'], { timeout: 20_000 });
+  await expect(page.locator('#dk img')).toHaveCount(3); await expect(page.locator('#dk img').first()).toHaveAttribute('alt', 'New page 1');
+  await page.locator('#dk [data-dk="before"]').click();
+  await expect(page.locator('#dk img')).toHaveCount(3); await expect(page.locator('#dk img').first()).toHaveAttribute('alt', 'Page 1');
+  expect(refused).toBe(1); expect(asked).toBeGreaterThan(2); // the refused request was asked again
+  await expect(page.locator('#dk .dk-h [role=status]')).toContainText('book'); // and no error took the place of the new file's name
 });
 
 test('Merge says which file each page came from, before and after', async ({ page }) => {
