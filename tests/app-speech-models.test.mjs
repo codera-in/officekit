@@ -101,15 +101,16 @@ function modelRows(model) {
 const text = html => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
 const options = html => [...html.matchAll(/<option value="([^"]+)"[^>]*>([^<]*)<\/option>/g)].map(m => [m[1], m[2]]);
 
-test('Recommended: Parakeet Unified in the Settings list; setup still recommends and preselects Parakeet v3', () => {
+test('Recommended: no model in the Settings list; setup still recommends and preselects Parakeet v3, the one recommended model', () => {
   const opts = Object.fromEntries(options(modelRows({ model_id: 'parakeet_v3', state: 'ready' })));
-  assert.equal(opts.parakeet_unified_en, 'Parakeet Unified · 709 MB · Recommended');
-  assert.deepEqual(Object.keys(opts).filter(id => /Recommended/.test(opts[id])), ['parakeet_unified_en']);
+  assert.equal(opts.parakeet_unified_en, 'Parakeet Unified · 709 MB');
+  assert.deepEqual(Object.keys(opts).filter(id => /Recommended/.test(opts[id])), [], 'the Settings list marks no model Recommended (owner decision, 2026-12-25)');
   assert.equal(opts.sensevoice_small, 'SenseVoice · 240 MB');
   assert.equal(opts.nemotron_3_5_asr, 'Nemotron 3.5 · 665 MB');
   assert.equal(opts.parakeet_v3, 'Parakeet v3 · 560 MB', 'the rows that were there read as before');
   const setup = { MODELS: setupModels() };
-  assert.deepEqual(setup.MODELS.filter(m => m.recommended).map(m => m.id), ['parakeet_unified_en']);
+  assert.deepEqual(setup.MODELS.filter(m => 'recommended' in m).map(m => m.id), [], 'no model row carries a Recommended flag');
+  assert.doesNotMatch(read('ui/wire/settings.js'), /Recommended'\s*:\s*''\}<\/option>/, 'the Settings menu has no Recommended tag to draw');
   // First-run setup is unchanged: the note of Parakeet v3 says Recommended, and v3 is the row chosen on open.
   assert.deepEqual(setup.MODELS.filter(m => /Recommended/.test(m.note)).map(m => m.id), ['parakeet_v3']);
   assert.match(read('assets/officekit-setup.js'), /const DEFAULT_MODEL = 'parakeet_v3';/);

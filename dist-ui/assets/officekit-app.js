@@ -19089,8 +19089,7 @@ const g={document:{...doc,readyState:'loading'},addEventListener(){},location:{s
   const MODELS = [
     { id: 'parakeet_v3', label: 'Parakeet v3', size: '560 MB', note: 'Recommended · 25 European languages · fastest to download' },
     { id: 'parakeet_v2', label: 'Parakeet v2', size: '', note: 'English only' },
-    // recommended: the tag the Settings list shows. First-run setup still recommends and preselects Parakeet v3.
-    { id: 'parakeet_unified_en', label: 'Parakeet Unified', size: '709 MB', note: 'English', recommended: true },
+    { id: 'parakeet_unified_en', label: 'Parakeet Unified', size: '709 MB', note: 'English' },
     { id: 'qwen3_asr', label: 'Qwen3 ASR 0.6B', size: '', note: 'Wider language coverage' },
     { id: 'sensevoice_small', label: 'SenseVoice', size: '240 MB', note: 'Chinese, Japanese, Korean' },
     { id: 'nemotron_3_5_asr', label: 'Nemotron 3.5', size: '665 MB', note: 'Multilingual' },
@@ -54883,7 +54882,7 @@ if(OfficeKitData.source==='real'){
     const lib=inst.length?`<div class="ssub">Downloaded models · ${speech.length} ${speech.length===1?'model':'models'} · ${mb(inst.reduce((s,x)=>s+(Number(x.size_bytes)||0),0))}</div>${inst.map(x=>`<div class="srow pitem"><span class="pic">${ico('mic')}</span><span class="t"><b>${esc(x.model)} · ${mb(x.size_bytes)}</b><span>${x.removable===false?'Removed with the last Parakeet model':x.model_id===id?'In use':''}</span></span>${x.removable===false?'':`<a class="link red" data-sk="dict.rmmodel" data-id="${esc(x.model_id)}">Remove model</a>`}</div>`).join('')}<p class="snote">Removing a model only frees its local model files. Saved transcripts stay on this Mac.</p>`
       :SR.invErr?`<p class="snote ps-warn" role="alert">${esc(SR.invErr)} <a class="link acc" data-sk="dict.inv">Retry model list</a></p>`:'';
     const wait=PG_WAIT[id]||'', line=SR.modelMsg||(busy?`${sum.text} It keeps going if you leave this page.${wait?' '+wait:''}`:m.state==='failed'?m.message||'':'');
-    return `<div class="srow"><span class="t"><b>Speech model</b><span>${esc(info[0])}.${info[1]?' '+esc(info[1]):''}</span></span>${chip}<select aria-label="Speech model" data-sk="dict.model" ${busy||m.state==='unsupported'?'disabled':''}>${SU.MODELS.map(x=>`<option value="${esc(x.id)}" ${x.id===id?'selected':''}>${esc(x.label)}${x.size?' · '+esc(x.size):''}${x.recommended?' · Recommended':''}</option>`).join('')}</select></div>
+    return `<div class="srow"><span class="t"><b>Speech model</b><span>${esc(info[0])}.${info[1]?' '+esc(info[1]):''}</span></span>${chip}<select aria-label="Speech model" data-sk="dict.model" ${busy||m.state==='unsupported'?'disabled':''}>${SU.MODELS.map(x=>`<option value="${esc(x.id)}" ${x.id===id?'selected':''}>${esc(x.label)}${x.size?' · '+esc(x.size):''}</option>`).join('')}</select></div>
       ${busy?`<div class="srow ps-dl"><div class="prog" role="progressbar" aria-label="Speech model download" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${sum.fraction||0}"><i style="width:${sum.fraction||0}%"></i></div><span class="faint">${esc(sum.text)}</span></div>`:''}
       ${!sum.ready&&!busy&&m.state&&m.state!=='unsupported'&&m.state!=='error'?`<div class="srow"><span class="t"><b>${m.state==='failed'?'The download did not finish. Try Download again.':'This model is not on this Mac yet'}</b><span>${esc(info[2])}</span></span><a class="link acc" data-sk="dict.download">Download</a></div>`:''}
       ${line?`<p class="snote${m.state==='failed'||SR.modelErr?' ps-warn':''}" role="status">${esc(line)}</p>`:''}

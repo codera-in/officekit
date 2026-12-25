@@ -25,7 +25,7 @@ const NATIVE = {
   raw_audio_status: { count: 0, bytes: 0 },
 };
 const MODELS = [
-  ['parakeet_unified_en', 'Parakeet Unified', 'Parakeet Unified · 709 MB · Recommended', 'English.', 'About 709 MB on disk after setup, including a 100 MB dictionary model · Apple Silicon. Model: NVIDIA Parakeet Unified English 0.6B, converted to Core ML by FluidInference. Licensed by NVIDIA Corporation under the NVIDIA Open Model License (nvidia.com/en-us/agreements/enterprise-software/nvidia-open-model-license). Quality varies'],
+  ['parakeet_unified_en', 'Parakeet Unified', 'Parakeet Unified · 709 MB','English.', 'About 709 MB on disk after setup, including a 100 MB dictionary model · Apple Silicon. Model: NVIDIA Parakeet Unified English 0.6B, converted to Core ML by FluidInference. Licensed by NVIDIA Corporation under the NVIDIA Open Model License (nvidia.com/en-us/agreements/enterprise-software/nvidia-open-model-license). Quality varies'],
   ['sensevoice_small', 'SenseVoice', 'SenseVoice · 240 MB', 'Mandarin, Cantonese, English, Japanese and Korean.', 'Model: SenseVoiceSmall by FunAudioLLM / FunASR, Alibaba Group (huggingface.co/FunAudioLLM/SenseVoiceSmall), converted to Core ML by FluidInference. License: FunASR Model Open Source License Agreement v1.1. Quality varies'],
   ['nemotron_3_5_asr', 'Nemotron 3.5', 'Nemotron 3.5 · 665 MB', '28 languages.', 'Model: Nemotron 3.5 ASR Streaming 0.6b by NVIDIA Corporation, converted to Core ML by FluidInference. License: OpenMDW-1.1 (openmdw.ai/license/1-1). Quality varies'],
 ];
@@ -45,8 +45,8 @@ test('Settings lists the three new models after the shell\'s order, and choosing
   const p = pane(page), model = p.locator('[data-sk="dict.model"]');
   await expect(model).toHaveValue('whisper_small');
   expect(await values(model)).toEqual(['parakeet_v3', 'parakeet_v2', 'parakeet_unified_en', 'qwen3_asr', 'sensevoice_small', 'nemotron_3_5_asr', 'whisper_base', 'whisper_small', 'whisper_medium', 'whisper_large_v3', 'whisper_large_v3_turbo']);
-  // Recommended is Parakeet Unified's alone; the rows that were there read as before.
-  expect(await model.locator('option').evaluateAll(list => list.map(o => o.textContent).filter(t => /Recommended/.test(t)))).toEqual(['Parakeet Unified · 709 MB · Recommended']);
+  // No model is marked Recommended here (Parakeet v3 is the one recommended model, in setup); the rows that were there read as before.
+  expect(await model.locator('option').evaluateAll(list => list.map(o => o.textContent).filter(t => /Recommended/.test(t)))).toEqual([]);
   await expect(model.locator('option[value="parakeet_v3"]')).toHaveText('Parakeet v3 · 560 MB');
   for (const [id, label, option, languages, credit] of MODELS) {
     await expect(model.locator(`option[value="${id}"]`)).toHaveText(option);

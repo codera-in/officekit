@@ -79,8 +79,7 @@
   const MODELS = [
     { id: 'parakeet_v3', label: 'Parakeet v3', size: '560 MB', note: 'Recommended · 25 European languages · fastest to download' },
     { id: 'parakeet_v2', label: 'Parakeet v2', size: '', note: 'English only' },
-    // recommended: the tag the Settings list shows. First-run setup still recommends and preselects Parakeet v3.
-    { id: 'parakeet_unified_en', label: 'Parakeet Unified', size: '709 MB', note: 'English', recommended: true },
+    { id: 'parakeet_unified_en', label: 'Parakeet Unified', size: '709 MB', note: 'English' },
     { id: 'qwen3_asr', label: 'Qwen3 ASR 0.6B', size: '', note: 'Wider language coverage' },
     { id: 'sensevoice_small', label: 'SenseVoice', size: '240 MB', note: 'Chinese, Japanese, Korean' },
     { id: 'nemotron_3_5_asr', label: 'Nemotron 3.5', size: '665 MB', note: 'Multilingual' },
