@@ -116,3 +116,57 @@ test('Buy now follows the state: offered when locked, expired, revoked or remove
   beta.run('PG.lic.noBuy=true');
   assert.equal(beta.run('pgBuys()'), false);
 });
+
+/* ── a licence check that never answers (legacy locked-app-ui "a tap while checking opens the modal when the result is
+   locked, and when the check never finishes"; 1.0.190 waited 5 s, re-reading every 250 ms) ── */
+
+// The page's timers are held by the stand-in page: one step runs what is due within a re-read interval.
+const step = async app => { app.runTimers(250); await app.tick(); };
+
+test('a licence check that never answers does not leave a press waiting for ever: after 5 s the Activate page opens and names what was asked for', async () => {
+  for (const [how, license_state] of [['the shell keeps answering checking', 'checking'], ['the read never answers', () => new Promise(() => {})]]) {
+    const app = await open({ native: { license_state } });
+    assert.equal(app.run('st.lic'), 'checking', how);
+    let went = 0; app.page.__went = () => { went++; };
+    const reads = app.sent('license_state').length;
+    assert.equal(app.run("gate('Merge PDFs','pdf',()=>window.__went())"), false, how);
+    // For 19 re-reads (4.75 s) the press waits, as it does today.
+    for (let i = 0; i < 19; i++) await step(app);
+    assert.notEqual(app.run('st.view'), 'activate', `${how}: still waiting just before 5 s`);
+    if (license_state === 'checking') assert.equal(app.sent('license_state').length, reads + 19, 'the state was read again each quarter second');
+    await step(app);
+    assert.equal(app.run('st.view'), 'activate', `${how}: the Activate page opens at 5 s`);
+    assert.match(app.el('#v-activate').innerHTML, /Merge PDFs opens as soon as you’re done\./);
+    // It fails closed: nothing went ahead, the state is still unknown, and a paid action is still held.
+    assert.equal(went, 0, how);
+    assert.equal(app.run('st.lic'), 'checking');
+    assert.equal(app.run('canRun(BYID.pdf_merge)'), false);
+    assert.equal(app.run("gate('Merge PDFs','pdf',()=>window.__went())"), false);
+    assert.equal(went, 0);
+    assert.match(app.el('#v-activate').innerHTML, /<span data-pg-buy hidden>/, 'and no Buy now while the state is unknown');
+    // The wait is over: nothing is read on a quarter-second timer any more.
+    const after = app.sent('license_state').length;
+    app.run("nav({view:'start'})");
+    assert.equal(app.run('st.awaitLic'), true, 'the second press waits again');
+    for (let i = 0; i < 25; i++) await step(app);
+    assert.equal(app.run('st.view'), 'activate', 'and it too ends at the Activate page');
+    assert.ok(app.sent('license_state').length <= after + 19);
+  }
+});
+
+test('an answer that comes during the wait is followed at once, and the wait ends with it', async () => {
+  for (const [answer, proceeds] of [['active', true], ['locked', false]]) {
+    const app = await open({ native: { license_state: 'checking' } });
+    let went = 0; app.page.__went = () => { went++; };
+    app.run("gate('Merge PDFs','pdf',()=>window.__went())");
+    for (let i = 0; i < 6; i++) await step(app);
+    assert.notEqual(app.run('st.view'), 'activate');
+    app.answers.license_state = answer;
+    await step(app); await app.settle();
+    assert.equal(app.run('st.lic'), answer, 'the next quarter-second read finds it');
+    assert.equal(went, proceeds ? 1 : 0);
+    assert.equal(app.run('st.view') === 'activate', !proceeds);
+    // Nothing is left behind to open the Activate page later.
+    if (proceeds) { for (let i = 0; i < 25; i++) await step(app); assert.notEqual(app.run('st.view'), 'activate'); assert.equal(went, 1); }
+  }
+});

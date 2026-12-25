@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { routeAuthenticatedApi } from './authenticated-app.mjs';
 import { buttonCount } from './catalogue-real.mjs';
@@ -81,3 +82,35 @@ test('while the licence is being checked the licence details offer no Buy now; i
   await expect(sheet.locator('[data-act="buy"]')).toHaveCount(0);
   expect(problems).toEqual([]);
 });
+
+const PDF = await readFile(new URL('../tests/fixtures/pdf-protect-source.pdf', import.meta.url));
+const twoPdfs = ['a.pdf', 'b.pdf'].map(name => ({ name, mimeType: 'application/pdf', buffer: PDF }));
+async function chooseTwoPdfs(page) {
+  const chooser = page.waitForEvent('filechooser');
+  await page.locator('#v-tool [data-tact="choose"]').click();
+  await (await chooser).setFiles(twoPdfs);
+  await expect(page.locator('#v-tool .frow')).toHaveCount(2);
+}
+
+for (const [how, options] of [['the shell keeps answering checking', {}], ['the shell never answers', { hang: true }]]) {
+  test(`a licence check that never finishes (${how}): a press waits about 5 s, then the Activate page opens and nothing paid ran`, async ({ page }) => {
+    const { problems, writes } = await start(page, 'checking', options);
+    await expect(notice(page)).toHaveText('Checking your license.');
+    await goTool(page, 'pdf_merge');
+    await chooseTwoPdfs(page);
+    const pressed = Date.now();
+    await page.locator('#b-act').click();
+    // It waits first: no Activate page straight away.
+    await page.waitForTimeout(1500);
+    await expect(activatePage(page)).toBeHidden();
+    // …and then answers the press instead of waiting for ever.
+    await expect(activatePage(page)).toBeVisible({ timeout: 9000 });
+    expect(Date.now() - pressed).toBeGreaterThanOrEqual(4500);
+    await expect(activatePage(page).locator('.unlockfor')).toContainText('Merge PDFs');
+    await expect(activatePage(page).locator('#a-email')).toBeVisible();
+    await expect(activatePage(page).locator('[data-act="buy"]')).toBeHidden();
+    expect(await buttonCount(page)).toBe(1);
+    expect(writes).toEqual([]); // the merge never reached the local API
+    expect(problems).toEqual([]);
+  });
+}

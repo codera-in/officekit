@@ -44,6 +44,24 @@ if(OfficeKitData.source==='real'){
   const follower={read:licRead};
   // A paid request the API or the shell refuses for want of a licence: the state is read again at once (1.0.190).
   OfficeKitLicence.watchRefusals(()=>{ licRead().catch(()=>{}); });
+  /* A press made while the check runs waits for the answer (activate() in core.js, settleLic above), but not for ever:
+     as 1.0.190 did (officekitSettleLicenseState), the state is read again every 250 ms for 5 s, and a check that still
+     has not answered ends at the Activate page. That fails closed: nothing paid starts, the state stays 'checking',
+     and the user gets an answer and a way to activate. */
+  const LIC_WAIT_MS=5000, LIC_RETRY_MS=250;
+  let licWaiting=false;
+  const activate_wait=activate;
+  activate=function(){
+    activate_wait.apply(this,arguments);
+    if(!st.awaitLic||licWaiting) return;
+    licWaiting=true; let left=LIC_WAIT_MS/LIC_RETRY_MS;
+    (function again(){ setTimeout(()=>{
+      if(st.lic!=='checking'||!st.awaitLic){ licWaiting=false; return; } // the answer came: settleLic carried the press on
+      if(--left>0){ licRead().catch(()=>{}); return again(); }
+      licWaiting=false; st.awaitLic=false;
+      if(st.view!=='activate') nav({view:'activate'}); // never over a form already being filled in
+    },LIC_RETRY_MS); })();
+  };
 
   /* The notice: 1.0.190's amber strip in an active licence's last week, from the licence record; else the prototype's. */
   const notice0=notice;
