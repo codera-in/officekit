@@ -1,5 +1,5 @@
 ---
-version: 1.2.1
+version: 1.3.0
 ---
 
 # Reviewer persona rules (read by se-code-reviewer)
@@ -54,3 +54,6 @@ version: 1.2.1
      would have caught it.
    The description of the pull request names the entries. Without them the review
    is not closed.
+9. **A key or action that can lose typed input** (Escape, Back, a re-render).
+   Decide from what is in the fields, not from where focus is, and test it with
+   focus both in a field and on a control.
