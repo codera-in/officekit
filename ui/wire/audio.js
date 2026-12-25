@@ -580,7 +580,14 @@ if(OfficeKitData.source==='real'){
     return `<div class="co-nums"><div><h3>Pace</h3><p class="co-n"><b>${pace===null?'—':pace}</b> words a minute</p>${pace===null?'<p class="co-s">Not enough speech to measure</p>':`<div class="co-scale" role="img" aria-label="${pace} words a minute. Your range is ${min} to ${max}."><i class="co-band" style="left:${x(min)};right:calc(100% - ${x(max)})"></i><i class="co-mark" style="left:${x(pace)}"></i><span style="left:${x(min)}">${min}</span><span style="left:${x(max)}">${max}</span></div><p class="co-s" data-ok="${pace>=min&&pace<=max?1:0}">${where}</p>`}</div>
       <div><h3>Filler words</h3><p class="co-n"><b>${rate===null?n:rate.toFixed(1)}</b> ${rate===null?'in all':'in every 100 words'}</p>${rate===null?'':`<div class="co-dots" role="img" aria-label="${n} filler words in ${s.recognizedWords} words">${Array.from({length:100},(_,i)=>`<i${i<on?' class="on"':''}></i>`).join('')}</div>`}<p class="co-s">${moved||(n?`${n} in ${Number(s.recognizedWords).toLocaleString()} words`:'None')}</p></div></div>`;
   }
+  /* What the person wrote during a meeting is kept for a week (1.0.190 readDrafts). Reading the list deletes the drafts
+     that are older, so it is read as Meeting Notes opens, as 1.0.190 did: an old draft does not wait on this Mac for the
+     next recording. */
+  function tidyDrafts(){
+    try{ AU.readDrafts(); }catch(_){ /* the drafts stay; the page opens */ }
+  }
   BESPOKE['meeting-notes']=(spec,v,t)=>{
+    tidyDrafts();
     const ts=tstate(spec); ts.tab=ts.tab||'Record'; const V=A.meeting, paid=canRun(t);
     const given=handedFile(t.id); if(given&&!(V.result&&V.result.notesState==='making')){ ts.tab='Import a recording'; V.result=null; V.msg=''; }
     const draw=()=>{
