@@ -98,12 +98,14 @@ if(OfficeKitData.source==='real'){
   }
 
   /* ── the window's drop target: on while Prepare is on screen and nothing runs (1.0.190 enableMediaDrop) ── */
+  // macOS AppKit and GTK report logical points; Windows WebView2 uses physical client pixels (1.0.190 syncEnabled).
+  const dropScale=()=>/Win/i.test(`${navigator.platform||''} ${navigator.userAgent||''}`)?(window.devicePixelRatio||1):1;
   function syncDrop(){
     const f=nativeInvoke(); if(!f||!unlocked()) return;
-    const box=here()&&R.tab==='Prepare'&&!R.running&&$('#v-tool .mt'), r=box&&box.getBoundingClientRect();
-    const want=r?[Math.round(r.left),Math.round(r.top),Math.round(r.width),Math.round(r.height)].join():'';
+    const box=here()&&R.tab==='Prepare'&&!R.running&&$('#v-tool .mt'), r=box&&box.getBoundingClientRect(), s=dropScale();
+    const want=r?[Math.round(r.left),Math.round(r.top),Math.round(r.width),Math.round(r.height),s].join():'';
     if(want===R.dropOn) return; R.dropOn=want;
-    Promise.resolve(f('media_toolkit_drop_set_enabled',{enabled:!!r,x:r?r.left:null,y:r?r.top:null,width:r?r.width:null,height:r?r.height:null,targets:[]})).catch(()=>{});
+    Promise.resolve(f('media_toolkit_drop_set_enabled',{enabled:!!r,x:r?r.left*s:null,y:r?r.top*s:null,width:r?r.width*s:null,height:r?r.height*s:null,targets:[]})).catch(()=>{});
   }
   window.addEventListener('resize',()=>{ if(R.dropOn) { R.dropOn=null; syncDrop(); } });
 
