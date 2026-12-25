@@ -51680,9 +51680,9 @@ if(OfficeKitData.source==='real'){
   /* ── the operation on screen: a task per kind, its settings remembered per kind (1.0.190 kindDrafts) ── */
   const startOptions=id=>clone(R.defaults[id]||MC.defaults[id]||{});
   function remember(){ if(R.opId) R.drafts[R.kind]={opId:R.opId,options:clone(R.options)}; }
-  function setOp(id,fresh){ if(!fresh) remember(); R.opId=id; const d=R.drafts[R.kind]; R.options=d&&d.opId===id?clone(d.options):startOptions(id); R.finished=false; }
+  function setOp(id,fresh){ if(!fresh) remember(); R.opId=id; const d=R.drafts[R.kind]; R.options=d&&d.opId===id?clone(d.options):startOptions(id); R.finished=false; R.jsonBad=false; }
   function selectKind(kind,fresh){
-    if(!fresh) remember(); R.kind=kind; const d=R.drafts[kind], o=d&&op(d.opId);
+    if(!fresh) remember(); R.kind=kind; R.jsonBad=false; const d=R.drafts[kind], o=d&&op(d.opId);
     if(o&&o.available){ R.opId=d.opId; R.options=clone(d.options); return; }
     const first=M.firstAvailable(R.caps,kind); R.opId=first?first.id:''; R.options=first?startOptions(first.id):{};
   }
@@ -51849,6 +51849,7 @@ if(OfficeKitData.source==='real'){
   }
   async function run({retryFileId=null}={}){
     const o=op(R.opId); if(R.running||!o||(!R.files.length&&!R.link&&!R.staged)) return;
+    if(R.jsonBad){ say('Operation settings must be a valid JSON object.','bad'); return; }
     const why=M.problem(MC,R.opId,R.options); if(why){ say('Correct the highlighted operation settings before preparing files.','bad'); return; }
     remember();
     const files=R.files.filter(f=>retryFileId?f.id===retryFileId:f.checked!==false);
@@ -52076,13 +52077,28 @@ if(OfficeKitData.source==='real'){
       ${variants.length>1?`<div class="fields" style="margin-top:10px">${fiF.seg('variant',`${cur.title} type`,variants.map(id=>MC.variantLabels[id]||id),MC.variantLabels[R.opId]||R.opId)}</div>`:''}
       ${R.caps?'':R.capsErr?`<p class="fi-chk" data-tone="bad" style="margin-top:10px">${esc(R.capsErr)}</p>`:'<p class="faint" style="font-size:12.5px;margin-top:10px">Loading operation availability…</p>'}</div>`;
   }
+  /* The settings are shown twice, as fields and as JSON under Advanced settings (1.0.190 syncSettingsFromForm and
+     renderSettings): a field that changes is in the box at once, the box edited is in the fields at once, and a box that
+     is not a JSON object shows no fields and sends nothing. So what is on screen is what the job gets. */
+  const jsonShown=()=>R.jsonBad?R.jsonText:JSON.stringify(R.options,null,1);
+  const settingsProblem=opId=>R.jsonBad?'Operation settings must be a valid JSON object.':M.problem(MC,opId,R.options);
+  function jsonEdited(text){
+    let o=null; try{ o=JSON.parse(text); }catch(_){ o=null; }
+    if(!o||typeof o!=='object'||Array.isArray(o)){ R.jsonBad=true; R.jsonText=text; return; }
+    R.options=o; R.jsonBad=false; R.status=''; R.finished=false;
+  }
+  function fieldsHTML(){
+    const o=op(R.opId); if(!o) return '';
+    if(R.jsonBad) return fiErr(settingsProblem(R.opId));
+    const keys=Object.keys(R.options), w=M.warningFor(R.opId), err=settingsProblem(R.opId), logo=/watermark-overlay$/.test(R.opId);
+    const logoF=logo?`<div class="fld fi-wide"><span class="lbl">Logo</span>${R.watermark?`<span style="font-size:13px">${esc(R.wmMsg)} · <a class="link" data-fi="nologo">Clear logo</a></span>`:`<span><a class="link acc" data-fi="logo">Choose logo…</a> <span class="faint" style="font-size:12px">PNG, JPEG or WebP up to 5 MB</span></span>`}${R.wmMsg&&!R.watermark?`<div class="help"${R.wmBad?' data-tone="bad"':''}>${esc(R.wmMsg)}</div>`:!R.watermark?'<div class="help">No logo selected. Choose one before preparing a watermark copy.</div>':''}</div>`:'';
+    return `${keys.length||logo?`<div class="fields">${keys.map(k=>field(k,R.options[k])).join('')}${logoF}</div>`:'<p class="faint" style="font-size:13px">No settings for this task.</p>'}
+      ${w?`<div class="${w.strong?'mt-warn':'rnote'}" role="note"${w.strong?'':' style="border-radius:10px;margin-top:10px"'}>${esc(w.text)}</div>`:''}${M.helpFor(R.opId)&&!keys.includes('preserveMetadata')?`<p class="help" style="margin-top:8px;font-size:12.5px;color:var(--ink-3)">${esc(M.helpFor(R.opId))}</p>`:''}${o.available?'':fiErr(o.reason||'No local adapter is available.')}${fiErr(err)}`;
+  }
   function settingsHTML(){
     const o=op(R.opId); if(!o) return '';
-    const keys=Object.keys(R.options), w=M.warningFor(R.opId), err=M.problem(MC,R.opId,R.options), logo=/watermark-overlay$/.test(R.opId);
-    const logoF=logo?`<div class="fld fi-wide"><span class="lbl">Logo</span>${R.watermark?`<span style="font-size:13px">${esc(R.wmMsg)} · <a class="link" data-fi="nologo">Clear logo</a></span>`:`<span><a class="link acc" data-fi="logo">Choose logo…</a> <span class="faint" style="font-size:12px">PNG, JPEG or WebP up to 5 MB</span></span>`}${R.wmMsg&&!R.watermark?`<div class="help"${R.wmBad?' data-tone="bad"':''}>${esc(R.wmMsg)}</div>`:!R.watermark?'<div class="help">No logo selected. Choose one before preparing a watermark copy.</div>':''}</div>`:'';
-    return `<div class="card"><h2>Settings</h2>${keys.length||logo?`<div class="fields">${keys.map(k=>field(k,R.options[k])).join('')}${logoF}</div>`:'<p class="faint" style="font-size:13px">No settings for this task.</p>'}
-      ${w?`<div class="${w.strong?'mt-warn':'rnote'}" role="note"${w.strong?'':' style="border-radius:10px;margin-top:10px"'}>${esc(w.text)}</div>`:''}${M.helpFor(R.opId)&&!keys.includes('preserveMetadata')?`<p class="help" style="margin-top:8px;font-size:12.5px;color:var(--ink-3)">${esc(M.helpFor(R.opId))}</p>`:''}${o.available?'':fiErr(o.reason||'No local adapter is available.')}${fiErr(err)}
-      <details class="mt-adv"${R.adv?' open':''}><summary data-fi="adv">Advanced settings</summary><p class="help">The same settings as JSON. Edits here update the fields above.</p><textarea class="ta mono" data-fiin="json" spellcheck="false" style="min-height:90px" aria-label="Operation settings as JSON">${esc(JSON.stringify(R.options,null,1))}</textarea></details>
+    return `<div class="card"><h2>Settings</h2><div data-mt="fields">${fieldsHTML()}</div>
+      <details class="mt-adv"${R.adv?' open':''}><summary data-fi="adv">Advanced settings</summary><p class="help">The same settings as JSON. Edits here update the fields above.</p><textarea class="ta mono" data-fiin="json" spellcheck="false" style="min-height:90px" aria-label="Operation settings as JSON">${esc(jsonShown())}</textarea></details>
       <p style="margin-top:10px;font-size:13px"><a class="link${o.available?'':' fi-dim'}" data-fi="def">Use these settings next time</a>${R.defaults[R.opId]?' <span class="chip-n">Saved</span>':''}</p></div>`;
   }
   function linkHTML(){
@@ -52208,9 +52224,9 @@ if(OfficeKitData.source==='real'){
         if(missing) btns.push({l:`Retry ${(R.files.find(f=>f.id===missing.fileId)||missing).name}`,fn:paidOr(t,t.n,()=>run({retryFileId:missing.fileId}))});
         if(n) btns.push({l:n>1?`Download ${n} ${many}`:`Download ${noun}`,p:1,kc:['⌘','↩'],fn:paidOr(t,t.n,()=>save(savable(),false))});
         return ownBar(st0,btns,R.tone==='ok'?'ok':R.tone==='bad'?'bad':''); }
-      const err=R.caps?M.problem(MC,R.opId,R.options):'', o=op(R.opId), total=checked().length+(R.link?1:0)+(R.staged?1:0);
+      const err=R.caps?settingsProblem(R.opId):'', o=op(R.opId), total=checked().length+(R.link?1:0)+(R.staged?1:0);
       const kinds=[...new Set(checked().map(kindOfFile))], lbl=M.runLabel(MC,total,kinds.length?kinds:[R.kind],kinds.length>1?kinds.map(k=>k===R.kind?R.opId:(R.drafts[k]||{}).opId||(M.firstAvailable(R.caps,k)||{}).id):R.opId);
-      ownBar(err?esc('Correct the highlighted operation settings before preparing files.'):st0||(total?esc(`${total} ready · originals are never changed`):'Choose files to begin'),
+      ownBar(err?esc(R.jsonBad?err:'Correct the highlighted operation settings before preparing files.'):st0||(total?esc(`${total} ready · originals are never changed`):'Choose files to begin'),
         [{l:lbl,p:1,kc:['⌘','↩'],dis:!total||!!err||!o||!o.available,fn:paidOr(t,t.n,()=>run())}],err||R.tone==='bad'?'bad':R.tone==='ok'?'ok':''); };
     R.draw=draw;
     fiWire(v,spec,{draw,
@@ -52225,7 +52241,7 @@ if(OfficeKitData.source==='real'){
         if(val==='!') val=!R.options[key];
         else if(key==='quality'&&typeof tpl==='string') val=String(val).toLowerCase();
         else val=M.fromField(key,val,tpl);
-        R.options[key]=val; R.finished=false; R.status=''; bar(); },
+        R.options[key]=val; R.finished=false; R.status=''; const box=$('[data-fiin="json"]',v); if(box) box.value=jsonShown(); bar(); },
       act:(k,el)=>{ const i=+(el&&el.dataset.ix);
         const go={
           tab:()=>{ R.tab=el.dataset.t; if(R.tab!=='Prepare'&&canRun(t)) autoLoad(); },
@@ -52247,7 +52263,7 @@ if(OfficeKitData.source==='real'){
           nologo:()=>{ clearLogo().catch(e=>{ R.wmMsg=e.message; R.wmBad=true; }).then(draw); return 'async'; },
           adv:()=>{ R.adv=!R.adv; },
           def:()=>{ storeDefault(); return 'async'; },
-          usedef:()=>{ const id=el.dataset.o, o=op(id); if(!o||!o.available) return; const k=id.split('-')[0]; delete R.drafts[k]; R.kind=k; R.opId=id; R.options=startOptions(id); R.tab='Prepare'; },
+          usedef:()=>{ const id=el.dataset.o, o=op(id); if(!o||!o.available) return; const k=id.split('-')[0]; delete R.drafts[k]; R.kind=k; R.opId=id; R.options=startOptions(id); R.jsonBad=false; R.tab='Prepare'; },
           cleardef:()=>{ clearDefaults(); return 'async'; },
           save1:()=>{ const x=R.items.find(y=>y.artifactId===el.dataset.a); if(x) paidOr(t,t.n,()=>save([x],true))(); return 'async'; },
           retry:()=>{ paidOr(t,t.n,()=>run({retryFileId:el.dataset.f}))(); return 'async'; },
@@ -52256,10 +52272,10 @@ if(OfficeKitData.source==='real'){
           pg:()=>{ turnPage(el); return 'async'; },
         }[k];
         if(k==='input:url'){ R.url=el.value; return; }
-        if(k==='input:json'){ try{ const o=JSON.parse(el.value); if(!o||typeof o!=='object'||Array.isArray(o)) throw 0; R.options=o; R.status=''; }catch(_){ R.status='Operation settings must be a valid JSON object.'; R.tone='bad'; } return bar(); }
+        if(k==='input:json'){ jsonEdited(el.value); const part=$('[data-mt="fields"]',v); if(part){ part.innerHTML=fieldsHTML(); hydrate(part); } return bar(); }
         if(go&&go()!=='async') draw(); }});
     // Number fields update on input without a redraw (focus and the bar's buttons stay put); a change re-checks them.
-    v.onchange=(o=>e=>{ if(e.target.type==='number'){ const err=M.problem(MC,R.opId,R.options); const box=$('.card .errline',v); if(!!err!==!!box) draw(); else if(box) $('span',box).textContent=err; return; } o(e); })(v.onchange);
+    v.onchange=(o=>e=>{ if(e.target.type==='number'){ const err=settingsProblem(R.opId); const box=$('.card .errline',v); if(!!err!==!!box) draw(); else if(box) $('span',box).textContent=err; return; } o(e); })(v.onchange);
     // A picture opens in the viewer on a double-click, or on Return or Space when it has the focus.
     v.ondblclick=e=>{ const a=e.target.closest('[data-view]'); if(a) openViewer(a.dataset.view); };
     v.onkeydown=(o=>e=>{ if((e.key==='Enter'||e.key===' ')&&!e.metaKey&&!e.ctrlKey&&!e.altKey&&e.target.matches('[data-view]')){ e.preventDefault(); return openViewer(e.target.dataset.view); } o(e); })(v.onkeydown);
@@ -52269,6 +52285,7 @@ if(OfficeKitData.source==='real'){
 
   async function storeDefault(){
     const o=op(R.opId); if(!o||!o.available) return;
+    if(R.jsonBad){ toast('Operation settings must be a valid JSON object.'); return; }
     if(!MC.validLocalDefault(o.id,R.options)){ toast('These settings do not match the operation’s typed fields.'); return; }
     try{ const p=await (await api(`/api/media-operation-defaults/${encodeURIComponent(o.id)}`,json('',{options:R.options},'PUT'),'The operation default could not be saved.')).json();
       R.defaults[o.id]=p.options; toast(`Saved a local default for ${o.label}. No files or media are stored.`); }

@@ -264,3 +264,74 @@ test('a double-click on a picture opens the viewer, a drag moves the zoomed pict
   await page.mouse.click(4, 4);
   await expect(page.locator('#sheet')).not.toHaveClass(/\bon\b/);
 });
+
+/* ── Gap 2: the fields and the Advanced settings box say the same thing, and that is what the job gets ── */
+test('the settings fields and the JSON box follow each other, a box that is not JSON stops the action, and the job gets what is on screen', async ({ page }) => {
+  const { sent, problems } = await start(page, { selections: { sel1: [file('f1', 'photo.png', 1024)] }, job: () => done([ready('f1', 'photo.png', 'a1')]) });
+  await open(page);
+  await choose(page);
+  const box = tool(page).getByLabel('Operation settings as JSON'), json = async () => JSON.parse(await box.inputValue());
+  const quality = tool(page).locator('[data-fk="o:quality"]');
+  await tool(page).locator('details.mt-adv summary').click();
+  expect(await json()).toEqual({ quality: 82, preserveMetadata: false });
+  // A field, typed or switched, is in the box at once.
+  await quality.fill('71');
+  await expect.poll(async () => (await json()).quality).toBe(71);
+  await expect(quality).toBeFocused();
+  await tool(page).locator('[data-fk="o:preserveMetadata"]').click();
+  await expect.poll(async () => (await json()).preserveMetadata).toBe(true);
+  await expect(tool(page).locator('details.mt-adv')).toHaveJSProperty('open', true);
+  // The box, edited, is in the fields at once, and the typing is not interrupted.
+  await box.fill('{"quality": 64, "preserveMetadata": false}');
+  await expect(quality).toHaveValue('64');
+  await expect(tool(page).locator('[data-fk="o:preserveMetadata"]')).toHaveAttribute('aria-checked', 'false');
+  await expect(box).toBeFocused();
+  await expect(box).toHaveValue('{"quality": 64, "preserveMetadata": false}');
+  // A value the task does not take is said, in the fields' own words, and stops the action.
+  await box.fill('{"quality": 640, "preserveMetadata": false}');
+  await expect(tool(page).locator('.errline > span').first()).toHaveText('Quality must be between 1 and 100.');
+  await expect(act(page)).toBeDisabled();
+  // A box that is not a JSON object: said, the fields give way to it, and nothing can be sent.
+  for (const text of ['{"quality": 64,', '[1, 2]', '']) {
+    await box.fill(text);
+    await expect(tool(page).locator('.errline > span').first()).toHaveText('Operation settings must be a valid JSON object.');
+    await expect(quality).toHaveCount(0);
+    await expect(act(page)).toBeDisabled();
+    await expect(status(page)).toHaveText('Operation settings must be a valid JSON object.');
+    await expect(box).toHaveValue(text);
+  }
+  await page.keyboard.press('Meta+Enter');
+  expect(sent).toEqual([]);
+  // Put right, the fields come back and the job gets exactly what both show.
+  await box.fill('{"quality": 55, "preserveMetadata": true}');
+  await expect(quality).toHaveValue('55');
+  await expect(tool(page).locator('.errline')).toHaveCount(0);
+  await expect(act(page)).toBeEnabled();
+  await quality.fill('56');
+  await expect.poll(async () => (await json()).quality).toBe(56);
+  expect(await buttonCount(page)).toBe(1);
+  await act(page).click();
+  await expect(tool(page).locator('.mt-done h2')).toHaveText('1 image compressed');
+  expect(sent).toEqual([{ items: [{ source: { kind: 'selection', selectionId: 'sel1', fileId: 'f1' }, operations: [{ operationId: 'image-optimize', options: { quality: 56, preserveMetadata: true } }] }] }]);
+  expect(problems).toEqual([]);
+});
+
+test('a size typed in MB is bytes in the box, and choosing another task leaves a broken box behind', async ({ page }) => {
+  await start(page, { selections: { sel1: [file('f1', 'photo.png', 1024)] } });
+  await open(page);
+  await choose(page);
+  const box = tool(page).getByLabel('Operation settings as JSON'), json = async () => JSON.parse(await box.inputValue());
+  await tool(page).locator('.mt-tile[data-t="image-fit-size"]').click();
+  await tool(page).locator('details.mt-adv summary').click();
+  const target = tool(page).locator('[data-fk="o:targetBytes"]');
+  await target.fill('5.25');
+  await expect.poll(async () => (await json()).targetBytes).toBe(5250000);
+  await target.fill('0.000001');
+  await expect.poll(async () => (await json()).targetBytes).toBe(1);
+  await box.fill('not json');
+  await expect(act(page)).toBeDisabled();
+  await tool(page).locator('.mt-tile[data-t="image-optimize"]').click();
+  await expect(tool(page).locator('.errline')).toHaveCount(0);
+  expect(await json()).toEqual({ quality: 82, preserveMetadata: false });
+  await expect(act(page)).toBeEnabled();
+});

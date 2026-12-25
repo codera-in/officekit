@@ -121,3 +121,30 @@ test('nothing is asked for while another page is on screen, and the line under a
   page.PAGES.set('sel 1/i1', 2);
   assert.equal(page.lookOf(photo).status, 'ready', 'a picture has one page whatever was stepped');
 });
+
+/* ── Gap 2: the Advanced settings box ── */
+test('the JSON box becomes the settings only when it is a JSON object; otherwise the last settings stay and the box is marked', () => {
+  const R = { options: { quality: 82, preserveMetadata: false }, jsonBad: false, jsonText: '', status: 'old', finished: true };
+  const api = vm.runInNewContext(`(() => { ${fn('jsonEdited')}\n${line('const jsonShown=', 'jsonShown')}\n${line('const settingsProblem=', 'settingsProblem')}\nreturn { jsonEdited, jsonShown, settingsProblem }; })()`, { R, JSON, Array, M, MC });
+  assert.equal(api.jsonShown(), JSON.stringify({ quality: 82, preserveMetadata: false }, null, 1));
+  api.jsonEdited('{"quality": 64, "preserveMetadata": true}');
+  assert.deepEqual(plain(R.options), { quality: 64, preserveMetadata: true });
+  assert.deepEqual([R.jsonBad, R.status, R.finished], [false, '', false]);
+  assert.equal(api.settingsProblem('image-optimize'), '');
+  for (const text of ['{"quality": 64,', '[1]', 'null', '7', '"x"', '']) {
+    api.jsonEdited(text);
+    assert.equal(R.jsonBad, true, text);
+    assert.deepEqual(plain(R.options), { quality: 64, preserveMetadata: true }, 'what was valid last is kept, and is not sent while the box is wrong');
+    assert.equal(api.jsonShown(), text, 'the box keeps what was typed when the page is drawn again');
+    assert.equal(api.settingsProblem('image-optimize'), 'Operation settings must be a valid JSON object.');
+  }
+  api.jsonEdited('{"quality": 640}');
+  assert.equal(R.jsonBad, false);
+  assert.equal(api.settingsProblem('image-optimize'), 'Quality must be between 1 and 100.');
+});
+
+test('a job is not sent while the JSON box is not valid, and a field or another task makes it valid again', () => {
+  const guard = cut(/\n    if\(R\.jsonBad\)\{ say\('Operation settings must be a valid JSON object\.','bad'\); return; \}/, 'run stops on a box that is not JSON');
+  assert.ok(wire.indexOf(guard) > wire.indexOf('\n  async function run(') && wire.indexOf(guard) < wire.indexOf("'The media job could not be submitted.'"), 'before the job is submitted');
+  for (const name of ['setOp', 'selectKind']) assert.match(name === 'setOp' ? line('function setOp(', 'setOp') : fn('selectKind'), /R\.jsonBad=false/, `${name} leaves a broken box behind`);
+});
