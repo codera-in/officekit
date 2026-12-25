@@ -684,7 +684,9 @@
     LEGACY[id] = {
       toolId: id, title: spec.title, codes: spec.codes, clientError: spec.clientError,
       request: v => ({ path: spec.path, body: spec.read(v) }),
-      check: shaped(spec.shape), view: spec.view,
+      // Each of these results can be kept and exported (1.0.190 gave every one Save result and Export): the page
+      // draws Save result and Download… for a view that says so.
+      check: shaped(spec.shape), view: (...args) => ({ ...spec.view(...args), download: true }),
     };
   }
 

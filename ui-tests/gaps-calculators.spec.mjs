@@ -194,6 +194,91 @@ test('VAT: the amount and the rate are each marked for their own message', async
   await expect(alertLine(page)).toHaveCount(0);
 });
 
+/* ── Gap 1 (browser ledger): thirteen calculators save and download their result again ── */
+const THIRTEEN = { roi: 'roi', cagr: 'cagr', weighted_average: 'averages', fractions_ratios: 'fractions', gcd_lcm: 'gcd-lcm', descriptive_statistics: 'statistics', date_difference: 'date-differences',
+  age_calculator: 'ages', business_days: 'business-days', work_hours: 'work-hours', time_zone_converter: 'time-zone-conversions', quadratic_solver: 'quadratics', geometry: 'geometry' };
+const KEY = 'officekit.records.v1';
+const savedResults = page => page.evaluate(k => (JSON.parse(localStorage.getItem(k) || '{}').savedResults || []), KEY);
+// What each calculator needs typed before it has an answer (the others answer on the values they open with).
+const FILL = {
+  age_calculator: async page => { await page.locator('#f-birth').fill('2000-02-29'); },
+  time_zone_converter: async page => { await page.locator('#f-date').fill('2026-06-15'); await page.locator('#f-time').fill('09:30'); },
+};
+for (const [id, route] of Object.entries(THIRTEEN)) {
+  test(`${id}: Save result keeps the 1.0.190 record in Activity, and Download… exports it`, async ({ page }) => {
+    const { posts, problems } = await start(page);
+    const answers = [];
+    page.on('response', async r => { if (r.request().method() === 'POST' && r.url().endsWith(`/api/calculator/${route}`) && r.status() === 200) answers.push(await r.json()); });
+    await goTool(page, id);
+    if (FILL[id]) await FILL[id](page);
+    const save = page.locator('#tresult [data-pcsave]');
+    await expect(save).toBeVisible();
+    await expect(save).toHaveText('Save result');
+    await expect(page.locator('#b-dl')).toBeVisible();
+    await expect(page.locator('#b-dl')).toHaveText('Download…');
+    await expect(page.locator('#b-dl')).toBeEnabled();
+    await expect(page.locator('#b-copy')).toBeVisible();
+    expect(await buttonCount(page)).toBe(2); // Copy and Download…; Save result is a link in the answer
+    await expect.poll(() => answers.length).toBeGreaterThan(0);
+    const sent = posts.filter(p => p.path === `/api/calculator/${route}`).pop().body, got = answers.at(-1);
+
+    await save.click();
+    await expect(page.locator('#toastt')).toHaveText('Saved on this device. Find it in Activity → Saved results.');
+    await expect(save).toHaveText('Saved');
+    const records = await savedResults(page);
+    expect(records).toHaveLength(1);
+    expect(records[0].toolId).toBe(id);
+    expect(records[0].inputs).toEqual(sent);
+    expect(records[0].result).toEqual(got);
+    // The same answer is kept once.
+    await save.click();
+    await expect(page.locator('#toastt')).toHaveText('This exact result is already saved in Activity.');
+    expect(await savedResults(page)).toHaveLength(1);
+
+    await page.locator('#b-dl').click();
+    await expect(page.locator('#sheet')).toHaveClass(/\bon\b/);
+    expect(await buttonCount(page)).toBeLessThanOrEqual(3);
+    await page.locator('#ok-xf').selectOption('csv');
+    await page.locator('[data-ok-xgo]').click();
+    await expect.poll(() => page.evaluate(() => window.__saved)).toEqual([`${id}-result.csv`]);
+    const exported = posts.filter(p => p.path === '/api/export/result').pop().body;
+    expect(exported.tool_id).toBe(id);
+    expect(exported.format).toBe('csv');
+    expect(problems).toEqual([]);
+  });
+}
+
+test('a saved ROI result opens from Activity and Reuse inputs fills the form again', async ({ page }) => {
+  await start(page);
+  await goTool(page, 'roi');
+  await page.locator('#f-invested').fill('2000');
+  await page.locator('#f-returned').fill('2600');
+  await page.locator('#f-fees').fill('40');
+  await expect(page.locator('#tresult .hero')).toContainText('27.45%');
+  await page.locator('#tresult [data-pcsave]').click();
+  await expect(page.locator('#toastt')).toHaveText('Saved on this device. Find it in Activity → Saved results.');
+  await page.locator('#f-invested').fill('1');
+  await page.locator('.tbar [data-nav="activity"]').click();
+  await page.locator('#v-activity [data-nav="history"]').click();
+  await expect(page.locator('#v-history .ok-hrec')).toHaveCount(1);
+  await expect(page.locator('#v-history .ok-hrec').first()).toContainText('Return on investment');
+  await page.locator('#v-history .ok-hrec [data-ok-h="reuse"]').click();
+  await expect(page.locator('#v-tool')).toBeVisible();
+  await expect(page.locator('#f-invested')).toHaveValue('2,000');
+  await expect(page.locator('#f-returned')).toHaveValue('2,600');
+  await expect(page.locator('#f-fees')).toHaveValue('40');
+  await expect(page.locator('#tresult .hero')).toContainText('27.45%');
+});
+
+test('a one-answer calculator still offers Copy alone: no Save result, no Download…', async ({ page }) => {
+  await start(page);
+  await goTool(page, 'freelance_rate');
+  await expect(page.locator('#tresult .hero')).toBeVisible();
+  await expect(page.locator('[data-pcsave]')).toHaveCount(0);
+  await expect(page.locator('#b-dl')).toBeHidden();
+  expect(await buttonCount(page)).toBe(1);
+});
+
 /* ── Gap 3 (node ledger): Compare › Text marks the changed characters of a changed line ── */
 test('Compare › Side by side: the changed words of a changed line are marked on each side, an emoji stays whole, and nothing becomes markup', async ({ page }) => {
   const { problems } = await start(page);

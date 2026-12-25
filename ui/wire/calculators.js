@@ -158,6 +158,10 @@ if(OfficeKitData.source==='real'){
     const out=$('#tresult'), s=$('#status'); if(out) out.classList.toggle('calc-wait',!!ts.calcPending);
     if(ts.calcPending&&s&&ts.result){ s.className='status'; s.textContent='Working it out…'; }
     if(spec.id==='time_zone_converter'||spec.id==='work_hours') calcZones();
+    // Time zones draws its own stage (ui/look/zones.js): Save result sits under it while there is an answer to keep.
+    if(spec.id===TZ){ const tz=$('#tresult .tz'), keep=!!ts.snap&&!ts.error&&!ts.calcPending; let line=tz&&$('.pcx-ract',tz);
+      if(tz&&keep&&!line){ tz.insertAdjacentHTML('beforeend','<div class="pcx-ract"><a class="link" data-pcsave>Save result</a><span class="faint">Saved results are in Activity</span></div>'); line=$('.pcx-ract',tz); }
+      if(line){ line.hidden=!keep; if(keep&&line._snap!==ts.snap){ line._snap=ts.snap; $('[data-pcsave]',line).textContent='Save result'; } } }
     calcMark(spec);
   };
   FENCE.runs.push(spec=>OfficeKitCalculators.has(spec.id));

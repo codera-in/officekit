@@ -61,6 +61,63 @@ test('a message about no one field marks none', () => {
   assert.equal(K.fault('roi', null), null);
 });
 
+/* ── thirteen calculators offer Save result and Download… again (browser ledger Gap 1) ── */
+// Each calculator's field values and an answer in the API's shape (officekit/routes/calculators.py).
+const SLICE = {
+  roi: [{ invested: 1000, returned: 1250, fees: 25 }, { net_gain: 225, roi_percent: 21.95, total_cost: 1025 }],
+  cagr: [{ start: 10000, end: 16000, years: 5 }, { cagr_percent: 9.86, growth_multiple: 1.6 }],
+  weighted_average: [{ values: '12\n15\n9', weights: '1\n2\n3', missing: 'Reject the list' }, { mean: 11.5, count_used: 3, count_skipped: 0, weight_total: 6, weighted: true }],
+  fractions_ratios: [{ op: 'Add', ln: 1, ld: 2, rn: 1, rd: 3 }, { numerator: '5', denominator: '6', mixed: { whole: '0', numerator: '5', denominator: '6' }, decimal: '0.8333333333', is_integer: false }],
+  gcd_lcm: [{ ints: '12\n18' }, { gcd: '6', lcm: '36', count: 2 }],
+  descriptive_statistics: [{ values: '2\n4\n4', kind: 'Sample' }, { count: 3, sum: 10, mean: 3.33, median: 4, modes: [4], modes_truncated: false, no_mode: false, minimum: 2, maximum: 4, range: 2, variance: 1.33, std_dev: 1.15 }],
+  date_difference: [{ start: '2026-01-01', end: '2026-03-01', inclusive: false }, { days: 59, direction: 'forward', years: 0, months: 2, rem_days: 0, weeks: 8, week_days: 3 }],
+  age_calculator: [{ birth: '2000-01-01', asOf: '2026-01-01' }, { years: 26, months: 0, days: 0, total_days: 9497, next_birthday: '2027-01-01', days_to_next_birthday: 365 }],
+  business_days: [{ start: '2026-03-02', end: '2026-03-31', inclusive: true, weekend: 'Saturday and Sunday', holidays: '2026-03-17' },
+    { business_days: 21, calendar_days: 30, weekend_days: 8, holidays_excluded: 1, holidays_on_weekend: 0, holidays_outside_range: 0, duplicate_holidays: 0 }],
+  work_hours: [{ rows: '2026-03-02 09:00 17:30 30', zone: '' }, { rows: [{ minutes: 480 }], total_minutes: 480, total_hours: 8, weeks: [{ iso_week: '2026-W10', total_minutes: 480 }] }],
+  time_zone_converter: [{ date: '2026-03-02', time: '09:00', from: 'America/New_York', to: 'Europe/London', fold: null },
+    { utc: '2026-03-02T14:00:00Z', source: { local: '2026-03-02T09:00', abbreviation: 'EST', offset: '-05:00' }, targets: [{ zone: 'Europe/London', local: '2026-03-02T14:00', abbreviation: 'GMT', offset: '+00:00', day_shift: 0 }] }],
+  quadratic_solver: [{ a: 1, b: -3, c: 2 }, { kind: 'two_real', discriminant: 1, roots: [{ real: 2, imaginary: 0 }, { real: 1, imaginary: 0 }], max_residual: 0 }],
+  geometry: [{ shape: 'Circle', unit: 'm', d1: 2 }, { shape: 'circle', unit: 'm', measures: [{ name: 'area', value: 12.57, unit_power: 2, formula: 'pi * r^2' }] }],
+};
+const R = window.OfficeKitResults;
+
+test('the thirteen newer calculators offer Save result and Download…, as 1.0.190 did; the one-answer calculators still offer Copy alone', () => {
+  assert.deepEqual(Object.keys(SLICE).sort(), ['age_calculator', 'business_days', 'cagr', 'date_difference', 'descriptive_statistics', 'fractions_ratios', 'gcd_lcm', 'geometry', 'quadratic_solver',
+    'roi', 'time_zone_converter', 'weighted_average', 'work_hours']);
+  for (const [id, [values, data]] of Object.entries(SLICE)) {
+    const view = K.answer(id, K.request(id, values), plain(data), values);
+    assert.equal(view.download, true, id);
+    assert.equal(view.copy, true, id);
+    assert.equal(K.answerOnly(id), false, id);
+  }
+  // Unchanged: Loan and the scientific calculator already did; a single answer has no file to save; units copy by row.
+  assert.equal(K.answer('math_eval', K.request('math_eval', { expr: '2+2', angle: 'Degrees' }), { result: 4, expression: '2+2', angle_mode: 'degrees' }, {}).download, true);
+  for (const id of ['compound_interest', 'vat_salestax', 'freelance_rate', 'margin_markup', 'break_even', 'simple_interest', 'depreciation', 'everyday_percentages']) assert.equal(K.answerOnly(id), true, id);
+  const vat = { amount: 1000, rate: 20, inclusive: false };
+  const vatData = { net_amount: 1000, tax_amount: 200, gross_amount: 1200, tax_rate_percent: 20, is_inclusive: false, assumptions: { rate_source: 'user_supplied', jurisdiction: 'not_specified', currency_precision: '0.01', rounding: 'half_up' } };
+  assert.notEqual(K.answer('vat_salestax', K.request('vat_salestax', vat), vatData, vat).download, true);
+});
+
+test('what they save is the record 1.0.190 saved: the tool, its title, the request as sent and the answer as received', () => {
+  const TITLES = { roi: 'Return on investment', cagr: 'Compound annual growth rate', weighted_average: 'Average and weighted average', fractions_ratios: 'Fractions and ratios', gcd_lcm: 'GCD and LCM',
+    descriptive_statistics: 'Descriptive statistics', date_difference: 'Date difference', age_calculator: 'Age', business_days: 'Business days', work_hours: 'Work hours', time_zone_converter: 'Time zones',
+    quadratic_solver: 'Quadratic equation', geometry: 'Geometry' };
+  for (const [id, [values, data]] of Object.entries(SLICE)) {
+    const request = K.request(id, values), at = '2026-12-25T10:00:00.000Z';
+    const snap = plain(K.snapshot(id, request, data, at));
+    assert.deepEqual(snap, { toolId: id, title: TITLES[id], createdAt: at, savedAt: at, inputs: plain(request.body), result: plain(data) }, id);
+    // The record can be exported (POST /api/export/result) and its inputs put back into the form (Reuse inputs).
+    const sent = R.exportRequest(snap, 'csv', false);
+    assert.equal(sent.tool_id, id);
+    assert.equal(sent.title, TITLES[id]);
+    assert.equal(R.exportFileName(id, 'csv'), `${id}-result.csv`);
+    const back = plain(K.restore(snap));
+    assert.equal(back.id, id);
+    assert.deepEqual(plain(K.request(id, back.values).body), plain(request.body), id);
+  }
+});
+
 /* ── Compare › Text marks the changed characters of a changed line (node ledger Gap 3) ── */
 const devWindow = { OfficeKitApi: { url: p => `http://api${p}` } };
 vm.runInNewContext(read('data/developer.js'), { window: devWindow, URL, TextEncoder, Object, JSON, Error, Number, Array, Set, Map, Promise, String, Math, globalThis: {} });
