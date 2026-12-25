@@ -540,15 +540,124 @@ if(OfficeKitData.source==='real'){
   async function qrProbe(){ RQ.wifi=''; try{ const n=await invoke('current_wifi_name'); if(typeof n==='string'&&n.trim()&&n.length<=32) RQ.wifi=n.trim(); }catch(_){ /* not allowed or not on Wi-Fi */ }
     if(RQ.wifi&&st.spec&&st.spec.custom==='qr'&&RQ.kind==='wifi'&&st.view==='tool') BESPOKE.qr(st.spec,$('#v-tool'),BYID[st.spec.id]); }
 
+  /* ══ Convert a picture, laid out for one SVG (owner approval 2026-12-25, mock images-convert-svg) ══
+     1.0.190 drew an SVG in the web view and sent the PNG to /api/convert/image. The same code draws it here
+     (OfficeKitSvgCode, cut from legacy/index.html by the build). An SVG is untrusted: the page hands the chosen file to
+     that code and gets a PNG back; it never reads the file, never puts it into the window, and shows only the PNG.
+     One SVG at a time; the photo page is untouched and takes over again when photos arrive. */
+  const SV=OfficeKitSvgCode, SVG_ID='image_converter', PHOTO_LEDE=SPECS[SVG_ID]&&SPECS[SVG_ID].lede;
+  const RS={on:false,file:null,png:null,url:'',w:0,h:0,loading:false,fmt:IM.SVG_DEFAULT,busy:false,saved:null,line:'',bad:false,soft:false,refused:'',gen:0,draw:null,tt:0};
+  const svgHere=()=>st.view==='tool'&&!!st.spec&&st.spec.id===SVG_ID;
+  // The page is the photo page or the SVG layout, and its heading says which.
+  function svgMode(on){ RS.on=on; if(SPECS[SVG_ID]) SPECS[SVG_ID].lede=on?IM.SVG_LEDE:PHOTO_LEDE; }
+  function svgClear(){ RS.gen+=1; if(RS.url) URL.revokeObjectURL(RS.url); Object.assign(RS,{file:null,png:null,url:'',w:0,h:0,loading:false,busy:false,saved:null,line:'',bad:false,soft:false}); }
+  // Draws the layout again; `whole` when the page was the photo page until now (its heading changes too).
+  const svgShow=whole=>{ if(!svgHere()) return; if(whole||!RS.draw||!$('#v-tool .ok-svg')) openTool(SVG_ID,true); else RS.draw(); };
+  // The file is at fault, not the app: back to the drop zone, the reason once as a toast and in a line that stays.
+  function svgRefuse(r){
+    svgClear(); RS.refused=r.line; if(!svgHere()) return; svgShow();
+    const t=$('#toast'); t.setAttribute('role','alert'); toast(r.toast); clearTimeout(RS.tt); RS.tt=setTimeout(()=>t.setAttribute('role','status'),2300);
+  }
+  // A chosen file: drawn once for the preview, and that PNG is the one that is converted.
+  async function svgTake(file){
+    svgClear(); svgMode(true); RS.refused=''; const gen=RS.gen, whole=!$('#v-tool .ok-svg');
+    Object.assign(RS,{file,loading:true}); svgShow(whole);
+    try{
+      if(!IM.SVG_NAME.test(file.name)||!file.size) throw Error(IM.SVG_INVALID);
+      const png=await SV.rasterize(file), size=IM.pngSize(new Uint8Array(await png.slice(0,24).arrayBuffer())); if(gen!==RS.gen) return;
+      Object.assign(RS,{png,url:URL.createObjectURL(png),w:size?size[0]:0,h:size?size[1]:0});
+    }catch(e){ if(gen!==RS.gen) return; const r=IM.svgRefusal(e&&e.message,file.name); if(r) return svgRefuse(r); /* drawn again at the press */ }
+    RS.loading=false; svgShow();
+  }
+  // One SVG handed over as a selection (the tool choice, Choose files…, a drop on the window): its bytes are read once.
+  // false: not one SVG, so the photo page takes the selection.
+  async function svgFromSelection(selection,owned){
+    let f;
+    try{ const page=await (await api(`/api/file-selections/${encodeURIComponent(selection.id)}?offset=0&limit=2`)).json(); if(!IM.svgOnly(page.files)||page.hasMore) return false; f=page.files[0]; }
+    catch(_){ return false; }
+    svgClear(); svgMode(true); RS.refused=''; const gen=RS.gen, whole=!$('#v-tool .ok-svg');
+    Object.assign(RS,{file:{name:f.name,size:f.size_bytes},loading:true}); svgShow(whole);
+    try{
+      if(!(f.size_bytes<=IM.SVG_LIMITS.bytes)) return svgRefuse(IM.svgRefusal('SVG files must be smaller than 10 MiB.',f.name)), true;
+      const r=await window.fetch(OfficeKitApi.url(`/api/file-selections/${encodeURIComponent(selection.id)}/files/${encodeURIComponent(f.id)}/content`),{cache:'no-store'});
+      if(!r.ok) throw Error(); const file=new File([await r.blob()],f.name,{type:'image/svg+xml'}); if(gen!==RS.gen) return true;
+      await svgTake(file);
+    }catch(_){ if(gen===RS.gen) svgRefuse(IM.svgRefusal(IM.SVG_INVALID,f.name)); }
+    finally{ if(owned) dropSelection(selection.id); }
+    return true;
+  }
+  async function svgConvert(){
+    const f=RS.file, fmt=RS.fmt, gen=RS.gen; if(!f||RS.busy||RS.loading) return;
+    Object.assign(RS,{busy:true,saved:null,line:'',bad:false}); svgShow();
+    try{
+      let png=RS.png;
+      if(!png){ try{ png=await SV.rasterize(f); }catch(e){ if(gen===RS.gen) svgRefuse(IM.svgRefusal(e&&e.message,f.name)||IM.svgRefusal(IM.SVG_INVALID,f.name)); return; } }
+      const form=new FormData(); form.append('target_format',fmt); form.append('file',png,png.name);
+      const r=await postForm('/api/convert/image',form), b=await r.blob(); if(gen!==RS.gen) return;
+      const o=await saveBlob(b,IM.svgOutName(f.name,fmt)); if(gen!==RS.gen) return;
+      RS.saved=o.state==='cancelled'?null:o; RS.line=o.state==='cancelled'?'Save cancelled.':'';
+    }catch(e){ if(gen!==RS.gen) return; RS.line=(e&&e.message)||'The picture could not be converted. Try again.'; RS.bad=true; RS.soft=e&&e.status>=400&&e.status<500; }
+    finally{ if(gen===RS.gen){ RS.busy=false; svgShow(); } }
+  }
+  function svgPage(spec,v,t){
+    const bar=()=>{ if(!here(spec)||!RS.on) return; barLinks();
+      ownBar(RS.busy?'<span class="spin"></span>Converting…':RS.saved?savedLine(RS.saved):RS.line&&!RS.bad?esc(RS.line):RS.file?'A new file is saved. The SVG stays as it is.':'Choose an SVG to begin.',
+        [{l:`Convert to ${IM.svgLabel(RS.fmt)}`,p:1,kc:['⌘','↩'],dis:!RS.file||RS.loading||RS.busy,fn:paidOr(t,t.n,svgConvert)}],RS.saved?'ok':''); };
+    const draw=()=>{ if(!here(spec)||!RS.on) return; const f=RS.file, note=IM.svgWhiteNote(RS.fmt), size=RS.w?` · ${RS.w} × ${RS.h}`:'', at=document.activeElement, held=at&&v.contains(at)&&at.dataset.fk==='fmt';
+      const inner=!f?`<div class="drop fi-tall" data-drop><span class="di">${ico('img')}</span><div><b>Drop an SVG here, or choose one</b><span>One file · up to 10 MB · up to 8,192 px on a side</span><span style="margin-top:8px"><a class="link acc" data-fi="pick">Choose file…</a></span></div></div>${RS.refused?`<div class="errline" role="status" aria-live="assertive">${ico('info')}<span>${esc(RS.refused)}</span></div>`:''}`
+        :`<div class="fi-fbar">${RS.url?`<img src="${RS.url}" alt="" style="width:40px;height:40px;border-radius:6px;object-fit:contain;flex:none">`:ico('img')}<div><b>${esc(f.name)}</b><span class="mono faint">${esc(IM.bytesText(f.size))}${size}</span></div><a class="link" data-fi="pick" style="margin-left:auto;flex:none">Change file</a></div>
+         <div class="card" style="margin-top:12px"><h2>Save as</h2><div class="seg" role="group" aria-label="Save as" style="width:max-content;max-width:100%">${IM.SVG_FORMATS.map(([k,l])=>`<button aria-pressed="${k===RS.fmt}" data-fk="fmt" data-v="${k}" tabindex="0">${l}</button>`).join('')}</div>${note?`<div class="rnote" role="note" style="border-radius:10px;margin-top:10px">${ico('info')}<span>${esc(note)}</span></div>`:''}
+         <p class="help" style="margin-top:10px;font-size:12.5px;color:var(--ink-3)">Drawn on this Mac at the size the file gives. Anything the file links to from elsewhere is not loaded.</p></div>
+         <div class="card" style="margin-top:12px"><h2 style="overflow-wrap:anywhere">${esc(f.name)}${size}</h2>${RS.loading?'<div class="fi-loading"><span class="spin"></span>Preparing the preview…</div>'
+           :RS.url?`<figure class="fi-fig"><div class="fi-figbox wsurface" style="height:240px;justify-content:center"><img src="${RS.url}" alt="Preview of ${esc(f.name)}" style="height:100%;width:auto;max-width:100%;object-fit:contain"></div><figcaption>The squares show where the drawing is see-through.</figcaption></figure>`
+           :'<p class="faint" style="font-size:13px">No preview for this file. You can still convert it.</p>'}</div>
+         ${RS.bad?(RS.soft?`<div class="errline" role="status" aria-live="assertive">${ico('info')}<span>${esc(RS.line)}</span></div>`:fiErr(RS.line)):''}`;
+      v.innerHTML=`<div class="tool wide fi-tools ok-svg">${fiShell(spec,t,inner)}</div>`; hydrate(v); bar();
+      if(held){ const b=$(`[data-fk="fmt"][data-v="${RS.fmt}"]`,v); if(b) b.focus(); } };
+    RS.draw=draw;
+    fiWire(v,spec,{draw,
+      set:(k,val)=>{ if(k==='fmt'&&IM.SVG_FORMATS.some(x=>x[0]===val)){ RS.fmt=val; RS.saved=null; RS.line=''; RS.bad=false; } },
+      act:async k=>{ if(k!=='pick'||!askPaid(spec)) return; const l=await pickFiles(['.svg'],false); if(l[0]&&here(spec)) svgTake(l[0]); }});
+    draw();
+  }
+  // One page, two layouts: the photo page, or the layout for one SVG. While the SVG is on screen the photo page's
+  // own redraws (a preview or an estimate still on its way) leave the window alone.
+  const batchPage=BESPOKE['img-batch'];
+  BESPOKE['img-batch']=(spec,v,t)=>{ if(RS.on&&spec.id===SVG_ID){ RB.draw=null; return svgPage(spec,v,t); } return batchPage(spec,v,t); };
+  const batchBar_photos=batchBar;
+  batchBar=function(){ if(RS.on&&svgHere()) return; return batchBar_photos(); };
+  // A selection that is one SVG goes to the SVG layout (Convert a picture only); anything else is the photo page's.
+  const batchAccept_photos=batchAccept;
+  batchAccept=async function(selection,owned){
+    if(svgHere()){
+      if(await svgFromSelection(selection,owned)) return true;
+      if(RS.on&&svgHere()){ svgClear(); RS.refused=''; svgMode(false); openTool(SVG_ID,true); }
+    }
+    return batchAccept_photos(selection,owned);
+  };
+  // A file dropped on the page outside the desktop app: the SVG layout takes it; the photo page says what it needs.
+  const dropPhotos=DROPS['img-batch'];
+  DROPS['img-batch']=(s,list)=>{ if(s.id===SVG_ID&&(RS.on||IM.svgOnly(list))) svgTake(list[0]); else dropPhotos(s,list); };
+  // Opened for one SVG from the tool choice: the layout is there at once, and the file follows. Opened any other way,
+  // it is the photo page.
+  function svgOpen(){
+    const set=st.intake, on=set&&st.fromIntake===SVG_ID&&typeof set.selection==='string'&&!set._takenBy?set.files.filter(x=>x.on&&x.id):null;
+    svgClear(); RS.refused=''; RS.fmt=IM.SVG_DEFAULT; svgMode(!!on&&IM.svgOnly(on));
+    if(RS.on) Object.assign(RS,{file:{name:on[0].name,size:on[0].bytes},loading:true});
+  }
+
   /* ── open, leaving: pages open as 1.0.190 did; QR forgets what was typed (and the Wi-Fi password) on every visit ── */
   const openTool_img=openTool;
   openTool=function(id,rerender){
     const spec=SPECS[id], fresh=spec&&st.spec!==spec;
     if(fresh&&spec.custom==='qr'){ qrReset(); qrProbe(); }
     if(st.spec&&st.spec.custom==='qr'&&fresh) qrReset();
+    if(fresh&&id===SVG_ID) svgOpen(); else if(fresh&&(RS.on||RS.file)){ svgClear(); svgMode(false); } // another tool: the drawing is let go
     if(fresh&&BATCH.has(id)) batchOpen(spec);
     const r=openTool_img.apply(this,arguments);
-    if(fresh&&BATCH.has(id)) intakeSelection(id).then(x=>{ if(x) batchAccept(x.selection,x.owned); }).catch(e=>batchSay(e.message,'bad'));
+    // An SVG the tool choice promised and could not hand over is said in the SVG layout's own words.
+    const lost=()=>RS.on&&RS.loading&&svgHere()&&!svgRefuse(IM.svgRefusal(IM.SVG_INVALID,RS.file.name));
+    if(fresh&&BATCH.has(id)) intakeSelection(id).then(x=>{ if(x) batchAccept(x.selection,x.owned); else lost(); }).catch(e=>{ if(!lost()) batchSay(e.message,'bad'); });
     return r;
   };
   const show_img=show;

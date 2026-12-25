@@ -1,5 +1,6 @@
 // Bundles the approved prototype (ui/) into the app's front end, officekit-app.js and officekit-app.css, in the
 // prototype's own build order (its build.py), as external files the CSP's 'self' allows. The window markup is index.html.
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -149,6 +150,31 @@ export function imageCodeSource(file, source) {
   try { ok = check.ok(api); } catch (_) { ok = false; }
   if (!ok) fail('it no longer answers as 1.0.190 did');
   return source;
+}
+
+// The 1.0.190 SVG rasteriser (Convert a picture for one SVG, owner approval 2026-12-25) is cut out of legacy/index.html
+// whole: the size bound, the parse, the allow-list of drawing elements and attributes, the local-reference rule, the
+// pixel bounds, and the draw through an image on a canvas. An SVG is untrusted content and this function is the guard,
+// so the cut must be 1.0.190's text letter for letter: any change to it stops the build.
+const SVG_RASTERIZER_SHA256 = '6a4bf4035fdfa0e31ad0c6b94fc271953b19b28ebf69a262275e663686677048';
+export function svgRasterizerSource(html) {
+  const fail = why => { throw new Error(`build-app-ui: the 1.0.190 SVG rasteriser could not be cut out of legacy/index.html (${why}). Update svgRasterizerSource in scripts/build-app-ui.mjs to its new shape, and review the change as a change to a security guard.`); };
+  const start = html.indexOf('async function officekitRasterizeSvg(file) {'), end = start < 0 ? -1 : html.indexOf('\n\n        function clearGenericImagePreview()', start);
+  if (start < 0 || end < 0) fail('its start or end is missing');
+  const source = html.slice(start, end);
+  const sum = createHash('sha256').update(source.replace(/\r\n/g, '\n')).digest('hex');
+  if (sum !== SVG_RASTERIZER_SHA256) fail(`it is not 1.0.190's text any more; its checksum is ${sum}`);
+  try { new vm.Script(`(()=>{${source}\n})`); } catch (error) { fail(`the cut does not parse: ${error.message}`); }
+  return source;
+}
+// The cut in a private scope. What its allow-list leaves is checked once more as it is written out to be drawn
+// (ui/data/images.js svgHarden only removes or refuses); nothing else stands between the cut and the page.
+export function svgCodeSource(html) {
+  return `const OfficeKitSvgCode=(()=>{
+class XMLSerializer{ serializeToString(root){ return new globalThis.XMLSerializer().serializeToString(globalThis.OfficeKitImages.svgHarden(root)); } }
+${svgRasterizerSource(html)}
+return Object.freeze({rasterize:officekitRasterizeSvg});
+})();`;
 }
 
 // The Media Toolkit's rules (Phase D4) are cut from assets/officekit-media.js, whose page code is 1.0.190's DOM: the
@@ -885,6 +911,9 @@ ${imageCodeSource('officekit-image-text.js', await asset('officekit-image-text.j
 })(textRoot);
 return Object.freeze({batch:window.officekitImageBatch,tools:window.OfficeKitImageTools,qr:window.OfficeKitQr,text:textRoot.officekitImageText});
 })();
+// The 1.0.190 SVG rasteriser, unchanged in a private scope: it reads the chosen file, keeps drawing elements only, and
+// draws through an image on a canvas. The SVG is never put into the page as markup.
+${svgCodeSource(legacyHtml)}
 ${mediaCodeSource(await asset('officekit-media.js'))}
 ${mediaPreviewCodeSource(await asset('officekit-media-preview.js'))}
 // The 1.0.190 Privacy code (Phase D5), unchanged in a private scope: the password client reads through the window's
