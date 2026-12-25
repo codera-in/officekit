@@ -303,6 +303,43 @@ test('every setting in the list takes the focus when it is opened: its control, 
   expect(at['permissions.microphone']).toMatchObject({ self: true });
 });
 
+/* ── the arrow keys move between the app tabs of Settings › AI agents (legacy agent-settings.spec "MCP tabs show a
+   copy-ready config for the bundled helper and copy it") ── */
+
+test('AI agents: Right and Left arrow move between the app tabs, round and round, and the setting shown follows', async ({ page }) => {
+  const HELPER = '/Applications/OfficeKit.app/Contents/Resources/binaries/officekit-media';
+  const problems = await startSettings(page, { native: { ...PERMS, agent_helper_status: { available: true, path: HELPER }, agent_skill_status: { targets: [] },
+    agent_settings_read: { settings: { version: 1, tools: ['pdf', 'calc'] }, defaults: { allowed_dirs: ['/Users/me/Documents'], output_dir: '/Users/me/OfficeKit Output' } } } });
+  await openSettings(page, 'agents');
+  const p = pane(page), tab = name => p.locator(`[data-mcp="${name}"]`);
+  const chosen = async name => { await expect(tab(name)).toHaveAttribute('aria-selected', 'true'); await expect(p.locator('[role="tab"][aria-selected="true"]')).toHaveCount(1); await expect(tab(name)).toBeFocused(); };
+  await expect(p.locator('[role="tab"]')).toHaveText(['Claude Code', 'Claude Desktop', 'Cursor', 'Codex']);
+  await expect(p.locator('.mcp')).toHaveText(`claude mcp add officekit -- '${HELPER}' --agent-mcp`);
+  await tab('Claude Code').focus();
+  await page.keyboard.press('ArrowRight');
+  await chosen('Claude Desktop');
+  await expect(p.locator('.mcp')).not.toContainText('claude mcp add');
+  await page.keyboard.press('ArrowRight');
+  await chosen('Cursor');
+  await page.keyboard.press('ArrowRight');
+  await chosen('Codex');
+  await expect(p.locator('.mcp')).toContainText('[mcp_servers.officekit]');
+  await page.keyboard.press('ArrowRight'); // from the last, round to the first (the old test's case)
+  await chosen('Claude Code');
+  await expect(p.locator('.mcp')).toHaveText(`claude mcp add officekit -- '${HELPER}' --agent-mcp`);
+  await page.keyboard.press('ArrowLeft'); // and back round
+  await chosen('Codex');
+  await page.keyboard.press('ArrowLeft');
+  await chosen('Cursor');
+  // Copy copies what the arrows chose.
+  await page.evaluate(() => { window.__copied = []; navigator.clipboard.writeText = async t => { window.__copied.push(t); }; });
+  await p.locator('[data-sk="ag.copy"]').click();
+  await expect.poll(async () => (await page.evaluate(() => window.__copied)).length).toBe(1);
+  expect(await page.evaluate(() => window.__copied[0])).toContain('officekit');
+  expect(await buttonCount(page)).toBeLessThanOrEqual(3);
+  expect(problems).toEqual([]);
+});
+
 /* ── date and time fields show the keyboard focus (legacy focus-consistency.spec "every allowed registry tool … uses a
    visible … focus cue"). WebKit does not match :focus-visible on a date or time field. ── */
 

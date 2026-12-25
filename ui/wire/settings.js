@@ -849,6 +849,12 @@ if(OfficeKitData.source==='real'){
   // Space or Return works a tagged switch, box or corner, as a click does.
   document.addEventListener('keydown',e=>{ const t=e.target; if(SR.rec||(e.key!==' '&&e.key!=='Enter')||!t.matches||!t.matches('#v-settings [data-sk][role=switch],#v-settings [data-sk][role=checkbox],#v-settings [data-sk][role=radio]')) return;
     e.preventDefault(); e.stopPropagation(); t.click(); },true);
+  // Right and Left arrow on an app tab of AI agents choose the tab beside it, round and round, as a click does (1.0.190);
+  // the pane is drawn again, so the focus goes to the tab now chosen.
+  document.addEventListener('keydown',e=>{ const t=e.target.closest&&e.target.closest('#v-settings [data-mcp]');
+    if(!t||SR.rec||(e.key!=='ArrowRight'&&e.key!=='ArrowLeft')||e.metaKey||e.ctrlKey||e.altKey||e.shiftKey) return;
+    const all=Object.keys(AG_TAB), like=`#v-settings [data-mcp="${all[(all.indexOf(t.dataset.mcp)+(e.key==='ArrowRight'?1:all.length-1))%all.length]}"]`, next=$(like); if(!next) return;
+    e.preventDefault(); e.stopPropagation(); next.click(); const now=$(like); now&&now.focus(); },true);
   document.addEventListener('keydown',e=>{
     if(!SR.rec) return; e.preventDefault(); e.stopImmediatePropagation();
     if(e.key==='Escape'){ const was=SR.rec; SR.rec=null; say(st.sset,was==='dict.custom'?'Shortcut capture cancelled.':'Shortcut unchanged.'); redraw(); return; }

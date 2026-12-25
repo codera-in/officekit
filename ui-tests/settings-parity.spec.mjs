@@ -292,7 +292,7 @@ test('AI agents: Copy copies the setting of the app that is shown', async ({ pag
   await expect(p.locator('.mcp')).toContainText('[mcp_servers.officekit]');
   await p.locator('[data-sk="ag.copy"]').click();
   await expect.poll(async () => (await page.evaluate(() => window.__copied)).at(-1)).toContain('[mcp_servers.officekit]');
-  // (The old tabs moved with the arrow keys; these do not: ledger, Gaps.)
+  // (The tabs also move with the arrow keys, as the old ones did: ui-tests/gaps-keyboard.spec.mjs.)
   expect(await buttonCount(page)).toBeLessThanOrEqual(3);
 });
 

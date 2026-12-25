@@ -249,6 +249,32 @@ test('a setting opened by its id is given the focus: with no control of its own 
   }
 });
 
+/* ── the arrow keys move between the app tabs of Settings › AI agents (legacy agent-settings.spec "MCP tabs show a
+   copy-ready config…": ArrowRight on a tab chose the next one) ── */
+
+test('Right and Left arrow on an app tab of AI agents choose the tab beside it; other keys and chords leave the choice alone', async () => {
+  const app = await open({ native: { agent_helper_status: { available: true, path: '/Applications/OfficeKit.app/x' }, agent_skill_status: { targets: [] },
+    agent_settings_read: { settings: { version: 1, tools: ['pdf'] }, defaults: { allowed_dirs: ['/d'], output_dir: '/o' } } } });
+  app.run("st.sset='agents'; navTo('settings')"); await app.settle(); await app.settle();
+  assert.match(app.el('#v-settings').innerHTML, /<button role="tab" aria-selected="true" data-mcp="Claude Code">/);
+  const tab = name => app.target(`button[data-mcp="${name}"]`, '#v-settings');
+  // The stand-in finds a tab by a name without a space; a click on the one found is a click on that tab.
+  for (const name of ['Cursor', 'Codex']) app.el(`#v-settings [data-mcp="${name}"]`).__state.click = () => send(app, 'click', tab(name));
+  app.run("AGENTS.tab='Cursor'");
+  const right = press(app, tab('Cursor'), { key: 'ArrowRight' });
+  assert.equal(app.run('AGENTS.tab'), 'Codex', 'Right: the next tab');
+  assert.equal(right.defaultPrevented, true);
+  assert.ok(app.focused.includes('#v-settings [data-mcp="Codex"]'), 'which takes the focus');
+  press(app, tab('Codex'), { key: 'ArrowLeft' });
+  assert.equal(app.run('AGENTS.tab'), 'Cursor', 'Left: the one before');
+  for (const init of [{ key: 'ArrowRight', metaKey: true }, { key: 'ArrowRight', altKey: true }, { key: 'ArrowLeft', ctrlKey: true }, { key: 'ArrowDown' }, { key: 'a' }]) press(app, tab('Cursor'), init);
+  assert.equal(app.run('AGENTS.tab'), 'Cursor');
+  // The same keys anywhere else in Settings are not taken.
+  const elsewhere = press(app, app.target('div.srow[data-sk="ag.group"]', '#v-settings'), { key: 'ArrowRight' });
+  assert.equal(elsewhere.defaultPrevented, false);
+  assert.equal(app.run('AGENTS.tab'), 'Cursor');
+});
+
 /* ── date and time fields show the keyboard focus (legacy focus-consistency.spec) ── */
 
 test('the stylesheet gives a focused date or time field the ring of the fields beside it, without waiting for :focus-visible', () => {
