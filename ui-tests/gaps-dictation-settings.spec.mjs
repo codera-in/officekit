@@ -161,3 +161,33 @@ test('a transcript that passes its period while the window sits on Home is gone 
   await expect.poll(async () => ((await calls(page, 'global_panel_set_dictations')).at(-1) || { items: [] }).items.map(item => item.id)).toEqual(['fresh']);
   expect(problems).toEqual([]);
 });
+
+test('with Settings › Dictation open, the saved-recordings line counts the recording a dictation just left', async ({ page }) => {
+  const problems = await startSettings(page, { storage: { 'officekit.dictation.raw-audio': '1' }, native: {
+    dictation_model_status: { model_id: 'parakeet_v3', state: 'ready', message: 'Model ready.' },
+    dictation_microphone_permission: { permission: 'granted', input_available: true }, dictation_accessibility_permission: { permission: 'granted' },
+    dictation_hotkey_status: { key: 'left_option', state: 'disabled', custom_binding: null },
+    dictation_cleanup_and_paste: { text: 'Cleaned.', delivery_status: 'paste-requested-clipboard-retained' },
+    raw_audio_status: `fn:(a,w)=>({ count: w.__rec ?? 3, bytes: (w.__rec ?? 3) * 1400000, oldestExpiresAt: ${Math.floor(Date.now() / 1000) + 3600} })`,
+  } });
+  await listening(page);
+  await openSettings(page, 'dictation');
+  await expect(pane(page)).toContainText('3 recordings · 4.2 MB · the oldest is deleted');
+  const reads = (await settingsCalls(page, 'raw_audio_status')).length;
+
+  // Push-to-talk in another app leaves one more recording; nothing is clicked in the window.
+  await page.evaluate(() => { window.__rec = 4; });
+  await page.evaluate(([n, p]) => Promise.all((window.__listeners[n] || []).map(fn => fn({ payload: p }))), ['dictation-transcript', heard]);
+  await expect(pane(page)).toContainText('4 recordings · 5.6 MB · the oldest is deleted');
+  expect((await settingsCalls(page, 'raw_audio_status')).length).toBe(reads + 1); // once per dictation
+  expect(await buttonCount(page)).toBeLessThanOrEqual(3);
+
+  // A dictation while another pane is open: the line is right when Dictation is opened again.
+  await page.locator('#v-settings [data-set="general"]').click();
+  await page.evaluate(() => { window.__rec = 5; });
+  await page.evaluate(([n, p]) => Promise.all((window.__listeners[n] || []).map(fn => fn({ payload: p }))), ['dictation-transcript', heard]);
+  await expect.poll(() => settingsCalls(page, 'raw_audio_status').then(c => c.length)).toBe(reads + 2);
+  await page.locator('#v-settings [data-set="dictation"]').click();
+  await expect(pane(page)).toContainText('5 recordings');
+  expect(problems).toEqual([]);
+});

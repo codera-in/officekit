@@ -322,3 +322,50 @@ test('the hourly read keeps everything while automatic cleanup is off, and sends
   assert.deepEqual(locked.kept(), ['said this morning'], 'the local store is still cleaned');
   assert.deepEqual(locked.calls, [], 'every native command is paid');
 });
+
+// ── Gap: the saved-recordings line in Settings › Dictation after a dictation ──
+test('a finished dictation is counted, so Settings can read the saved recordings again', async () => {
+  const app = await startDictation();
+  assert.equal(app.dictation.state.finished, 0);
+  await app.emit('dictation-transcript', heard);
+  await app.emit('dictation-transcript', heard);
+  assert.equal(app.dictation.state.finished, 2);
+  // Not a transcript: nothing was recorded, so nothing is read again.
+  for (const payload of [undefined, { text: 'no duration' }, { audio_duration_seconds: 2 }]) await app.emit('dictation-transcript', payload);
+  await app.emit('dictation-preview', { text: 'still speaking' });
+  assert.equal(app.dictation.state.finished, 2);
+});
+
+test('Settings reads the saved-recordings line again after each dictation, and redraws only the open Dictation pane', async () => {
+  const statement = cut('ui/wire/settings.js', /\n  let rawSeen=0; if\(DXA\) DXA\.on\(.*\n/, 'the raw audio refresh');
+  const state = { finished: 0 }, done = [], st = { view: 'settings', sset: 'dictation' }, SR = { rec: null };
+  let changed = null;
+  vm.runInNewContext(statement, { DXA: { on: fn => { changed = fn; } }, D: () => state, st, SR,
+    readRaw: async () => { done.push('read'); }, renderSettings: pane => done.push(`draw ${pane}`) });
+  assert.equal(typeof changed, 'function');
+  const fire = async () => { changed(); await settle(); };
+
+  await fire(); // the shortcut or the model changed: not a dictation
+  assert.deepEqual(done, []);
+  state.finished = 1;
+  await fire();
+  assert.deepEqual(done, ['read', 'draw dictation'], '1.0.190 handleNativeDictationTranscript → refreshDictationRawAudioStatus');
+  await fire();
+  assert.equal(done.length, 2, 'the same dictation is not read twice');
+
+  // Another pane or another page: the line is read (the pane is only loaded once per visit to Settings, so it would
+  // come back stale) and nothing is drawn.
+  st.sset = 'general'; state.finished = 2;
+  await fire();
+  st.sset = 'dictation'; st.view = 'tool'; state.finished = 3;
+  await fire();
+  assert.deepEqual(done.slice(2), ['read', 'read']);
+
+  // A shortcut being recorded is not drawn over; the line is still read.
+  st.view = 'settings'; SR.rec = 'dict.custom'; state.finished = 4;
+  await fire();
+  assert.deepEqual(done.slice(4), ['read']);
+
+  // A window without dictation has nothing to follow.
+  vm.runInNewContext(statement, { DXA: undefined });
+});

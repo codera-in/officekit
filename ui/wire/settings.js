@@ -164,6 +164,8 @@ if(OfficeKitData.source==='real'){
     const oldest=s&&Number.isFinite(s.oldestExpiresAt)?new Date(s.oldestExpiresAt*1000):null;
     SR.raw=n===0?(on?'No recordings saved yet.':'No recordings saved yet.'):`${n} recording${n===1?'':'s'} · ${((s.bytes||0)/1e6).toFixed(1)} MB · the oldest is deleted ${oldest?oldest.toLocaleString([],{weekday:'short',hour:'numeric',minute:'2-digit'}):'within 24 hours'}`;
   }
+  // A finished dictation may have saved a recording (1.0.190 handleNativeDictationTranscript read the line again).
+  let rawSeen=0; if(DXA) DXA.on(()=>{ const n=D().finished||0; if(n===rawSeen) return; rawSeen=n; readRaw().then(()=>{ if(st.view==='settings'&&st.sset==='dictation'&&!SR.rec) renderSettings('dictation'); }); });
 
   /* ── Dictation actions (1.0.190 toggleDictationHotkey via setup, configureDictationHotkey, selectDictation*, changeModel) ── */
   async function dictAct(key,el){

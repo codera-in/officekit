@@ -23,7 +23,7 @@ if(OfficeKitData.source==='real'){
   const make=fn=>{ try{ return fn(ls()); }catch(_){ return null; } };
   const S={dict:make(DC.dictionary),sugg:make(DC.suggestions),smart:make(DC.smart),modes:make(DC.appModes)};
   const DX={started:false,starting:false,ready:false,restoring:false,listening:false,down:'',seq:0,poll:0,
-    hotkey:null,model:null,mic:null,acc:null,mode:'transcribe',lang:'auto',modelPref:false,modeInit:false,status:'',err:false,preview:''};
+    hotkey:null,model:null,mic:null,acc:null,mode:'transcribe',lang:'auto',modelPref:false,modeInit:false,status:'',err:false,preview:'',finished:0};
   const listeners=new Set();
   // What the Voice Transcription page shows of push-to-talk (1.0.190 #dictation-live-transcript and
   // #dictation-transcript-status): the words while the key is held, then what became of the paste. An error is the popup only.
@@ -114,7 +114,7 @@ if(OfficeKitData.source==='real'){
     const f=native();
     if(!f||!p||typeof p.text!=='string'||!Number.isFinite(p.audio_duration_seconds)) return;
     const seq=++DX.seq, translated=typeof p.translated_text==='string'&&p.translated_text.trim();
-    DX.preview='';
+    DX.preview=''; DX.finished++; // Settings reads the saved recordings again on this count (1.0.190 refreshDictationRawAudioStatus)
     say('Cleaning transcript locally…');
     try{
       const list=entries(), p2=prefs()||{};
