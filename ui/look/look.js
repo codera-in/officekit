@@ -5,7 +5,7 @@ const NL={PRICE:'$9.89',free:['loan_emi','units_convert','qr_generator','text_me
 const nlArt=id=>`<span class="art" aria-hidden="true">${PICS[id]?`<svg viewBox="0 0 120 76">${PICS[id]}</svg>`:ico(BYID[id]?toolIcon(BYID[id]):'dot')}</span>`;
 /* The drawing for a tool: its own page's, or the page its name opens. */
 const nlPic=id=>PICS[id]?id:PICS[FOLD[id]]?FOLD[id]:id;
-const nlLock=t=>canRun(t)?'':`<svg class="i lk" viewBox="0 0 24 24" role="img" aria-label="Needs a key">${I.lock}</svg>`;
+const nlLock=t=>!needsKey(t)?'':`<svg class="i lk" viewBox="0 0 24 24" role="img" aria-label="Needs a key">${I.lock}</svg>`;
 
 /* ── the top bar: the chosen tab's pill slides, and "Get a key" stays in reach while this Mac has none ── */
 function tabGlide(){
@@ -156,7 +156,7 @@ function renderAll(){
     body=favs.length?grid(on,{fav:!q,full:1}):'<p class="muted ok-empty">Star a tool to keep it here and on Home.</p>';
   } else if(mode==='Recent'){ const ids=st.recent.filter(id=>BYID[id]).slice(0,12); body=ids.length?grid(keep(ids),{full:1}):'<p class="muted ok-empty">Tools you open show up here.</p>';
   } else {
-    const jobs=groupJobs(c), ids=jobs.flatMap(j=>j[1]), paid=ids.length&&ids.every(id=>!canRun(BYID[id]));
+    const jobs=groupJobs(c), ids=jobs.flatMap(j=>j[1]), paid=ids.length&&ids.every(id=>needsKey(BYID[id]));
     sub=paid?'These need a key. Open any to look.':'';
     body=`<div class="nl-jobs${list?' list':''}">${jobs.map(([n,xs])=>[n,keep(xs)]).filter(j=>j[1].length).map(([n,xs])=>`<section class="nl-job" data-ok-cat="${esc(n)}">${n?`<h2>${esc(n)}</h2>`:''}${grid(xs,{plain:paid})}</section>`).join('')}</div>`;
   }
@@ -248,7 +248,7 @@ function palRow(it,i){
   if(it.k==='mac') return r(w('keyboard'),esc(it.m[0]),esc(it.m[1]),esc(it.m[2]));
   if(it.k==='set') return r(w('gear'),esc(it.s.label),`Settings › ${esc(SET[it.s.sec].t)}`,it.s.on===null?'':it.s.on?'On':'Off');
   if(it.k==='more') return r(w('gear'),`Show all ${it.n} settings`,'');
-  const t=it.t, into=!PAGE[t.id]&&PAGE[FOLD[t.id]]; return r(nlArt(nlPic(t.id)),esc(callOf(t)),into?`In ${esc(into.name)}`:esc(whatOf(t)),canRun(t)?esc(groupOf(t)):'Needs a key');
+  const t=it.t, into=!PAGE[t.id]&&PAGE[FOLD[t.id]]; return r(nlArt(nlPic(t.id)),esc(callOf(t)),into?`In ${esc(into.name)}`:esc(whatOf(t)),needsKey(t)?'Needs a key':esc(groupOf(t)));
 }
 function palMark(){
   const box=$('#presults'); let h=$('.hl',box); if(!h){ h=document.createElement('i'); h.className='hl'; box.prepend(h); }

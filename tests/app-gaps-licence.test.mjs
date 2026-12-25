@@ -293,3 +293,42 @@ test('on an activated Mac Check link posts the address once, as before', async (
   assert.notEqual(app.run('st.view'), 'activate');
   assert.equal(app.previews(), 1);
 });
+
+/* ── while the licence is still being checked a paid tool is held but not yet marked (legacy locked-app.spec "checking:
+   neutral banner and badge, no Locked chips yet, then the result replaces them") ── */
+
+test('while the licence is being checked a paid tool carries no lock mark, yet stays held; the marks come with the answer', async () => {
+  let say; const held = new Promise(resolve => { say = resolve; });
+  const app = await open({ native: { license_state: () => held } });
+  assert.equal(app.run('st.lic'), 'checking');
+  // Held: nothing paid can start while the state is unknown.
+  assert.equal(app.run('canRun(BYID.pdf_merge)'), false);
+  assert.equal(app.run("gate('Merge PDFs','pdf')"), false);
+  // Not marked: a paying user is not told at every launch that their tools need a key.
+  assert.equal(app.run('needsKey(BYID.pdf_merge)'), false);
+  assert.equal(app.run('nlLock(BYID.pdf_merge)'), '', 'no lock on the tile');
+  assert.equal(app.run('lockLine(BYID.pdf_merge)'), '', 'no lock line on the tool page');
+  app.run("openTool('pdf_merge')"); await app.settle();
+  assert.doesNotMatch(app.el('#v-tool').innerHTML, /part of the full version/);
+  assert.doesNotMatch(text(app.el('#status')), /Activate to|Part of the full version/);
+  assert.equal(app.run('needsKey(BYID.loan_emi)'), false);
+  // The answer is that this Mac has no licence: now the marks show.
+  say('locked'); await app.settle();
+  assert.equal(app.run('st.lic'), 'locked');
+  assert.equal(app.run('needsKey(BYID.pdf_merge)'), true);
+  assert.match(app.run('nlLock(BYID.pdf_merge)'), /aria-label="Needs a key"/);
+  assert.match(app.run('lockLine(BYID.pdf_merge)'), /is part of the full version\./);
+  assert.match(app.el('#v-tool').innerHTML, /is part of the full version\./, 'the open tool page is redrawn with its lock line');
+  assert.match(text(app.el('#status')), /^Activate to /);
+  assert.equal(app.run('nlLock(BYID.loan_emi)'), '', 'a free tool is never marked');
+});
+
+test('the marks follow the state: shown when locked, expired, revoked or removed; not while checking or activated', async () => {
+  for (const [state, marked] of Object.entries({ checking: false, active: false, locked: true, expired: true, revoked: true, removed: true })) {
+    const app = await open({ state: 'locked' });
+    app.run(`setLic('${state}',true)`);
+    assert.equal(app.run('needsKey(BYID.pdf_merge)'), marked, state);
+    assert.equal(app.run('lockLine(BYID.pdf_merge)') !== '', marked, `${state}: lock line`);
+    assert.equal(app.run('canRun(BYID.pdf_merge)'), state === 'active', `${state}: only an activated Mac may run it`);
+  }
+});

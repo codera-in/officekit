@@ -116,7 +116,7 @@ test('once a PDF is made the run button gives way to Download as the one filled 
   const render = read('ui/proto/render.js');
   const made = wirePage('pdf_metadata_strip');
   const context = { $: sel => parts[sel] || null, tstate: () => made.ts, BYID: { pdf_metadata_strip: { id: 'pdf_metadata_strip', n: 'Remove details' } }, BESPOKE: {}, st: {},
-    ico: () => '', canRun: () => true, hydrate() {}, countButtons() {} };
+    ico: () => '', canRun: () => true, needsKey: () => false, hydrate() {}, countButtons() {} };
   vm.runInNewContext([lineOf(read('ui/proto/core.js'), /^const esc=.*$/m), cut(render, 'function bar(spec)'), cut(render, 'function busyLabel(label)'), 'globalThis.bar=bar;'].join('\n'), context);
   const spec = SPECS.pdf_metadata_strip, shown = () => ['#b-act', '#b-copy', '#b-dl'].filter(id => !parts[id].hidden);
   made.ts.files = [made.rowOf(file('lease.pdf'))];

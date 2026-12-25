@@ -68,7 +68,7 @@ function pdfPage(answer) {
     SPECS: {}, TS: {}, OfficeKitLook: { page: () => '' }, filePic: () => '', BESPOKE: {}, FENCE: { runs: [] }, PB: {}, RM: { matches: true }, EW_UNITS: {}, PB_LEFT: '', PB_RIGHT: '', SPLIT_EVERY: 'Every few pages',
     st: { view: 'tool', spec: null, tool: null, intake: null, fromIntake: null, running: null },
     $, $$: () => [], ico: () => '', hydrate() {}, toast: text => notes.push(['toast', text]), notify: note => notes.push(['notify', note]),
-    canRun: () => true, isFree: () => true, gate: () => true, toolIcon: () => '', callOf: tool => tool.n, lockLine: () => '', paidOr: (tool, name, fn) => fn, activate() {},
+    canRun: () => true, needsKey: () => false, isFree: () => true, gate: () => true, toolIcon: () => '', callOf: tool => tool.n, lockLine: () => '', paidOr: (tool, name, fn) => fn, activate() {},
     redrawInput: spec => page.bar(spec), redrawFields() {}, busyLabel: label => label, resetTool() {}, show() {}, barClick() {}, runAction() {}, deskNow() {}, desk() {}, countButtons() {},
     workRunClear: () => null, workRunDraw() {}, wkSettle() {}, splitEvery: () => [], pageWay: () => '', pageList: () => new Set(), pageText: () => '', pageCount: () => 0,
     ownBar: (text, buttons, tone) => bars.push({ text, buttons, tone }),

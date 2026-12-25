@@ -232,7 +232,9 @@ test('on a locked Mac the paid system pages read nothing and change nothing', as
       await app.settle();
       assert.deepEqual(app.requests, [], `${id} while ${state}`);
       assert.doesNotMatch(app.html(), /class="srow/);
-      assert.match(app.html(), /is part of the full version/);
+      // While the licence is still being checked the page is held but not yet marked (ui/proto/core.js needsKey).
+      if (state === 'checking') assert.doesNotMatch(app.html(), /is part of the full version/);
+      else assert.match(app.html(), /is part of the full version/);
     }
     app.press({ 'data-su': hex('a') });
     app.press({ 'data-mfagain': '' });

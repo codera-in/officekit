@@ -209,3 +209,44 @@ test('Shrink or convert media without a key: Check link asks to activate and sen
   expect(await buttonCount(page)).toBeLessThanOrEqual(3);
   expect(problems).toEqual([]);
 });
+
+test('while the licence is being checked no paid tool says it needs a key; the marks appear when the answer is that this Mac has none', async ({ page }) => {
+  const { problems, writes } = await start(page, 'checking');
+  await expect(notice(page)).toHaveText('Checking your license.');
+  const groupLine = page.locator('#wall .nl-wh p');
+  const searchRow = async () => {
+    await page.keyboard.press('Meta+k');
+    await page.locator('#pin').fill('merge pdf');
+    return page.locator('#presults .res', { has: page.locator('b', { hasText: /^Merge PDFs$/ }) });
+  };
+  // The group, the tiles and the search row carry no mark.
+  await goGroup(page, 'PDF');
+  await expect(page.locator('#v-tools .tl[data-tool="pdf_merge"]')).toBeVisible();
+  await expect(groupLine).toHaveCount(0);
+  await expect(page.locator('#v-tools [aria-label="Needs a key"]')).toHaveCount(0);
+  await expect((await searchRow()).locator('span.g')).not.toHaveText('Needs a key');
+  await page.keyboard.press('Escape');
+  // The tool page has no lock line and its status does not ask to activate.
+  await goTool(page, 'pdf_merge');
+  await expect(page.locator('#v-tool [data-tact="choose"]')).toBeVisible();
+  await expect(lockLine(page)).toHaveCount(0);
+  await expect(page.locator('#status')).not.toContainText('Activate');
+  await expect(page.locator('#status')).not.toContainText('full version');
+  expect(await buttonCount(page)).toBeLessThanOrEqual(3);
+  // It is still held: running it waits for the answer and nothing is sent.
+  await chooseTwoPdfs(page);
+  await page.locator('#b-act').click();
+  await expect(activatePage(page)).toBeHidden();
+  expect(writes).toEqual([]);
+  // The answer: no licence. The held press goes to Activate, and every mark is there.
+  await setLic(page, 'locked');
+  await expect(activatePage(page)).toBeVisible();
+  await goTool(page, 'pdf_merge');
+  await expect(lockLine(page)).toContainText('Merge PDFs is part of the full version.');
+  await expect(page.locator('#status')).toHaveText('Activate to merge PDFs');
+  await goGroup(page, 'PDF');
+  await expect(groupLine).toHaveText('These need a key. Open any to look.');
+  await expect((await searchRow()).locator('span.g')).toHaveText('Needs a key');
+  expect(writes).toEqual([]);
+  expect(problems).toEqual([]);
+});

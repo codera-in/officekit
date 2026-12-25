@@ -142,6 +142,9 @@ const st={lic:'locked',view:'start',tool:null,cat:null,recent:['image_batch','pd
 const unlocked=()=>st.lic==='active'||st.lic==='none';
 const isFree=t=>t&&t.free;
 const canRun=t=>unlocked()||isFree(t);
+// What a paid tool shows is not what it may do. While the launch check runs it is held (canRun is false) but carries no
+// lock mark, so a paying user is not told at every launch that it needs a key (1.0.190 officekitLicenseShowsLocks).
+const needsKey=t=>!canRun(t)&&st.lic!=='checking';
 
 /* ── sound-free feedback: toast ── */
 let toastT;
