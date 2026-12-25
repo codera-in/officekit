@@ -105,9 +105,20 @@ test('the real engine: pictures of 50 pages count up, stop on Cancel, then run t
   page.on('response', r => { if (new URL(r.url()).pathname === '/api/pdf/images') answers.push(r.status()); });
   await start(page, 'pdf_to_images');
   await choose(page, makePdf(50));
+  // The engine makes these 50 pictures in about 0.6 s and the count first shows after about 0.4 s (the largest job its
+  // pixel limit allows is no slower). Cancel is pressed in the page the moment the count is drawn: a press sent from
+  // here after seeing the count arrived, now and then, after the job had finished.
+  await page.evaluate(() => {
+    window.__pressed = null;
+    const seen = new MutationObserver(() => {
+      const n = document.querySelector('#tresult .wk .wk-n'), b = document.querySelector('#b-act');
+      if (!n || !/^[\d,]+ of 50 pages$/.test(n.textContent)) return;
+      seen.disconnect(); window.__pressed = { count: n.textContent, button: b.textContent.trim() }; b.click();
+    });
+    seen.observe(document.querySelector('#v-tool'), { childList: true, subtree: true, characterData: true });
+  });
   await page.locator('#b-act').click();
-  await expect(card(page).locator('.wk-n')).toHaveText(/^[\d,]+ of 50 pages$/, { timeout: 20_000 });
-  await page.locator('#b-act').click();
+  await expect.poll(() => page.evaluate(() => window.__pressed), { timeout: 20_000 }).toEqual({ count: expect.stringMatching(/^[\d,]+ of 50 pages$/), button: 'Cancel' });
   await expect(page.locator('#status')).toHaveText('Stopped. Nothing was saved.', { timeout: 20_000 });
   expect(answers).toEqual([409]);
   await page.locator('#b-act').click();
