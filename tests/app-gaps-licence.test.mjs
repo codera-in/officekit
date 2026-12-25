@@ -1,0 +1,80 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import test from 'node:test';
+import vm from 'node:vm';
+import { buildBundle, startParityPage } from './helpers/parity-page.mjs';
+
+// The licence and shell behaviours of the released 1.0.190 page that the redesigned window had lost (the "Gaps" of
+// docs/parity/test-migration/node-shell-settings-security.md and browser-shell-settings-system.md), restored. The whole
+// bundle is started on a stand-in page with a native shell and an API the test answers, as in app-licence-parity.
+// None of them loosens the gate: while the state is unknown a paid action is held, and the API and shell refuse anyway.
+const root = new URL('..', import.meta.url).pathname;
+const js = await buildBundle();
+
+const CATALOGUE = { tools: [
+  { id: 'loan_emi', name: 'Loan EMI', category: 'Calculators', desc: 'Monthly payment' },
+  { id: 'pdf_merge', name: 'Merge PDFs', category: 'PDF & Documents', desc: 'Combine' },
+] };
+const ACTIVE_STATUS = { activation_id: 'dGWuTkBfdEVWjS4Qh39fJA', edition: 'paid', features: [], device_slots_used: 1, device_slots_allowed: 3, last_checked_epoch: 1_795_171_937, offline_capable: true };
+const REFUSED = { __status: 403, body: { error: { code: 'license_required', message: 'An active OfficeKit licence is required.' } } };
+
+async function open({ state = 'locked', native = {}, routes = {}, release = { profile: 'development', tool_ids: [] }, shell = true } = {}) {
+  const answers = { license_state: state, license_status: ACTIVE_STATUS, ...native };
+  const invoke = async (cmd, args) => {
+    const a = typeof answers[cmd] === 'function' ? await answers[cmd](args) : answers[cmd];
+    if (a && a.__throw !== undefined) throw a.__throw;
+    return a === undefined ? null : a;
+  };
+  const app = startParityPage(js, { invoke: shell ? invoke : null, routes: { '/api/release': release, '/api/tools/search': CATALOGUE, ...routes } });
+  assert.deepEqual(app.thrown, []);
+  app.answers = answers;
+  app.settle = async () => { for (let i = 0; i < 3; i++) { app.runTimers(0); await app.tick(); } };
+  app.sent = cmd => app.calls.filter(c => c.cmd === cmd);
+  await app.settle();
+  return app;
+}
+const text = el => (el ? el.textContent.replace(/\s+/g, ' ').trim() : null);
+
+/* ── a refusal for want of a licence re-reads the licence state (legacy locked-app-ui "license_required rejections and
+   403 responses are recognised and re-read the state quietly") ── */
+
+test('a 403 from the local API that says license_required re-reads the licence state at once; the answer is passed on untouched', async () => {
+  const app = await open({ state: 'active', routes: { '/api/paid': REFUSED, '/api/forbidden': { __status: 403, body: { detail: 'forbidden' } }, '/api/fine': { error: { code: 'license_required' } }, '/api/empty': { __status: 403, body: null } } });
+  assert.equal(app.run('st.lic'), 'active');
+  const reads = () => app.sent('license_state').length;
+  // The licence went while the window was open: the shell has not said so, the API refuses.
+  app.answers.license_state = 'locked';
+  const before = reads();
+  const response = await app.page.fetch('/api/paid');
+  assert.equal(response.status, 403, 'the caller still gets the refusal');
+  assert.deepEqual(await response.json(), REFUSED.body);
+  await app.settle();
+  assert.equal(reads(), before + 1, 'one read of the native state');
+  assert.equal(app.run('st.lic'), 'locked', 'and the window is now locked');
+  assert.equal(app.run("gate('Merge PDFs','pdf')"), false);
+  // Another 403, a 200 that only carries the words, and a 403 with no body are not licence refusals.
+  for (const other of ['/api/forbidden', '/api/fine', '/api/empty']) await app.page.fetch(other);
+  await app.settle();
+  assert.equal(reads(), before + 1, 'nothing else re-reads');
+});
+
+test('a native command rejected with license_required re-reads the state and is kept out of the console; other rejections are left alone', async () => {
+  const app = await open({ state: 'active' });
+  const heard = app.listeners.window.unhandledrejection || [];
+  assert.equal(heard.length, 1, 'one listener for rejections nobody handled');
+  const reads = () => app.sent('license_state').length;
+  app.answers.license_state = 'revoked';
+  let before = reads(), prevented = 0;
+  for (const reason of ['license_required', new Error('license_required'), { code: 'license_required' }, { error: { code: 'license_required' } }]) {
+    heard[0].fn({ reason, preventDefault() { prevented++; } });
+    await app.settle();
+    assert.equal(reads(), ++before, `re-read for ${JSON.stringify(reason)}`);
+  }
+  assert.equal(prevented, 4);
+  assert.equal(app.run('st.lic'), 'revoked');
+  for (const reason of ['other', new Error('nope'), null, undefined, 403, { code: 'x' }, {}]) heard[0].fn({ reason, preventDefault() { prevented += 10; } });
+  await app.settle();
+  assert.equal(prevented, 4, 'only the licence rejection is swallowed');
+  assert.equal(reads(), before);
+});

@@ -42,6 +42,8 @@ if(OfficeKitData.source==='real'){
   const following=OfficeKitRelease.then(p=>p==='private-beta'?(apply('none'),{read:async()=>st.lic}):OfficeKitLicence.follow({invoke,listen,stayed:refresh,apply}));
   licRead=()=>following.then(f=>f.read());
   const follower={read:licRead};
+  // A paid request the API or the shell refuses for want of a licence: the state is read again at once (1.0.190).
+  OfficeKitLicence.watchRefusals(()=>{ licRead().catch(()=>{}); });
 
   /* The notice: 1.0.190's amber strip in an active licence's last week, from the licence record; else the prototype's. */
   const notice0=notice;

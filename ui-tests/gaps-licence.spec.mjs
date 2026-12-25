@@ -1,0 +1,64 @@
+import { expect, test } from '@playwright/test';
+import { routeAuthenticatedApi } from './authenticated-app.mjs';
+import { buttonCount } from './catalogue-real.mjs';
+import { goGroup, goTool } from './go-tool.mjs';
+
+// The licence and shell behaviours of the released 1.0.190 page that the redesigned window had lost (the "Gaps" of
+// docs/parity/test-migration/node-shell-settings-security.md and browser-shell-settings-system.md), in a real browser
+// against the real catalogue. The shell is stubbed as in licence-parity.spec.mjs: `window.__lic` is the native state
+// (`__licHang` makes the read never answer), every invoke is in `__calls`, listeners in `__listeners`.
+const STATUS = { activation_id: 'dGWuTkBfdEVWjS4Qh39fJA', edition: 'paid', features: [], device_slots_used: 1, device_slots_allowed: 3, last_checked_epoch: Math.floor(Date.now() / 1000) - 60, offline_until_epoch: null, offline_capable: true, check_overdue: false };
+// Exempt in src-tauri/src/license_gate.rs or answered before the gate; every other command is refused while not active.
+const FREE = ['license_state', 'license_status', 'license_activate', 'license_deactivate', 'license_check_now', 'open_checkout_page', 'open_license_reset_page',
+  'crash_notice_pending', 'support_ticket_updates', 'support_ticket_list', 'update_install_outcome', 'app_version', 'backend_state', 'officekit_quit', 'launcher_recent_tools'];
+async function start(page, lic, { hang = false } = {}) {
+  const problems = [], writes = [];
+  page.on('pageerror', e => problems.push(`pageerror: ${e.message}`));
+  page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) problems.push(`console: ${m.text()}`); });
+  page.on('request', r => { const u = new URL(r.url()); if (u.pathname.startsWith('/api/') && r.method() !== 'GET') writes.push(`${r.method()} ${u.pathname}`); });
+  await page.addInitScript(([lic, status, free, hang]) => {
+    Object.assign(window, { __lic: lic, __licHang: hang, __status: status, __calls: [], __refused: [], __listeners: {} });
+    const invoke = async (cmd, args) => {
+      window.__calls.push([cmd, args === undefined ? null : JSON.parse(JSON.stringify(args))]);
+      if (cmd === 'license_state') return window.__licHang ? new Promise(() => {}) : window.__lic;
+      if (cmd === 'license_status') return window.__lic === 'active' ? window.__status : null;
+      if (cmd === 'license_activate') { window.__lic = 'active'; return { ...window.__status }; }
+      if (!free.includes(cmd) && window.__lic !== 'active') { window.__refused.push(cmd); throw 'license_required'; }
+      return null;
+    };
+    window.__TAURI__ = { core: { invoke }, event: { listen: async (n, fn) => { window.__listeners[n] = fn; return () => {}; }, emit: async () => {} } };
+  }, [lic, STATUS, FREE, hang]);
+  await routeAuthenticatedApi(page);
+  await page.goto('/');
+  await expect(page.locator('#v-start')).toBeVisible();
+  return { problems, writes };
+}
+const called = (page, cmd) => page.evaluate(c => window.__calls.filter(x => x[0] === c).length, cmd);
+const activatePage = page => page.locator('#v-activate');
+const lockLine = page => page.locator('#v-tool .freeline');
+const notice = page => page.locator('#notice');
+const setLic = (page, state) => page.evaluate(s => { window.__lic = s; window.__listeners['license-state-changed']({ payload: s }); }, state);
+const REFUSAL = { status: 403, contentType: 'application/json', body: JSON.stringify({ error: { code: 'license_required', message: 'An active OfficeKit licence is required.' } }) };
+
+test('a licence that went while the window was open: the API’s refusal makes the window read the state and lock at once', async ({ page }) => {
+  const { problems } = await start(page, 'active');
+  await goTool(page, 'pdf_merge');
+  await expect(lockLine(page)).toHaveCount(0);
+  // The shell has not announced it and no poll is due: only the refused request tells the window.
+  await page.route('**/api/system/metrics', route => route.fulfill(REFUSAL));
+  const before = await called(page, 'license_state');
+  await page.evaluate(() => { window.__lic = 'revoked'; });
+  expect(await page.evaluate(async () => (await fetch('/api/system/metrics')).status)).toBe(403);
+  await expect.poll(() => called(page, 'license_state')).toBeGreaterThan(before);
+  await expect(notice(page)).toContainText('This license is no longer active.');
+  await expect(lockLine(page)).toContainText('Merge PDFs is part of the full version.');
+  await expect(page.locator('#b-act')).toBeDisabled();
+  // A native command the shell refuses does the same, and is not reported as a page error.
+  const after = await called(page, 'license_state');
+  await page.evaluate(() => { window.__lic = 'removed'; void window.__TAURI__.core.invoke('tray_stats_update', { text: '' }); });
+  await expect.poll(() => called(page, 'license_state')).toBeGreaterThan(after);
+  await expect(notice(page)).toContainText('This Mac was removed from your license.');
+  await expect(page.locator('#toast.on')).toHaveCount(0);
+  expect(await buttonCount(page)).toBeLessThanOrEqual(3);
+  expect(problems.filter(p => !p.includes('403'))).toEqual([]);
+});

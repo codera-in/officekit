@@ -31,5 +31,25 @@
     window.addEventListener('focus', () => read());
     return { read };
   }
-  window.OfficeKitLicence = { follow };
+  // A refusal for want of a licence is a state, not a fault (legacy/index.html, officekitInstallLicenseRequiredHandling):
+  // a native command rejected with license_required, or the local API's 403 carrying that code, means the window is
+  // behind the shell, so `read` runs at once. The response goes back to its caller untouched.
+  const isRequired = error => error === 'license_required' || (typeof error === 'object' && error !== null
+    && (error.message === 'license_required' || error.code === 'license_required' || !!(error.error && error.error.code === 'license_required')));
+  function watchRefusals(read) {
+    window.addEventListener('unhandledrejection', event => {
+      if (!isRequired(event.reason)) return;
+      event.preventDefault();
+      read();
+    });
+    const plainFetch = window.fetch.bind(window);
+    window.fetch = async function (...args) {
+      const response = await plainFetch(...args);
+      if (response.status === 403) {
+        response.clone().json().then(body => { if (body && body.error && body.error.code === 'license_required') read(); }).catch(() => {});
+      }
+      return response;
+    };
+  }
+  window.OfficeKitLicence = { follow, isRequired, watchRefusals };
 })();
