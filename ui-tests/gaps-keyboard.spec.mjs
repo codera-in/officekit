@@ -462,6 +462,128 @@ test('setup: access allowed in System Settings shows as Allowed when the window 
   expect(problems).toEqual([]);
 });
 
+/* ── Clipboard › Skip these apps lists the installed apps to tick, with a search (legacy global-desktop-settings.spec
+   "skipped apps save as they are chosen and the bundle-id box stays in step") ── */
+
+const APPS = [{ name: 'Terminal', bundleId: 'com.apple.Terminal' }, { name: 'Safari', bundleId: 'com.apple.Safari' }, { name: '1Password 7', bundleId: 'com.agilebits.onepassword7' },
+  { name: 'Broken', bundleId: 'not a bundle id' }, { name: '<img src=x onerror="window.__xss=1">', bundleId: 'com.example.odd' }];
+async function startClipboard(page, apps = APPS, store = {}) {
+  let py = { capture_enabled: true, expansion_enabled: false, capture_pause: 'off', capture_paused: false, capture_paused_until: null, panel_default_filter: 'text', skip_bundle_ids: ['com.agilebits.onepassword7'], retention_clips: 800, retention_days: 45, ...store };
+  const posts = [];
+  const problems = await startSettings(page, { native: { ...PERMS, global_desktop_status: { available: true, settings: { enabled: true, shortcuts: {} }, registrationFailures: [], accessibility: 'trusted' },
+    quick_controls_status: { desktops: true, clipboardHistory: true, launcher: true }, list_installed_apps: apps }, api: {
+    '/api/clipboard/global-settings': async route => {
+      if (route.request().method() === 'POST') { const b = route.request().postDataJSON(); posts.push(b); py = { ...py, ...b }; }
+      await route.fulfill({ json: { settings: py } }); },
+    '/api/clipboard/history*': route => route.fulfill({ json: { clips: [], total: 0 } }),
+    '/api/clipboard/snippets*': route => route.fulfill({ json: { snippets: [] } }),
+  } });
+  await openSettings(page, 'clipboard');
+  await pane(page).locator('[data-ps-exp="apps"]').click();
+  await expect(pane(page).locator('[data-ps-exp="apps"]')).toHaveAttribute('aria-expanded', 'true');
+  return { problems, posts };
+}
+
+test('Clipboard: the installed apps are listed to tick, the skipped ones first; a tick saves at once and the chips below stay in step', async ({ page }) => {
+  const { problems, posts } = await startClipboard(page);
+  const p = pane(page), rows = p.locator('[data-sk="py.skip.app"]'), box = name => p.getByRole('checkbox', { name: `Skip ${name}`, exact: true });
+  // The app with an invalid bundle id is not offered; a skipped app is first, then the rest by name.
+  await expect(rows).toHaveCount(4);
+  await expect(p.locator('.ps-apps')).not.toContainText('Broken');
+  await expect(rows.nth(0)).toContainText('1Password 7');
+  await expect(rows.nth(0)).toContainText('com.agilebits.onepassword7');
+  await expect(box('1Password 7')).toHaveAttribute('aria-checked', 'true');
+  await expect(box('Terminal')).toHaveAttribute('aria-checked', 'false');
+  // A name is shown as text.
+  await expect(rows.nth(1)).toContainText('<img src=x onerror="window.__xss=1">');
+  expect(await page.evaluate(() => window.__xss)).toBeUndefined();
+  expect(await buttonCount(page)).toBeLessThanOrEqual(3);
+
+  await box('Terminal').click();
+  await expect.poll(() => posts.at(-1)).toEqual({ skip_bundle_ids: ['com.agilebits.onepassword7', 'com.apple.Terminal'] });
+  await expect(box('Terminal')).toHaveAttribute('aria-checked', 'true');
+  await expect(p.locator('.pchip')).toHaveText(['1Password 7×', 'Terminal×']);
+  // By the keyboard: Space ticks, and the focus stays on that app's row where it now stands.
+  await box('Safari').focus();
+  await page.keyboard.press('Space');
+  await expect.poll(() => posts.at(-1)).toEqual({ skip_bundle_ids: ['com.agilebits.onepassword7', 'com.apple.Terminal', 'com.apple.Safari'] });
+  await expect(box('Safari')).toBeFocused();
+  await expect(rows.nth(0)).toContainText('1Password 7');
+  await expect(rows.nth(1)).toContainText('Safari');
+  await expect(rows.nth(2)).toContainText('Terminal');
+  // Removing a chip unticks its row, and unticking a row removes its chip.
+  await p.locator('[data-sk="py.skip.rm"][data-v="com.apple.Safari"]').click();
+  await expect.poll(() => posts.at(-1)).toEqual({ skip_bundle_ids: ['com.agilebits.onepassword7', 'com.apple.Terminal'] });
+  await expect(box('Safari')).toHaveAttribute('aria-checked', 'false');
+  await page.keyboard.press('Tab'); // wherever the focus is, Return on the row works too
+  await box('Terminal').focus();
+  await page.keyboard.press('Enter');
+  await expect.poll(() => posts.at(-1)).toEqual({ skip_bundle_ids: ['com.agilebits.onepassword7'] });
+  await expect(p.locator('.pchip')).toHaveText(['1Password 7×']);
+  // The bundle-id way is still there, and an app added by its id is ticked in the list.
+  await p.locator('[data-sk="py.skip.open"]').click();
+  await p.locator('[data-sk="py.skip.new"]').fill('com.apple.Safari');
+  await p.locator('[data-sk="py.skip.add"]').click();
+  await expect.poll(() => posts.at(-1)).toEqual({ skip_bundle_ids: ['com.agilebits.onepassword7', 'com.apple.Safari'] });
+  await expect(box('Safari')).toHaveAttribute('aria-checked', 'true');
+  expect(await buttonCount(page)).toBeLessThanOrEqual(3);
+  expect(problems).toEqual([]);
+});
+
+test('Clipboard: the search narrows the installed apps by name or bundle id as it is typed, keeps the focus, and says when nothing matches', async ({ page }) => {
+  const { problems, posts } = await startClipboard(page);
+  const p = pane(page), rows = p.locator('[data-sk="py.skip.app"]:visible'), search = p.getByRole('searchbox', { name: 'Search installed apps' }), none = p.locator('[data-skn]');
+  await expect(search).toHaveAttribute('maxlength', '64');
+  await expect(none).toBeHidden();
+  await search.click();
+  await page.keyboard.type('term');
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText('Terminal');
+  await expect(search).toBeFocused();
+  await expect(search).toHaveValue('term');
+  await search.fill('SAFARI'); // any case
+  await expect(rows).toHaveText([/Safari/]);
+  await search.fill('agilebits'); // by bundle id
+  await expect(rows).toHaveText([/1Password 7/]);
+  await search.fill('zzz');
+  await expect(rows).toHaveCount(0);
+  await expect(none).toHaveText('No installed app matches.');
+  // A tick made while searching saves, and the search stays as typed.
+  await search.fill('com.apple');
+  await expect(rows).toHaveCount(2);
+  await p.getByRole('checkbox', { name: 'Skip Terminal', exact: true }).click();
+  await expect.poll(() => posts.at(-1)).toEqual({ skip_bundle_ids: ['com.agilebits.onepassword7', 'com.apple.Terminal'] });
+  await expect(search).toHaveValue('com.apple');
+  await expect(rows).toHaveCount(2);
+  await search.fill('');
+  await expect(rows).toHaveCount(4);
+  await expect(none).toBeHidden();
+  expect(posts.length).toBe(1); // typing in the search saves nothing
+  expect(problems).toEqual([]);
+});
+
+test('Clipboard: when the apps cannot be listed the page says so and the bundle-id way still works', async ({ page }) => {
+  const { posts } = await startClipboard(page, 'fn:()=>{ throw "no"; }');
+  const p = pane(page);
+  await expect(p.locator('[data-sk="py.skip.app"]')).toHaveCount(0);
+  await expect(p.locator('[data-skn]')).toHaveText('Installed apps could not be listed. Use “Add an app…” below.');
+  await expect(p.getByRole('searchbox', { name: 'Search installed apps' })).toHaveCount(0);
+  await p.locator('[data-sk="py.skip.open"]').click();
+  await p.locator('[data-sk="py.skip.new"]').fill('com.apple.Terminal');
+  await p.locator('[data-sk="py.skip.add"]').click();
+  await expect.poll(() => posts.at(-1)).toEqual({ skip_bundle_ids: ['com.agilebits.onepassword7', 'com.apple.Terminal'] });
+});
+
+test('Clipboard: with 64 apps skipped, ticking one more is refused in words and nothing is saved', async ({ page }) => {
+  const full = Array.from({ length: 64 }, (_, i) => `com.example.app${i}`);
+  const { posts } = await startClipboard(page, APPS, { skip_bundle_ids: full });
+  const p = pane(page);
+  await p.getByRole('checkbox', { name: 'Skip Terminal', exact: true }).click();
+  await expect(page.locator('#v-settings .sk-status')).toHaveText('Skip at most 64 apps.');
+  await expect(p.getByRole('checkbox', { name: 'Skip Terminal', exact: true })).toHaveAttribute('aria-checked', 'false');
+  expect(posts).toEqual([]);
+});
+
 /* ── date and time fields show the keyboard focus (legacy focus-consistency.spec "every allowed registry tool … uses a
    visible … focus cue"). WebKit does not match :focus-visible on a date or time field. ── */
 

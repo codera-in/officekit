@@ -203,7 +203,15 @@ test('Clipboard: the panel opens on Text until another filter is chosen, and the
   await p.locator('[data-sk="py.skip.rm"][data-v="com.agilebits.onepassword7"]').click();
   await expect.poll(() => posts.at(-1)).toEqual({ skip_bundle_ids: ['com.figma.Desktop'] });
   await expect(p.locator('.pchip')).toHaveCount(1);
-  // (The old page also listed the installed apps to tick; here an app is added by its bundle id: ledger, Gaps.)
+  // The installed apps are listed to tick, as on the old page, in step with the chips (the search, the order and the
+  // keyboard: ui-tests/gaps-keyboard.spec.mjs). Figma is skipped, so it is first.
+  const apps = p.locator('[data-sk="py.skip.app"]');
+  await expect(apps).toHaveCount(3);
+  await expect(apps.first()).toHaveAttribute('aria-label', 'Skip Figma');
+  await expect(apps.first()).toHaveAttribute('aria-checked', 'true');
+  await p.getByRole('checkbox', { name: 'Skip Notes', exact: true }).click();
+  await expect.poll(() => posts.at(-1)).toEqual({ skip_bundle_ids: ['com.figma.Desktop', 'com.apple.Notes'] });
+  await expect(p.locator('.pchip')).toHaveCount(2);
   expect(await buttonCount(page)).toBeLessThanOrEqual(3);
 });
 

@@ -369,6 +369,21 @@ if(OfficeKitData.source==='real'){
   const appName=id=>((SR.apps||[]).find(a=>a[0]===id)||[])[1]||SKIP_NAMES[id]||id;
   const skipSummary=ids=>ids.length?`${ids.length} app${ids.length===1?'':'s'}: ${ids.slice(0,3).map(id=>esc(appName(id))).join(', ')}${ids.length>3?'…':''}`:'No apps skipped';
   const chips=(key,ids,addLabel)=>`<span class="pchips">${ids.map(n=>`<span class="pchip${appName(n)===n?' mono':''}" title="${esc(n)}">${esc(appName(n))}<a class="px" data-sk="${key}.rm" data-v="${esc(n)}" aria-label="Remove ${esc(appName(n))}">×</a></span>`).join('')}<span class="pnone"${ids.length?' hidden':''}>None</span>${SR.adding===key?`<input class="ptext mono" type="text" maxlength="200" placeholder="com.example.app" aria-label="App bundle id" data-sk="${key}.new"><a class="link acc" data-sk="${key}.add">Add</a>`:`<a class="link acc" data-sk="${key}.open">${esc(addLabel)}</a>`}</span>`;
+  // The installed apps to tick (1.0.190's list: the skipped ones first, then by name, with a search by name or bundle
+  // id). The chips and the bundle-id field below it are the same list, so the two stay in step. Nothing is drawn until
+  // the apps are read; when they cannot be listed the bundle-id way is pointed to.
+  const skipHit=(a,q)=>!q||a[1].toLowerCase().includes(q)||a[0].toLowerCase().includes(q);
+  const skipApps=ids=>{ const apps=SR.apps; if(!apps) return '';
+    if(!apps.length) return `<p class="snote" data-skn>Installed apps could not be listed. Use “Add an app…” below.</p>`;
+    const on=new Set(ids.map(x=>x.toLowerCase())), has=a=>on.has(a[0].toLowerCase()), q=(SR.skipQ||'').trim().toLowerCase(), rows=[...apps].sort((a,b)=>(has(b)-has(a))||a[1].localeCompare(b[1]));
+    return `<div class="srow padd"><input class="ptext" type="search" maxlength="64" placeholder="Search installed apps" aria-label="Search installed apps" data-skq value="${esc(SR.skipQ||'')}" autocomplete="off" spellcheck="false"></div>
+      <div class="ps-apps" role="group" aria-label="Installed apps">${rows.map(a=>`<div class="checkrow" role="checkbox" tabindex="0" data-sk="py.skip.app" data-v="${esc(a[0])}" aria-checked="${has(a)}" aria-label="Skip ${esc(a[1])}"${skipHit(a,q)?'':' hidden'}><span class="ck">${ico('check')}</span><span class="t"><b style="font-weight:500">${esc(a[1])}</b><span class="mono">${esc(a[0])}</span></span></div>`).join('')}</div>
+      <p class="snote" data-skn${rows.some(a=>skipHit(a,q))?' hidden':''}>No installed app matches.</p>`; };
+  // Typing in the search narrows the rows that are there: the pane is not drawn again, so the field keeps the focus.
+  document.addEventListener('input',e=>{ const x=e.target; if(!x.matches||!x.matches('#v-settings [data-skq]')) return;
+    SR.skipQ=x.value.slice(0,64); const q=SR.skipQ.trim().toLowerCase(); let n=0;
+    $$('#v-settings [data-sk="py.skip.app"]').forEach(r=>{ const hit=!q||r.dataset.v.toLowerCase().includes(q)||$('b',r).textContent.toLowerCase().includes(q); r.hidden=!hit; if(hit) n++; });
+    const none=$('#v-settings [data-skn]'); if(none) none.hidden=n>0; });
   const listRow=(r,key,ids)=>`<div class="srow plist"><span class="t"><b>${r[1]}</b><span>${r[2]}</span></span>${chips(key,ids,r[4])}</div>`;
   const expandRow=(r,sum)=>{ const open=!!PS.open[r[2]]; return `<div class="srow"><span class="t"><b>${r[1]}</b><span>${sum}</span></span><a class="link acc" data-ps-exp="${r[2]}" aria-expanded="${open}">${open?'Done':'Edit'}</a></div>${open?`<div class="ps-exp">${r[3].map(srow).join('')}</div>`:''}`; };
 
@@ -387,9 +402,9 @@ if(OfficeKitData.source==='real'){
       if(k==='seg'&&l==='Panel opens on') return R.seg(r,PANEL,optIdx(PANEL,py&&PANEL.some(o=>o[0]===py.panel_default_filter)?py.panel_default_filter:'text'),'py.panel_default_filter');
       if(k==='keys'&&l==='Clipboard history shortcut') return R.keys(r,SR.rec==='sc.clipboard.history'?['…']:keyParts(d&&d.shortcuts['clipboard.history']),'sc.clipboard.history');
       if(k==='keys'&&l==='Snippets shortcut') return R.keys(r,SR.rec==='sc.snippets.panel'?['…']:keyParts(d&&d.shortcuts['snippets.panel']),'sc.snippets.panel');
-      if(k==='expand'&&r[2]==='apps') return expandRow(r,skipSummary(py?py.skip_bundle_ids||[]:[]));
+      if(k==='expand'&&r[2]==='apps'){ if(!PS.open.apps) SR.skipQ=''; return expandRow(r,skipSummary(py?py.skip_bundle_ids||[]:[])); }
       if(k==='note'&&/^Nothing copied in these apps/.test(l)) return R.note(l);
-      if(k==='list'&&l==='Apps skipped') return listRow(r,'py.skip',py?py.skip_bundle_ids||[]:[]);
+      if(k==='list'&&l==='Apps skipped'){ const ids=py?py.skip_bundle_ids||[]:[]; return (py?skipApps(ids):'')+listRow(r,'py.skip',ids); }
       if(k==='num'&&l==='Keep up to') return R.num(r,py?py.retention_clips:r[3],'py.retention');
       if(k==='num'&&l==='Keep for') return R.num(r,py?py.retention_days:r[3],'py.retention');
       if(k==='tg'&&l==='Trim copied text') return SR.cb?R.tg(r,SR.cb.trimCopiedText,'cb.trimCopiedText'):'';
@@ -703,6 +718,11 @@ if(OfficeKitData.source==='real'){
     if(key.startsWith('py.')&&['capture_enabled','expansion_enabled'].includes(key.slice(3))){ savePy(sec,{[key.slice(3)]:on}); return; }
     if(key==='py.resume'){ savePy(sec,{capture_pause:'off'}); return; }
     if(key==='py.capture_pause'||key==='py.panel_default_filter'){ savePy(sec,{[key.slice(3)]:el.dataset.sv}); return; }
+    // A tick in the installed apps saves at once (1.0.190 toggleSkipApp). The pane is drawn again with the app where it
+    // now stands in the list, and the focus goes with it.
+    if(key==='py.skip.app'){ const id=el.dataset.v, low=id.toLowerCase(), next=((SR.py&&SR.py.skip_bundle_ids)||[]).filter(x=>x.toLowerCase()!==low); if(el.getAttribute('aria-checked')!=='true') next.push(id);
+      const parsed=GD.parseSkipList(next.join('\n')); if(parsed.error){ say(sec,parsed.error,true); return; }
+      await savePy(sec,{skip_bundle_ids:parsed.ids}); const row=$$('#v-settings [data-sk="py.skip.app"]').find(r=>r.dataset.v===id); if(row){ row.focus({preventScroll:true}); row.scrollIntoView({block:'nearest'}); } return; }
     if(/^py\.skip\.(open|add|rm)$/.test(key)){ const cur=(SR.py&&SR.py.skip_bundle_ids)||[], base='py.skip';
       if(key.endsWith('.open')){ SR.adding=base; redraw(sec); const i=$(`#v-settings [data-sk="${base}.new"]`); i&&i.focus(); return; }
       const next=key.endsWith('.rm')?cur.filter(x=>x!==el.dataset.v):[...cur,($(`#v-settings [data-sk="${base}.new"]`)||{}).value||''];

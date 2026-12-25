@@ -350,6 +350,61 @@ test('setup drawn again at the step that is up writes nothing when nothing chang
   assert.equal(all, 1);
 });
 
+/* ── Clipboard › Skip these apps lists the installed apps to tick (legacy global-desktop-settings.spec "skipped apps
+   save as they are chosen and the bundle-id box stays in step"; 1.0.190 renderSkipApps/toggleSkipApp) ── */
+
+const SKIP_API = '/api/clipboard/global-settings';
+async function clipboardPane(skip, apps) {
+  const state = { skip };
+  const app = await open({ native: { list_installed_apps: apps, global_desktop_status: { available: true, settings: { enabled: true, shortcuts: {} }, registrationFailures: [] } },
+    routes: { [SKIP_API]: () => ({ settings: { capture_enabled: true, capture_pause: 'off', panel_default_filter: 'text', skip_bundle_ids: state.skip, retention_clips: 500, retention_days: 30 } }),
+      '/api/clipboard/history': { clips: [], total: 0 }, '/api/clipboard/snippets': { snippets: [] } } });
+  app.run("st.sset='clipboard'; PS.open.apps=true; navTo('settings')");
+  for (let i = 0; i < 4; i++) await app.settle();
+  const html = () => app.el('#v-settings').innerHTML;
+  const rows = () => [...html().matchAll(/<div class="checkrow" role="checkbox" tabindex="0" data-sk="py\.skip\.app" data-v="([^"]*)" aria-checked="(true|false)" aria-label="([^"]*)"( hidden)?>/g)].map(m => ({ id: m[1], on: m[2] === 'true', label: m[3], hidden: !!m[4] }));
+  return { app, state, html, rows, saves: () => app.requests.filter(p => p === SKIP_API).length };
+}
+
+test('Skip these apps draws the installed apps to tick: the skipped ones first, then by name; a bad bundle id is not offered and a name is text', async () => {
+  const { html, rows } = await clipboardPane(['COM.Apple.Safari'], [{ name: 'Terminal', bundleId: 'com.apple.Terminal' }, { name: 'Safari', bundleId: 'com.apple.Safari' },
+    { name: 'Broken', bundleId: 'not a bundle id' }, { name: 'Nameless' }, null, { name: '<b onclick="x()">Odd</b> & "co"', bundleId: 'com.example.odd' }]);
+  assert.deepEqual(rows(), [
+    { id: 'com.apple.Safari', on: true, label: 'Skip Safari', hidden: false }, // skipped under another case of its id, as the store may hold it
+    { id: 'com.example.odd', on: false, label: 'Skip &lt;b onclick=&quot;x()&quot;&gt;Odd&lt;/b&gt; &amp; &quot;co&quot;', hidden: false },
+    { id: 'com.apple.Terminal', on: false, label: 'Skip Terminal', hidden: false }]);
+  assert.doesNotMatch(html(), /<b onclick|Broken|Nameless/);
+  assert.match(html(), /<input class="ptext" type="search" maxlength="64" placeholder="Search installed apps" aria-label="Search installed apps" data-skq value=""/);
+  assert.match(html(), /<p class="snote" data-skn hidden>No installed app matches\.<\/p>/);
+  // The bundle-id way stays under it, showing the same list.
+  assert.match(html(), /data-sk="py\.skip\.rm" data-v="COM\.Apple\.Safari"/);
+  assert.match(html(), /data-sk="py\.skip\.open">Add an app…<\/a>/);
+});
+
+test('a tick on an installed app saves the list at once and is drawn from what the store answers; the 65th app is refused before anything is sent', async () => {
+  const { app, state, rows, saves } = await clipboardPane(['com.apple.Safari'], [{ name: 'Terminal', bundleId: 'com.apple.Terminal' }, { name: 'Safari', bundleId: 'com.apple.Safari' }]);
+  const before = saves();
+  state.skip = ['com.apple.Safari', 'com.apple.Terminal']; // what the store holds after the save
+  send(app, 'click', app.target('div.checkrow[data-sk="py.skip.app"][data-v="com.apple.Terminal"][aria-checked="false"]', '#v-settings'));
+  for (let i = 0; i < 3; i++) await app.settle();
+  assert.equal(saves(), before + 1, 'one save');
+  assert.deepEqual(rows().map(r => [r.id, r.on]), [['com.apple.Safari', true], ['com.apple.Terminal', true]]);
+
+  const full = await clipboardPane(Array.from({ length: 64 }, (_, i) => `com.example.app${i}`), [{ name: 'Terminal', bundleId: 'com.apple.Terminal' }]);
+  const sent = full.saves();
+  send(full.app, 'click', full.app.target('div.checkrow[data-sk="py.skip.app"][data-v="com.apple.Terminal"][aria-checked="false"]', '#v-settings'));
+  for (let i = 0; i < 3; i++) await full.app.settle();
+  assert.equal(full.saves(), sent, 'nothing is sent');
+  assert.equal(full.rows()[0].on, false, 'and the row stays unticked (the words shown are ui-tests/gaps-keyboard.spec.mjs)');
+});
+
+test('when the installed apps cannot be listed the pane says so, offers no search and keeps the bundle-id way', async () => {
+  const failed = await clipboardPane([], { __throw: 'no' });
+  assert.match(failed.html(), /<p class="snote" data-skn>Installed apps could not be listed\. Use “Add an app…” below\.<\/p>/);
+  assert.doesNotMatch(failed.html(), /data-skq|py\.skip\.app/);
+  assert.match(failed.html(), /data-sk="py\.skip\.open"/);
+});
+
 /* ── date and time fields show the keyboard focus (legacy focus-consistency.spec) ── */
 
 test('the stylesheet gives a focused date or time field the ring of the fields beside it, without waiting for :focus-visible', () => {
