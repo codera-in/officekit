@@ -180,3 +180,31 @@ test('Image editor › Copy text: while it is on, Copy text is the one filled bu
   expect(await page.locator('#screenshot-action-dock .btn.primary:visible').count()).toBe(1);
   expect(problems).toEqual([]);
 });
+
+// browser-pdf-images-screenshots.md › Gap 5. Image editor: the empty editor has no way to the capture bar's settings
+// (1.0.190: screenshot-capture-bar.spec.mjs › the Screenshot editor holds no capture bar settings, only a link…).
+test('Image editor: the empty editor has a Capture bar settings link that opens Settings › Screenshots, by click and by key', async ({ page }) => {
+  const { problems } = await editor.start(page, { natives: { capture_bar_screenshot_folder: { displayPath: '~/Desktop' },
+    capture_bar_settings: { version: 1, enabled: true, sources: { shortcut: true, folder: true, clipboard: false }, autoAction: { kind: 'off' }, closeAfterSeconds: 60, keepOriginalsDays: 7, corner: 'bottom-right', trimCopiedText: false } } });
+  await editor.openEditor(page);
+  const link = page.locator('#screenshot-source-actions #screenshot-capture-bar-link');
+  await expect(link).toBeVisible();
+  await expect(link).toHaveText('Capture bar settings');
+  await expect(link).toHaveClass(/\blink\b/);
+  // The editor holds none of the settings themselves, and the link is not a counted button.
+  await expect(page.locator('#tab-screenshot [data-sk^="cb."]')).toHaveCount(0);
+  expect(await editor.counted(page)).toEqual(['screenshot-capture-button', 'screenshot-select-button']);
+  expect(await buttonCount(page)).toBeLessThanOrEqual(3);
+  await editor.takesPointer(link);
+  await link.click();
+  await expect(page.locator('#v-settings')).toBeVisible();
+  await expect(page.locator('#v-settings h1')).toHaveText('Screenshots');
+  await expect(page.locator('#v-settings [data-sk="cb.enabled"]')).toBeVisible(); // the Capture bar card
+  // Back in the editor, the keyboard reaches it too.
+  await editor.openEditor(page);
+  await link.focus();
+  await expect(link).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#v-settings h1')).toHaveText('Screenshots');
+  expect(problems).toEqual([]);
+});

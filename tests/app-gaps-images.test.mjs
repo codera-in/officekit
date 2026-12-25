@@ -237,3 +237,21 @@ test('Image editor › Copy text: the class the module takes off Save is the one
   const copyText = /<button type="button" id="screenshot-copy-text-button" class="([^"]*)"/.exec(screenshot);
   assert.deepEqual(copyText[1].split(/\s+/), ['btn', 'primary'], 'Copy text is the primary button while it shows');
 });
+
+// ── Image editor, empty: the Capture bar settings link (screenshot-capture-bar.spec.mjs › the Screenshot editor holds
+// no capture bar settings, only a link that opens them in Settings; browser ledger Gap 5). 1.0.190 showed it in the
+// drop zone at all times (legacy/index.html, #screenshot-capture-bar-link). ──
+test('Image editor: the empty editor shows the Capture bar settings link in its drop zone, as a text link that opens Settings', () => {
+  const zone = between(screenshot, '<div class="drop" data-drop>', '<input id="screenshot-file-input"');
+  const link = /<a\b[^>]*id="screenshot-capture-bar-link"[^>]*>([^<]*)<\/a>/.exec(zone);
+  assert.ok(link, 'the link is in the drop zone');
+  assert.equal(link[1], 'Capture bar settings');
+  assert.doesNotMatch(link[0], /\shidden\b/, 'and nothing hides it');
+  assert.match(link[0], /href="#"/, 'reachable by Tab');
+  assert.match(link[0], /class="link se-cbset"/, 'a text link, not a counted button');
+  assert.doesNotMatch(link[0], /\bbtn\b/);
+  // One click handler serves it and the Image menu's item: both open Settings › Screenshots.
+  assert.match(screenshot, /if\(t\.id==='screenshot-capture-bar-link'\|\|t\.id==='screenshot-capture-bar-menu-link'\)\{ stop\(e\); byId\('screenshot-image-menu'\)\.open=false; openCaptureSettings\(\); return; \}/);
+  assert.match(screenshot, /const openCaptureSettings=\(\)=>\{ st\.sset='screenshots'; /);
+  assert.match(read('legacy/index.html'), /<button type="button" id="screenshot-capture-bar-link" class="ok-text-link" data-officekit-click="officekitOpenCaptureBarSettings\(\)">Capture bar settings<\/button>/);
+});
