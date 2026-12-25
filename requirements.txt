@@ -28,7 +28,7 @@ pyclipper==1.4.0
 python-pptx==1.0.2
 rapidocr==3.9.2
 requests==2.32.5
-XlsxWriter==3.2.9
+XlsxWriter==3.3.7
 reportlab[shaping]==5.0.1
 opentelemetry-api==1.45.0
 packaging==26.3
