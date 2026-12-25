@@ -126,6 +126,23 @@
     sync();
   }
 
+  // The action bar's status line (#status) is a polite live region, as 1.0.190's dock status was. A screen reader is
+  // told a live region each time it is written, also when the words are the same, and every tool writes the line on
+  // every redraw. So a write that changes nothing is dropped here, in one place for all of them, as noticeHtml
+  // (ui/proto/parity-pages.js) does for the notice: the same markup as the last write, or the same plain words as
+  // are there now. Words that went and came back are written, and so said, again.
+  function quiet(el) {
+    const own = name => { for (let o = el; o; o = Object.getPrototypeOf(o)) { const d = Object.getOwnPropertyDescriptor(o, name); if (d) return d; } return null; };
+    const html = own('innerHTML'), text = own('textContent');
+    if (!html || !html.set || !html.get || !text || !text.set || !text.get || Object.prototype.hasOwnProperty.call(el, 'innerHTML')) return false;
+    let last = null; // the markup last written, while nothing else has been written since
+    Object.defineProperty(el, 'innerHTML', { configurable: true, get() { return html.get.call(this); },
+      set(value) { const v = String(value); if (v === last) return; last = v; html.set.call(this, v); } });
+    Object.defineProperty(el, 'textContent', { configurable: true, get() { return text.get.call(this); },
+      set(value) { const v = value == null ? '' : String(value); if (!this.firstElementChild && text.get.call(this) === v) return; last = null; text.set.call(this, v); } });
+    return true;
+  }
+
   const started = new WeakSet();
   function start(document) {
     if (!document || !document.body || !document.documentElement || started.has(document)) return false;
@@ -135,10 +152,12 @@
     watch(document);
     const sheet = document.getElementById('sheet');
     if (sheet) dialog(document, sheet);
+    const status = document.getElementById('status');
+    if (status) quiet(status);
     return true;
   }
 
-  window.OfficeKitKeys = Object.freeze({ OWN, CONTROL, mark, start });
+  window.OfficeKitKeys = Object.freeze({ OWN, CONTROL, mark, quiet, start });
   // Before the app's own start-up, so the links in the window's markup and everything drawn after are covered.
   const document = window.document;
   if (document && typeof document.addEventListener === 'function') {

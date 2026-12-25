@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
+import vm from 'node:vm';
 import { buildBundle, startParityPage } from './helpers/parity-page.mjs';
 
 // The keyboard, focus and settings behaviours of the released 1.0.190 page that the redesigned window had lost (the
@@ -85,4 +86,72 @@ test('the ? button is marked as opening a menu, closed, in the window’s markup
   assert.match(button, /\saria-expanded="false"/);
   assert.match(button, /\saria-controls="helpmenu"/);
   assert.match(source('index.html'), /<div class="helpmenu" id="helpmenu" role="menu">/);
+});
+
+/* ── the action bar's status line is a live region, written only when it changes (legacy action-dock-placement.spec:
+   the dock's status was role="status" aria-live="polite") ── */
+
+test('the action bar’s status line is a polite live region in the window’s markup', () => {
+  assert.match(source('index.html'), /<span class="status" id="status" role="status" aria-live="polite"><\/span>/);
+});
+
+// ui/data/keys.js on a page of its own, and an element whose content is kept by its class, as a real one's is.
+function keysOn() {
+  const window = { document: {} };
+  vm.runInNewContext(source('ui/data/keys.js'), { window });
+  class Node {
+    #html = ''; writes = [];
+    get innerHTML() { return this.#html; }
+    set innerHTML(v) { this.#html = String(v); this.writes.push(['html', this.#html]); }
+    get textContent() { return this.#html.replace(/<[^>]*>/g, ''); }
+    set textContent(v) { this.#html = String(v); this.writes.push(['text', this.#html]); }
+    get firstElementChild() { return /<\w/.test(this.#html) ? {} : null; }
+  }
+  return { keys: window.OfficeKitKeys, Node };
+}
+
+test('a write to the status line that changes nothing is dropped; a change, and words that come back, are written', () => {
+  const { keys, Node } = keysOn();
+  const line = new Node();
+  assert.equal(keys.quiet(line), true);
+  line.innerHTML = '<svg></svg>Merged 2 files';
+  line.innerHTML = '<svg></svg>Merged 2 files';
+  line.innerHTML = '<svg></svg>Merged 2 files';
+  assert.deepEqual(line.writes, [['html', '<svg></svg>Merged 2 files']], 'the same markup is written once');
+  assert.equal(line.innerHTML, '<svg></svg>Merged 2 files', 'and still read back');
+  line.textContent = 'Checking…';
+  line.textContent = 'Checking…';
+  assert.deepEqual(line.writes.slice(1), [['text', 'Checking…']], 'the same words are written once');
+  assert.equal(line.textContent, 'Checking…');
+  // The markup written before the words is written again when it comes back.
+  line.innerHTML = '<svg></svg>Merged 2 files';
+  assert.equal(line.writes.length, 3);
+  // Plain words over markup that reads the same are still a change (the mark goes).
+  line.textContent = 'Merged 2 files';
+  assert.equal(line.writes.length, 4);
+  // Emptied, then the same words: said again.
+  line.textContent = '';
+  line.textContent = '';
+  line.textContent = 'Merged 2 files';
+  assert.deepEqual(line.writes.slice(4), [['text', ''], ['text', 'Merged 2 files']]);
+  line.innerHTML = '';
+  line.innerHTML = '';
+  assert.equal(line.writes.length, 7);
+  assert.equal(keys.quiet(line), false, 'taken on once');
+  // An element that keeps its content some other way is left alone.
+  assert.equal(keys.quiet({ innerHTML: '' }), false);
+});
+
+test('the window’s own status line is the one taken on when the keys start', () => {
+  const { keys, Node } = keysOn();
+  const line = new Node(), asked = [];
+  const document = { body: { querySelectorAll: () => [], matches: () => false }, documentElement: { addEventListener() {} },
+    getElementById: id => { asked.push(id); return id === 'status' ? line : null; } };
+  const window = { MutationObserver: class { observe() {} } };
+  vm.runInNewContext(source('ui/data/keys.js'), { window: Object.assign(window, { document: {} }) });
+  assert.equal(window.OfficeKitKeys.start(document), true);
+  assert.ok(asked.includes('status'));
+  line.textContent = 'Checking…'; line.textContent = 'Checking…';
+  assert.deepEqual(line.writes, [['text', 'Checking…']]);
+  assert.equal(typeof keys.quiet, 'function');
 });

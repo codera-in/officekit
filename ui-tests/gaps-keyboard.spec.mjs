@@ -100,3 +100,42 @@ test('the ? button says its menu is open, and closed again however the menu was 
   await closed();
   expect(problems).toEqual([]);
 });
+
+/* ── the action bar's status line is read out (legacy action-dock-placement.spec: the dock's status was
+   role="status" aria-live="polite") ── */
+
+test('the action bar’s status line is a polite live region: what a tool says is written once, not again on every redraw', async ({ page }) => {
+  const problems = await start(page);
+  const status = page.locator('#status');
+  await expect(status).toHaveAttribute('role', 'status');
+  await expect(status).toHaveAttribute('aria-live', 'polite');
+  // Every time the line is given new content, as a screen reader hears it.
+  await page.evaluate(() => { window.__said = []; const s = document.querySelector('#status');
+    new MutationObserver(records => { for (const r of records) if (r.addedNodes.length) window.__said.push([...r.addedNodes].map(n => n.textContent).join('').trim()); else if (r.type === 'characterData') window.__said.push(r.target.textContent.trim()); })
+      .observe(s, { childList: true, characterData: true, subtree: true }); });
+  const said = () => page.evaluate(() => window.__said.splice(0));
+  await goTool(page, 'pdf_merge');
+  await expect(status).toHaveText('Choose 2 PDFs to begin.');
+  await page.waitForTimeout(300);
+  expect((await said()).filter(words => words === 'Choose 2 PDFs to begin.')).toHaveLength(1);
+  // A calculator works its answer out again on each change: each thing it says is said once.
+  await goTool(page, 'loan_emi');
+  await expect(status).toContainText('Updates as you type');
+  await page.waitForTimeout(300);
+  // The same words are never written twice running, though the page is drawn more than once as it opens and on every
+  // change; words that went and come back are said again.
+  const heard = await said();
+  const once = words => words.every((w, i) => i === 0 || w !== words[i - 1]);
+  expect(once(heard), heard.join(' | ')).toBe(true);
+  expect(heard[heard.length - 1]).toBe('Updates as you type · on this Mac');
+  for (const amount of ['250000', '260000']) {
+    await page.locator('#v-tool input:visible').first().fill(amount);
+    await expect(status).toContainText('Updates as you type');
+    await page.waitForTimeout(400);
+    const words = await said();
+    expect(words).toContain('Working it out…');
+    expect(words[words.length - 1]).toBe('Updates as you type · on this Mac');
+    expect(once(['Updates as you type · on this Mac', ...words]), words.join(' | ')).toBe(true); // what it already said is not said again first
+  }
+  expect(problems).toEqual([]);
+});
