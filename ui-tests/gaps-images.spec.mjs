@@ -1,6 +1,9 @@
+import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { buttonCount } from './catalogue-real.mjs';
-import { pick, png, saved, start } from './images-parity-kit.mjs';
+import { pick, png, saved, select, start } from './images-parity-kit.mjs';
 
 // Behaviours 1.0.190 had and the redesign lost in Images and the Image editor, restored: what the user sees, on the
 // shipped page. The image pages run on the real local API. Each test names its entry in the "Gaps" sections of
@@ -76,4 +79,47 @@ test('Image ↔ data URI: text the service refuses marks the box invalid and say
   expect((await saved(page))[0].bytes.equals(source)).toBe(true);
   await expect(field).not.toHaveAttribute('aria-invalid', 'true');
   expect(problems.filter(p => !/422/.test(p))).toEqual([]);
+});
+
+// browser-pdf-images-screenshots.md › Gap 3. Resize, convert & compress: a broken picture offers Report bug
+// (1.0.190: image-conversion.spec.mjs › image converter reports malformed image input…, approved 2026-12-01).
+async function photos(files) {
+  const dir = await realpath(await mkdtemp(join(tmpdir(), 'officekit-gaps-img-'))), src = join(dir, 'Photos');
+  await mkdir(src);
+  for (const [name, data] of Object.entries(files)) await writeFile(join(src, name), data);
+  return { dir, src };
+}
+test('Resize, convert & compress: a file that is no picture says so in the preview with no Report bug; the picture beside it previews', async ({ page, request }) => {
+  const { dir, src } = await photos({ 'broken.png': 'definitely not a png', 'whole.png': png(40, 30, () => [20, 120, 200]) });
+  try {
+    const problems = await start(page, 'image_converter', await select(request, [src]));
+    await page.locator('#v-tool [data-fi="files"]').first().click();
+    await expect(page.locator('#v-tool .fi-pi')).toHaveText(['broken.png', 'whole.png'], { timeout: 30_000 });
+    const line = page.locator('#fi-prevbox .errline');
+    await expect(line).toHaveText('This image could not be processed.', { timeout: 30_000 });
+    // Said to a screen reader at once, but not as an alert: a damaged file is not a defect of the app.
+    await expect(line).toHaveAttribute('role', 'status');
+    await expect(line).toHaveAttribute('aria-live', 'assertive');
+    await expect(page.locator('#v-tool [role="alert"]')).toHaveCount(0);
+    await expect(page.locator('#win')).not.toContainText('Report bug');
+    await few(page);
+    await page.locator('#v-tool .fi-pi', { hasText: 'whole.png' }).click();
+    await expect(page.locator('#fi-prevbox img')).toHaveCount(2, { timeout: 30_000 });
+    await expect(page.locator('#fi-prevbox .errline')).toHaveCount(0);
+    expect(problems).toEqual([]);
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+// The other half of the rule: when the service itself fails, the preview's line is an alert and offers a report.
+test('Resize, convert & compress: a preview the service cannot make at all is an alert with Report bug', async ({ page, request }) => {
+  const { dir, src } = await photos({ 'whole.png': png(40, 30, () => [20, 120, 200]) });
+  try {
+    await start(page, 'image_converter', await select(request, [src]));
+    await page.route('**/api/file-jobs', route => (route.request().method() === 'POST' ? route.fulfill({ status: 500, json: { detail: 'The preview could not be started.' } }) : route.fallback()));
+    await page.locator('#v-tool [data-fi="files"]').first().click();
+    const line = page.locator('#fi-prevbox .errline');
+    await expect(line).toContainText('The preview could not be started.', { timeout: 30_000 });
+    await expect(line).toHaveAttribute('role', 'alert');
+    await expect(line.locator('.ok-rb')).toHaveText('Report bug');
+  } finally { await rm(dir, { recursive: true, force: true }); }
 });

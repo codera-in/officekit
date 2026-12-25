@@ -33,7 +33,7 @@ if(OfficeKitData.source==='real'){
     try{ for(;;){
       const p=await (await api(`/api/file-jobs/${created.id}`)).json(); if(onProgress) onProgress(p);
       if(p.state==='ready') return {id:created.id,report:await (await api(`/api/file-jobs/${created.id}/results?format=json`)).json()};
-      if(p.state==='failed') throw Error(p.error||'The photos could not be processed.');
+      if(p.state==='failed'){ const e=Error(p.error||'The photos could not be processed.'); e.refused=true; throw e; } // the engine's own refusal of the photos
       if(p.state==='cancelled'){ const e=Error('Cancelled.'); e.cancelled=true; throw e; }
       await sleep(p.state==='queued'?40:100); } }
     finally{ if(jobs) jobs.delete(created.id); }
@@ -108,7 +108,7 @@ if(OfficeKitData.source==='real'){
     const sel=RB.selection, file=RB.files[RB.index], jobs=[
       runJob('image-preview',[sel.id],{steps:RB.steps,file_id:file.id},{jobs:RB.jobs}).then(({report})=>{ if(run!==RB.run) return; RB.preview=report; RB.previewError='';
         if(!RB.started){ RB.started=true; if(startWith(IM.startForPhoto(RB.id,RB.steps,report.before,file.name))){ if(RB.draw) RB.draw(); schedule(); } } },
-        e=>{ if(run===RB.run&&!e.cancelled){ RB.preview=null; RB.previewError=e.message; } })];
+        e=>{ if(run===RB.run&&!e.cancelled){ RB.preview=null; RB.previewError=e.message; RB.previewRefused=!!e.refused; } })];
     if(!previewOnly||!RB.estimate) jobs.push(runJob('image-estimate',[sel.id],{steps:RB.steps},{jobs:RB.jobs}).then(({report})=>{ if(run===RB.run) RB.estimate=report; },e=>{ if(run===RB.run&&!e.cancelled) RB.estimate=null; }));
     await Promise.all(jobs); if(run!==RB.run) return; RB.counting=false; paintPreview(); batchBar();
   }
@@ -156,7 +156,9 @@ if(OfficeKitData.source==='real'){
     const only=type=>RB.steps.length===1&&RB.steps[0].type===type, has=type=>RB.steps.find(s=>s.type===type), print=has('density');
     const fig=(side,cap)=>`<figure class="fi-fig"><div class="fi-figbox" style="aspect-ratio:${p[side].width}/${p[side].height}"><img src="${esc(p[side].data_uri)}" alt="${side==='before'?'Before':'After'} ${esc(f.name)}" style="width:100%;height:100%;object-fit:contain"></div><figcaption>${esc(cap)}</figcaption></figure>`;
     const from=IM.formatOf(f.name), to=IM.outFormat(f.name,RB.steps), head=`<h2>${esc(f.name)}${p?` · ${p.before.width} × ${p.before.height}`:''}${from!==to?` · ${from} → ${to}`:''}</h2>`;
-    if(RB.previewError) return `${head}<div class="errline" role="alert">${ico('info')}<span>${esc(RB.previewError)}</span></div>`;
+    // A picture the engine refuses is the file's fault, not the app's: said at once, but not as an alert, which is
+    // where a tool page adds Report bug (approved 2026-12-01). A failure of the service stays an alert.
+    if(RB.previewError) return `${head}<div class="errline" ${RB.previewRefused?'role="status" aria-live="assertive"':'role="alert"'}>${ico('info')}<span>${esc(RB.previewError)}</span></div>`;
     if(!p) return `${head}<div class="fi-loading"><span class="spin"></span>Preparing the preview…</div>`;
     const sized=(side,l)=>print?`${l} · ${side==='after'?`prints at ${IM.printSize(p.after,print.dpi)}`:p.before.dpi?`prints at ${IM.printSize(p.before,p.before.dpi)}`:'no print size set'}`:'';
     const figs=p.details&&only('strip')?`<div class="fi-one">${fig('after',`${IM.bytesText(p.before.size_bytes)} → ${IM.bytesText(p.after.size_bytes)} · the picture itself stays the same`)}</div>`

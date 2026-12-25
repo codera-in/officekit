@@ -133,3 +133,43 @@ test('Image ↔ data URI: a failure that is not about the text stays an alert, w
     assert.deepEqual(page.hint(), ['ok', 'Looks like an image data URI.']);
   }
 });
+
+// ── Resize, convert & compress: a picture the engine refuses (image-conversion.spec.mjs › reports malformed image
+// input…, approved 2026-12-01: a rejected file carries no Report bug; browser ledger Gap 3) ──
+// ui/proto/parity-fix-app.js adds Report bug to every [role=alert] on a tool page, so what the preview's error line
+// is drawn as decides whether a report is offered.
+const RUN_JOB = between(images, '  async function runJob(', '  const cancelJob=');
+const PREVIEW = between(images, '  function previewHTML(){', '  // What this photo says about the person');
+function previewLine(RB) {
+  const html = vm.runInNewContext(`${PREVIEW}\npreviewHTML()`, { RB: { files: [{ name: 'broken.png' }], index: 0, steps: [{ type: 'format', format: 'webp' }], preview: null, ...RB }, IM, esc, ico: () => '' });
+  return /<div class="errline"[^>]*>.*<\/div>/.exec(html)?.[0] ?? html;
+}
+async function jobError(answers, fail = null) {
+  const api = async path => { if (fail && path !== '/api/file-jobs') throw fail; return { json: async () => (path === '/api/file-jobs' ? { id: 'j1' } : answers.shift()) }; };
+  const runJob = vm.runInNewContext(`${RUN_JOB}\nrunJob`, { api, sleep: async () => {}, Error, JSON });
+  return runJob('image-preview', ['s1'], { steps: [], file_id: 'f0' }).then(() => null, error => error);
+}
+
+test('a file job the engine fails is marked as its refusal; a cancelled one and a failure of the service are not', async () => {
+  const refused = await jobError([{ state: 'running' }, { state: 'failed', error: 'This image could not be processed.' }]);
+  assert.deepEqual([refused.message, refused.refused, refused.cancelled], ['This image could not be processed.', true, undefined]);
+  assert.equal((await jobError([{ state: 'failed' }])).refused, true);
+  const cancelled = await jobError([{ state: 'cancelled' }]);
+  assert.deepEqual([cancelled.cancelled, cancelled.refused], [true, undefined]);
+  const down = await jobError([], Object.assign(Error('The photos could not be processed. Review the selection and try again.'), { status: 500 }));
+  assert.deepEqual([down.status, down.refused], [500, undefined]);
+});
+
+test('the preview keeps what kind of failure it was, with the reason', () => {
+  assert.match(images, /e=>\{ if\(run===RB\.run&&!e\.cancelled\)\{ RB\.preview=null; RB\.previewError=e\.message; RB\.previewRefused=!!e\.refused; \} \}/);
+});
+
+test('a picture the engine refuses is said in the preview without an alert, so no Report bug is added; an app failure is an alert', () => {
+  const refused = previewLine({ previewError: 'This image could not be processed.', previewRefused: true });
+  assert.equal(refused, '<div class="errline" role="status" aria-live="assertive"><span>This image could not be processed.</span></div>');
+  const failed = previewLine({ previewError: 'The photos could not be processed. Review the selection and try again.', previewRefused: false });
+  assert.equal(failed, '<div class="errline" role="alert"><span>The photos could not be processed. Review the selection and try again.</span></div>');
+  assert.match(previewLine({ previewError: '<b>x</b>', previewRefused: true }), /<span>&lt;b&gt;x&lt;\/b&gt;<\/span>/);
+  // The rule this relies on: Report bug goes on alerts, never on a status line.
+  assert.match(read('ui/proto/parity-fix-app.js'), /\$\$\('#v-tool \[role=alert\], #v-tool \.amsg\.err, #v-tool \.pg-msg\.err'\)\.forEach\(/);
+});
