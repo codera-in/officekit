@@ -372,3 +372,31 @@ test('Storage: Review opens a group in place: a folder in use cannot be ticked, 
   await expect(page.locator('#b-act')).toHaveText('Free 5.1 GB');
   expect(await buttonCount(page)).toBeLessThanOrEqual(3);
 });
+
+test('menu-bar meters with every stat on: one drawer each, in order, with this Mac\'s readings and nothing dictated', async ({ page }) => {
+  const reading = { cpu_percent: 67.3, memory_percent: 78.9, storage_percent: 3.4, volume_label: 'System volume', upload_bytes_per_second: 40 * 1024, download_bytes_per_second: 512 * 1024,
+    captured_at: '2026-10-14T00:00:00+00:00', sample_age_ms: 0, reasons: {}, cpu_cores_percent: [10, 50, 90],
+    gpu: { utilization_percent: 12.4, renderer_percent: 9, tiler_percent: 6, model: 'Apple M1 Max', core_count: 24 },
+    network: { interface: 'en0', local_address: '192.168.1.20', sent_total_bytes: 2048, received_total_bytes: 4096 },
+    battery: { percent: 76, power_source: 'battery', state: 'discharging', time_remaining_seconds: 7200, cycle_count: 324, designed_capacity_mah: 5000, full_charge_capacity_mah: 4600, health_percent: 92, condition: 'Normal' },
+    sensors: [{ name: 'CPU Package', current_c: 58.5, high_c: 100 }] };
+  await start(page, { '/api/system/metrics': reading, '/api/system/processes': { applications: [] }, '/api/network/health': () => ({ __status: 503, json: { detail: 'Network check is unavailable.' } }) },
+    { menu_stats_status: { configured: true, cpu: true, gpu: true, temperature: true, ram: true, storage: true, network: true, battery: true } });
+  await expect.poll(async () => (await command(page, 'menu_drawers_update')).length).toBeGreaterThan(0);
+  const drawers = JSON.parse((await command(page, 'menu_drawers_update')).at(-1).payload).drawers;
+  const by = id => drawers.find(d => d.id === id), labels = d => d.details.map(l => l.label ?? l.heading);
+  expect(drawers.map(d => d.id)).toEqual(['cpu', 'gpu', 'sensors', 'ram', 'ssd', 'net', 'battery']);
+  // (1.0.190 showed the disk to one decimal, SSD 3.4%: ledger, Gaps.)
+  expect(drawers.map(d => d.bar)).toEqual(['CPU 67%', 'GPU 12%', '59°', 'RAM 79%', 'SSD 3%', '↑40K ↓512K', 'Battery 76%']);
+  expect(JSON.stringify(drawers)).not.toMatch(/dictat/i);
+  expect(by('net').rings.map(r => r.label)).toEqual(['512K', '40K']);
+  expect(labels(by('net'))).toEqual(['Interface', 'Local address', 'Since start-up', 'Received', 'Sent']);
+  expect(by('net').rows).toBeUndefined();
+  expect(by('net').history.length).toBeGreaterThan(0);
+  expect(by('net').history.every(x => x >= 0 && x <= 100)).toBe(true);
+  expect(by('gpu').rings.map(r => r.label)).toEqual(['12%', '9%']);
+  expect(by('battery').battery).toBe(true);
+  expect(labels(by('battery'))).toEqual(['Power source', 'Time remaining', 'Cycle count', 'Condition']);
+  expect(by('ram').rings.map(r => r.label)).toEqual(['79%']);
+  expect(by('ram').history.every(x => x === 78.9)).toBe(true);
+});
