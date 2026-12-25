@@ -1,3 +1,6 @@
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import { expect, test } from '@playwright/test';
 import * as audio from './audio-shell.mjs';
 import { buttonCount } from './catalogue-real.mjs';
@@ -314,4 +317,39 @@ test('meeting notes that do not fit in the store say why: the store is full', as
   expect((await stored())[0].result.markdown).not.toContain('keep the old page for a month');
   await expect(v.locator('[data-notes]')).toContainText('keep the old page for a month');
   expect(await buttonCount(page)).toBeLessThanOrEqual(3);
+});
+
+/* ── The tool choice (real selections, registered with the test's native grant as the shell does) ── */
+async function chosen(page, request, paths) {
+  const made = await request.post(`${API}/api/file-selections`, { headers: { ...AUTH, 'x-officekit-native-grant': process.env.OFFICEKIT_UI_TEST_NATIVE_GRANT_TOKEN }, data: { paths, access: 'read' } });
+  expect(made.status()).toBe(201);
+  const selection = await made.json();
+  const { problems } = await startReal(page, { native: { file_selection_open: selection, file_intake_pending: [] } });
+  await page.locator('#tray [data-act="choose"]').click();
+  await expect(page.locator('#v-intake')).toBeVisible();
+  return { selection, problems };
+}
+const held = async (request, selection) => (await request.get(`${API}/api/file-selections/${selection.id}`, { headers: AUTH })).status();
+
+test('files handed to a tool from the tool choice are let go when another page opens, not before', async ({ page, request }) => {
+  const { selection, problems } = await chosen(page, request, [path.resolve('tests/fixtures/pdf-protect-source.pdf')]);
+  const tile = page.locator('#v-intake [data-ok-pick="pdf_text_extract"]');
+  if (!(await tile.isVisible())) await page.locator('#v-intake summary').click();
+  await tile.click();
+  await expect(page.locator('#v-tool')).toContainText('pdf-protect-source.pdf', { timeout: 30_000 });
+  await expect(page.locator('#v-tool [data-ok-iback]')).toContainText('Back to tool choice');
+  // On the tool, with the way back to the choice: still held.
+  expect(await held(request, selection)).toBe(200);
+  await page.locator('.tbar [data-nav="tools"]').click();
+  await expect(page.locator('#v-tools')).toBeVisible();
+  await expect.poll(() => held(request, selection)).toBe(404);
+  // Back leads to the tool, which has its file, and from there no longer to a choice whose files are gone.
+  await page.keyboard.press('Meta+[');
+  await expect(page.locator('#v-tool')).toContainText('pdf-protect-source.pdf');
+  await expect(page.locator('#v-tool [data-ok-iback]')).toHaveCount(0);
+  await page.keyboard.press('Meta+[');
+  await expect(page.locator('#v-start')).toBeVisible();
+  await expect(page.locator('#v-intake')).toBeHidden();
+  await few(page);
+  expect(problems).toEqual([]);
 });

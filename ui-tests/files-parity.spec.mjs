@@ -64,8 +64,14 @@ test('the tool choice offers what fits the ticked files, opens the tool on them,
     await expect(intake.locator('.ok-ifile input').nth(1)).not.toBeChecked();
     if (!(await tile(page, 'pdf_text_extract').isVisible())) await intake.locator('summary').click();
   }
-  // 1.0.190 let the files go when another page was opened; the new window does not (a gap in the ledger).
+  // While the choice is on screen the files are held; moving on to another page lets them go, as 1.0.190 did.
   expect((await request.get(`${API}/api/file-selections/${selection.id}`, { headers: AUTH })).status()).toBe(200);
+  await page.locator('.tbar [data-nav="start"]').click();
+  await expect(page.locator('#v-start')).toBeVisible();
+  await expect.poll(async () => (await request.get(`${API}/api/file-selections/${selection.id}`, { headers: AUTH })).status()).toBe(404);
+  // Back does not lead to a choice whose files are gone.
+  await page.keyboard.press('Escape');
+  await expect(intake).toBeHidden();
   expect(problems).toEqual([]);
 });
 

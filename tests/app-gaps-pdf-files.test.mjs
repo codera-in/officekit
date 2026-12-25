@@ -171,3 +171,61 @@ test('meeting notes that cannot be saved say why: the store\'s own reason, as 1.
   // No reason holds what the notes said.
   assert.doesNotMatch(reasons.join('\n'), /short notes|xxxx/);
 });
+
+test('the files on the tool choice are let go when another page opens, and kept while the choice or its tool is on screen', () => {
+  // 1.0.190 file-intake-capabilities.js leave() and dropReturnable(); legacy/ui-tests/file-intake.spec.mjs › "Moving on
+  // to another page releases the selection". intakeLeft runs here as it is written in ui/wire/intake.js.
+  const wire = read('ui/wire/intake.js'), from = wire.indexOf('  function intakeLeft(){');
+  assert.ok(from > 0, 'intakeLeft is where this test expects it');
+  const body = wire.slice(from, wire.indexOf('\n  }\n', from) + 4);
+  const copies = wire.split('\n').find(l => l.startsWith('  const COPIES='));
+  assert.ok(copies, 'the tools that read the files once are named');
+  const page = (st, hist = []) => {
+    const released = [], ctx = { st, hist, released, release: id => released.push(id), backBtn() { ctx.backs = (ctx.backs || 0) + 1; }, Set,
+      route: () => ({ view: st.view, tool: st.tool && st.tool.id }), sameRoute: (a, b) => a.view === b.view && (a.view !== 'tool' || a.tool === b.tool) };
+    vm.runInNewContext(`${copies}\n  const kept=new Set();\n${body}\nglobalThis.intakeLeft=intakeLeft;`, ctx);
+    return ctx;
+  };
+  const set = extra => ({ selection: 'sel-1', files: [{ name: 'a.pdf', on: true }], ...extra });
+
+  // On the tool choice, and on the tool it opened (Back leads to the choice again): the files stay.
+  let p = page({ view: 'intake', intake: set() }); p.intakeLeft();
+  assert.deepEqual(p.released, []);
+  p = page({ view: 'tool', tool: { id: 'pdf_text_extract' }, fromIntake: 'pdf_text_extract', intake: set() }, [{ view: 'start' }, { view: 'intake' }]); p.intakeLeft();
+  assert.deepEqual(p.released, []);
+  assert.equal(p.hist.length, 2);
+
+  // Any other page: the files are let go, and Back no longer leads to a choice that has none.
+  for (const st of [{ view: 'start' }, { view: 'tools' }, { view: 'settings' }, { view: 'tool', tool: { id: 'json_format' } }, { view: 'tool', tool: { id: 'json_format' }, fromIntake: 'pdf_text_extract' }]) {
+    p = page({ ...st, intake: set() }, [{ view: 'start' }, { view: 'intake' }, { view: 'tool', tool: 'pdf_text_extract' }, { view: 'intake' }]);
+    p.intakeLeft();
+    assert.deepEqual(p.released, ['sel-1'], JSON.stringify(st));
+    assert.equal(p.st.intake, null);
+    assert.equal(p.st.fromIntake, null);
+    assert.ok(!p.hist.some(r => r.view === 'intake'), 'no way back to the released files');
+    p.intakeLeft();
+    assert.deepEqual(p.released, ['sel-1'], 'once');
+  }
+  // Home, then the choice, then Home again: Back does not lead to the page already on screen.
+  p = page({ view: 'start', intake: set() }, [{ view: 'tools' }, { view: 'start' }, { view: 'intake' }]); p.intakeLeft();
+  assert.deepEqual(plain(p.hist), [{ view: 'tools' }]);
+
+  // A tool that works on the selection itself keeps it (1.0.190 released only what upload tools had read);
+  // the two that set the mark but read the file's content once do not.
+  for (const id of ['image_batch', 'zip_create', 'media_toolkit', 'dictate_stt']) {
+    p = page({ view: 'start', intake: set({ _takenBy: id }) }); p.intakeLeft();
+    assert.deepEqual(p.released, [], id);
+    assert.equal(p.st.intake, null);
+  }
+  for (const id of ['pii_redaction', 'screenshot_editor']) { p = page({ view: 'start', intake: set({ _takenBy: id }) }); p.intakeLeft(); assert.deepEqual(p.released, ['sel-1'], id); }
+  // …also when a later pick of another tool cleared the mark (each pick hands the files over again).
+  p = page({ view: 'intake', intake: set({ _takenBy: 'image_batch' }) }); p.intakeLeft();
+  p.st.intake = { ...p.st.intake, _takenBy: undefined }; p.st.view = 'start'; p.intakeLeft();
+  assert.deepEqual(p.released, []);
+
+  // The prototype's sample files have no selection: nothing is asked of the API.
+  p = page({ view: 'start', intake: { files: [] } }); p.intakeLeft();
+  assert.deepEqual(p.released, []);
+  // Every page change goes through it.
+  assert.match(wire, /goRoute=function\(\)\{ const r=goRoute_intake\.apply\(this,arguments\); intakeLeft\(\); return r; \};/);
+});

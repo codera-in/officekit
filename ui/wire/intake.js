@@ -4,6 +4,24 @@ if(OfficeKitData.source==='real'){
   const T=window.__TAURI__||{}, invoke=T.core&&T.core.invoke, listen=T.event&&T.event.listen;
   const ORIGIN={open_with:'Opened from Finder',launcher:'Selected in Finder',drop:'Dropped into OfficeKit',pick:'Chosen in OfficeKit'};
   const release=id=>{ if(id) OfficeKitApi.json(`/api/file-selections/${encodeURIComponent(id)}`,{method:'DELETE'}).catch(()=>{}); };
+  /* ── Another page opens: the files are let go (1.0.190 leave and dropReturnable) ──
+     They stay while the tool choice shows them and while the tool it opened is on screen, where Back leads to the
+     choice again. A tool that works on the selection itself keeps it; these two set the same mark but read the file once. */
+  const COPIES=['pii_redaction','screenshot_editor'];
+  const kept=new Set();
+  function intakeLeft(){
+    const set=st.intake; if(!set||typeof set.selection!=='string') return;
+    if(set._takenBy&&!COPIES.includes(set._takenBy)) kept.add(set.selection);
+    if(st.view==='intake'||(st.view==='tool'&&st.tool&&st.fromIntake===st.tool.id)) return;
+    if(!kept.has(set.selection)) release(set.selection);
+    st.intake=null; st.fromIntake=null;
+    // Back no longer leads to a choice whose files are gone, or to the page already on screen.
+    for(let i=hist.length-1;i>=0;i--) if(hist[i].view==='intake') hist.splice(i,1);
+    while(hist.length&&sameRoute(hist[hist.length-1],route())) hist.pop();
+    backBtn();
+  }
+  const goRoute_intake=goRoute;
+  goRoute=function(){ const r=goRoute_intake.apply(this,arguments); intakeLeft(); return r; };
   // One selection on screen at a time; a new one asks first, as the prototype does (Keep current releases the new one).
   async function intakeOpen(sel,source){
     if(!sel||typeof sel.id!=='string') return;
