@@ -295,8 +295,18 @@
   }
   const working = id => WORKING[SLICE[id] || CORE[id]] || 'Working…';
 
+  // Does a failed run offer Report bug? 1.0.190 (pdfFailureShouldReport) kept it from a wrong Unlock password only. Since
+  // 2026-12-01 a message the person fixes carries none (DESIGN_SYSTEM.md, Input mistake), so a file or choice the local
+  // API refuses is not reportable either. status: the answer's HTTP status, 0 when the page refused before asking,
+  // -1 when the request itself failed.
+  const INPUT_STATUS = [400, 403, 409, 413, 415, 422];
+  function failureReports(task, message, status) {
+    if (task === 'unlock' && typeof message === 'string' && message.startsWith('Incorrect password.')) return false;
+    return status !== 0 && !INPUT_STATUS.includes(status);
+  }
+
   window.OfficeKitPdf = Object.freeze({
     SLICE, CORE, isTool, kindOf, sliceOptions, protectValues, protectProblem, coreRequest, compactPages, acceptCore,
-    outputName, tableName, size, saving, plural, done, working, zipPdfs, INFO_LABEL, infoDay, hiddenDetails, noSmaller, lockSays,
+    outputName, tableName, size, saving, plural, done, working, zipPdfs, INFO_LABEL, infoDay, hiddenDetails, noSmaller, lockSays, failureReports,
   });
 })(typeof window === 'undefined' ? globalThis : window);
