@@ -167,11 +167,27 @@ struct MacOSDrawersLogicTests {
         require(menuBarNeedsRebuild(shown: ["cpu", "ssd"], wanted: ["cpu", "ram", "ssd"]) && menuBarNeedsRebuild(shown: ["cpu", "ram"], wanted: ["ram", "cpu"]), "A middle item or a new order rebuilds")
 
         let card = CGSize(width: 384, height: 720), laptop = CGRect(x: 0, y: 0, width: 1512, height: 982), wide = CGRect(x: -960, y: 982, width: 3440, height: 1440)
-        let place = { (screen: CGRect, pointer: CGPoint, icon: CGRect?, under: Bool) in quickControlsFrame(size: card, screen: screen, pointer: pointer, icon: icon, menuBar: 24, underIcon: under) }
+        // `under` is what the menu bar (and a notch) takes from the top, `dock` what the Dock takes from the bottom.
+        let room = { (screen: CGRect, under: CGFloat, dock: CGFloat) in CGRect(x: screen.minX, y: screen.minY + dock, width: screen.width, height: screen.height - under - dock) }
+        let placeIn = { (screen: CGRect, visible: CGRect, pointer: CGPoint, icon: CGRect?, under: Bool) in
+            quickControlsFrame(size: card, screen: screen, visible: visible, pointer: pointer, icon: icon, menuBar: 24, underIcon: under)
+        }
+        let place = { (screen: CGRect, pointer: CGPoint, icon: CGRect?, under: Bool) in placeIn(screen, room(screen, 37, 0), pointer, icon, under) }
         require(place(laptop, CGPoint(x: 1000, y: 970), CGRect(x: 990, y: 945, width: 30, height: 37), true) == CGRect(x: 813, y: 225, width: 384, height: 720), "Quick controls hangs from its icon")
         require(place(laptop, CGPoint(x: 1500, y: 970), nil, true).maxX == 1512, "It stays inside the screen's edge, and hangs from the pointer when the icon's place is unknown")
         require(wide.contains(place(wide, CGPoint(x: 2400, y: 2410), nil, true)), "It opens on the screen whose menu bar was pressed")
         require(place(laptop, .zero, nil, false).midX == 756, "Opened from the launcher, it is in the middle")
+
+        // A short screen (review finding 2026-12-25): 1280 × 800 with a 24 pt menu bar and a 78 pt Dock has 698 pt.
+        let small = CGRect(x: 0, y: 0, width: 1280, height: 800), free = room(small, 24, 78), smallIcon = CGRect(x: 990, y: 776, width: 30, height: 24)
+        let hung = placeIn(small, free, CGPoint(x: 1000, y: 790), smallIcon, true)
+        require(free.contains(hung) && hung == CGRect(x: 813, y: 78, width: 384, height: 698), "On a short screen it ends above the Dock and is made shorter: \(hung)")
+        let middle = placeIn(small, free, .zero, nil, false)
+        require(free.contains(middle) && middle.midY == free.midY && middle.height == 698, "In the middle too: \(middle)")
+        // The Dock on the left, and the icon's place unknown.
+        let sideDock = CGRect(x: 70, y: 0, width: 1210, height: 776)
+        require(sideDock.contains(placeIn(small, sideDock, CGPoint(x: 80, y: 790), nil, true)), "It does not go under a Dock at the side")
+        require(placeIn(small, sideDock, CGPoint(x: 80, y: 790), nil, true).maxY == 776, "and still hangs from the menu bar")
 
         print("\(passed) drawer logic checks passed")
     }

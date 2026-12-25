@@ -823,7 +823,8 @@ private final class QuickControls {
         let pointer = NSEvent.mouseLocation
         guard let screen = NSScreen.screens.first(where: { NSMouseInRect(pointer, $0.frame, false) }) ?? NSScreen.main else { return }
         let icon = NSApp.windows.first { $0.className.contains("StatusBar") && $0.frame.contains(pointer) }?.frame
-        panel.setFrame(quickControlsFrame(size: window.frame.size, screen: screen.frame, pointer: pointer, icon: icon,
+        // The page is as tall as the panel and scrolls its card when the panel had to be made shorter.
+        panel.setFrame(quickControlsFrame(size: window.frame.size, screen: screen.frame, visible: screen.visibleFrame, pointer: pointer, icon: icon,
                                           menuBar: NSStatusBar.system.thickness, underIcon: underIcon), display: true)
         panel.orderFrontRegardless()
         panel.makeKey()

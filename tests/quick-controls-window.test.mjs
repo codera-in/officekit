@@ -36,3 +36,11 @@ test('quick-controls.js does not listen for desktops-changed and polls quick_con
   assert.match(script, /2000/);
   assert.match(script, /visibilitychange/);
 });
+
+test('Quick controls fits a short screen: the panel is placed in the visible frame and the page scrolls its card', () => {
+  const drawers = fs.readFileSync(path.join(root, 'src-tauri/macos-drawers.swift'), 'utf8');
+  // The geometry itself is run in tests/macos-drawers-logic-tests.swift (quickControlsFrame).
+  assert.match(drawers, /panel\.setFrame\(quickControlsFrame\(size: window\.frame\.size, screen: screen\.frame, visible: screen\.visibleFrame,/);
+  // A shorter panel makes the page shorter (100vh); the card then scrolls instead of being cut.
+  assert.match(page, /#quick-controls \{[^}]*max-height: calc\(100vh - 16px\); overflow-y: auto;/);
+});
