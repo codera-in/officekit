@@ -78,3 +78,41 @@ test('a native command rejected with license_required re-reads the state and is 
   assert.equal(prevented, 4, 'only the licence rejection is swallowed');
   assert.equal(reads(), before);
 });
+
+/* ── Buy now is offered only once the app knows this Mac has no licence (legacy locked-app-ui "Buy entries show only
+   while the app knows it is unlicensed (AC9)") ── */
+
+test('while the licence is still being checked nothing offers Buy now; it comes when the answer is that this Mac has no licence', async () => {
+  const app = await open({ native: { license_state: () => new Promise(() => {}) } });
+  assert.equal(app.run('st.lic'), 'checking');
+  app.run('licenceDetails()'); await app.settle();
+  const checking = app.el('#sheet').innerHTML;
+  assert.match(checking, /Checking your license…/);
+  assert.doesNotMatch(checking, /data-act="buy"|Buy now/, 'a paying user is not shown a price at launch');
+  assert.match(checking, /<button class="btn primary" data-act="close">Close<\/button>/);
+  // The Activate page, should it be opened meanwhile, keeps its Buy sentence in the markup but hidden.
+  app.run("nav({view:'activate'})");
+  assert.match(app.el('#v-activate').innerHTML, /<span data-pg-buy hidden>No license key yet\? <a class="link" data-act="buy">Buy now ↗<\/a><br><\/span>/);
+  // The answer: no licence. The details now offer it (a real page redraws open details itself: gaps-licence.spec).
+  app.events['license-state-changed']({ payload: 'locked' }); await app.settle();
+  app.run('licenceDetails()'); await app.settle();
+  assert.match(app.el('#sheet').innerHTML, /data-act="buy">Buy now ↗<\/a>/);
+  app.run("nav({view:'start'})"); app.run("nav({view:'activate'})");
+  assert.match(app.el('#v-activate').innerHTML, /<span data-pg-buy>No license key yet\? <a class="link" data-act="buy">Buy now ↗<\/a><br><\/span>/);
+});
+
+test('Buy now follows the state: offered when locked, expired, revoked or removed; never while checking, activated, or with no shell', async () => {
+  const offered = { checking: false, active: false, locked: true, expired: true, revoked: true, removed: true };
+  for (const [state, shown] of Object.entries(offered)) {
+    const app = await open({ state: 'locked' });
+    app.run(`setLic('${state}',true)`);
+    assert.equal(app.run('pgBuys()'), shown, state);
+  }
+  const web = await open({ shell: false });
+  assert.equal(web.run('st.lic'), 'none');
+  assert.equal(web.run('pgBuys()'), false);
+  // A build that sells nothing (private beta) offers it in no state.
+  const beta = await open({ state: 'locked' });
+  beta.run('PG.lic.noBuy=true');
+  assert.equal(beta.run('pgBuys()'), false);
+});

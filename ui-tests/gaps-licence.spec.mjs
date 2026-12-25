@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { routeAuthenticatedApi } from './authenticated-app.mjs';
 import { buttonCount } from './catalogue-real.mjs';
-import { goGroup, goTool } from './go-tool.mjs';
+import { goGroup, goTool, licenceRow } from './go-tool.mjs';
 
 // The licence and shell behaviours of the released 1.0.190 page that the redesigned window had lost (the "Gaps" of
 // docs/parity/test-migration/node-shell-settings-security.md and browser-shell-settings-system.md), in a real browser
@@ -61,4 +61,23 @@ test('a licence that went while the window was open: the API’s refusal makes t
   await expect(page.locator('#toast.on')).toHaveCount(0);
   expect(await buttonCount(page)).toBeLessThanOrEqual(3);
   expect(problems.filter(p => !p.includes('403'))).toEqual([]);
+});
+
+test('while the licence is being checked the licence details offer no Buy now; it appears when the answer is that this Mac has no licence', async ({ page }) => {
+  const { problems } = await start(page, 'checking');
+  await expect(notice(page)).toHaveText('Checking your license.');
+  await (await licenceRow(page)).locator('[data-act="licence"]').click();
+  const sheet = page.locator('#sheet.on');
+  await expect(sheet).toContainText('Checking your license…');
+  await expect(sheet.locator('[data-act="buy"]')).toHaveCount(0);
+  await expect(sheet).not.toContainText('Buy now');
+  expect(await buttonCount(page)).toBeLessThanOrEqual(3);
+  await setLic(page, 'locked');
+  await expect(sheet.locator('[data-act="buy"]')).toHaveText('Buy now ↗');
+  expect(await buttonCount(page)).toBeLessThanOrEqual(3);
+  // …and it goes again for a Mac that turns out to be activated.
+  await setLic(page, 'active');
+  await expect(sheet.locator('h2')).toHaveText('OfficeKit is activated');
+  await expect(sheet.locator('[data-act="buy"]')).toHaveCount(0);
+  expect(problems).toEqual([]);
 });

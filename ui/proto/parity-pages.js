@@ -132,6 +132,9 @@ function setup(step){
 const PG_FREE='This Mac’s readings, the calculators, unit converters, QR code and most developer tools';
 const PG_KEEP=`${PG_FREE} stay free. Support stays available.`;
 const PG_LAST='25 Oct 2026', PG_PAUSE='24 Dec 2026';
+// Buy now is offered only once the app knows this Mac has no licence: never while the check runs, never to an
+// activated Mac, and never in a build that sells nothing (1.0.190 OFFICEKIT_PURCHASE_STATES).
+const pgBuys=()=>!PG.lic.noBuy&&['locked','expired','revoked','removed'].includes(st.lic);
 (()=>{ // Review states the redesign lacked: checking at launch, overdue in its last week, a store build without Buy.
   const s=$('#lic'); if(!s) return;
   const add=(v,l,after)=>{ const o=document.createElement('option'); o.value=v; o.textContent=l; const ref=s.querySelector(`option[value="${after}"]`); ref?ref.after(o):s.append(o); };
@@ -144,6 +147,7 @@ function setLic(v,quiet){
   if(v==='locked-nobuy') L.noBuy=true; else if(v==='locked') L.noBuy=false;
   st.lic=v==='overdue'||v==='unreadable'?'active':v==='locked-nobuy'?'locked':v;
   const ls=$('#lic'); if(ls) ls.value=v; sig(); notice(); render(); pgPill();
+  $$('[data-pg-buy]').forEach(x=>{ x.hidden=!pgBuys(); }); // an open Activate page follows the answer without losing what was typed
   if(!quiet&&st.lic==='active') toast("Activated. Every tool is open on this Mac.");
 }
 function notice(){
@@ -196,7 +200,7 @@ function renderActivate(){
       <p class="pg-afine">OfficeKit checks both online once. After that it works offline on this Mac. Your email and key are not saved.</p>
       <p class="amsg" id="amsg" role="status" aria-live="polite"></p>
       <button class="btn primary awide" id="a-go">Activate license</button>
-      <p class="afoot">${PG.lic.noBuy?'':'No license key yet? <a class="link" data-act="buy">Buy now ↗</a><br>'}Calculators, converters and developer tools stay free either way.</p>
+      <p class="afoot">${PG.lic.noBuy?'':`<span data-pg-buy${pgBuys()?'':' hidden'}>No license key yet? <a class="link" data-act="buy">Buy now ↗</a><br></span>`}Calculators, converters and developer tools stay free either way.</p>
     </div></div></div>`;
   hydrate($('#v-activate'));
   setScene('activate'); countButtons();
@@ -250,7 +254,7 @@ function licenceDetails(){
   } else {
     const sub={checking:'Checking your license…',locked:'OfficeKit is not activated on this Mac.',expired:'OfficeKit couldn’t check your license for 60 days.',revoked:'This license is no longer active.',removed:'This Mac was removed from your license.'}[st.lic]||'OfficeKit is not activated on this Mac.';
     sheet(`<h2>Your OfficeKit license</h2><p class="sub">${sub}</p><dl class="dl"><dt>Status</dt><dd><span class="chip-n">${st.lic==='checking'?'Checking':st.lic==='expired'?'Offline too long':st.lic==='revoked'?'Revoked':st.lic==='removed'?'Removed':'Not activated'}</span></dd><dt>Free tools</dt><dd>Calculators, converters and developer tools</dd></dl>
-    <div class="acts">${PG.lic.noBuy?'':'<a class="link pg-left" data-act="buy">Buy now ↗</a>'}${st.lic==='expired'?'<button class="btn" data-act="checknow">Check now</button>':st.lic==='checking'?'':'<button class="btn" data-act="activate">Activate…</button>'}<button class="btn primary" data-act="close">Close</button></div>`);
+    <div class="acts">${pgBuys()?'<a class="link pg-left" data-act="buy">Buy now ↗</a>':''}${st.lic==='expired'?'<button class="btn" data-act="checknow">Check now</button>':st.lic==='checking'?'':'<button class="btn" data-act="activate">Activate…</button>'}<button class="btn primary" data-act="close">Close</button></div>`);
   }
   setScene('licence');
 }
