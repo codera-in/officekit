@@ -85,6 +85,8 @@
 .pcx-verify{padding:12px}
 /* calculators */
 .pcx-err b{display:block;font-weight:600;margin-bottom:2px}
+/* the field a message is about is red until the caret is in it (1.0.190 [data-calc-form] …[aria-invalid="true"]:not(:focus)) */
+.tool.calc .input:has([data-calc-bad][aria-invalid="true"]:not(:focus)),.tool.calc :is(textarea,.pl-in)[data-calc-bad][aria-invalid="true"]:not(:focus){box-shadow:0 0 0 1px var(--bad)}
 .pcx-tcap{font-size:12px;font-weight:600;color:var(--ink-3);margin:14px 0 6px}
 .pcx-tscroll{max-height:300px;overflow:auto;border-radius:8px;box-shadow:0 0 0 .5px var(--line-2)}
 .pcx-tscroll thead th{position:sticky;top:0;background:var(--card)}

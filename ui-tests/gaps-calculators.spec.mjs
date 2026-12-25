@@ -1,0 +1,195 @@
+import { goTool } from './go-tool.mjs';
+import { expect, test } from '@playwright/test';
+import { buttonCount, openApp, rec, serveCatalogue } from './catalogue-real.mjs';
+import { stubNativeLicense } from './license-state.mjs';
+
+// The gaps recorded for the calculators and developer tools, closed (docs/parity/test-migration/
+// node-calculators-developer.md and browser-calculators-data-files.md, "Gaps"): what 1.0.190 showed, marked and said,
+// in the new window on the real local API.
+const C = 'Calculators', D = 'Developer & network', U = 'Unit Converters';
+const TOOLS = [rec('roi', 'Return on investment', C), rec('weighted_average', 'Average', C), rec('business_days', 'Business days', C), rec('work_hours', 'Work hours', C),
+  rec('time_zone_converter', 'Time zones', C), rec('math_eval', 'Scientific', C), rec('vat_salestax', 'VAT', C), rec('loan_emi', 'Loan EMI', C), rec('cagr', 'Growth rate', C),
+  rec('fractions_ratios', 'Fractions', C), rec('gcd_lcm', 'GCD and LCM', C), rec('descriptive_statistics', 'Statistics', C), rec('date_difference', 'Date difference', C),
+  rec('age_calculator', 'Age', C), rec('quadratic_solver', 'Quadratic', C), rec('geometry', 'Geometry', C), rec('freelance_rate', 'Freelance rate', C),
+  rec('units_convert', 'Units', U), rec('color_converter', 'Color converter', U),
+  rec('json_formatter', 'JSON & YAML', D), rec('jwt_inspector', 'JWT', D), rec('url_codec', 'URL', D), rec('developer_utilities', 'Base64 and hashes', D), rec('text_diff', 'Compare', D), rec('data_converter', 'Convert data', D)];
+
+// The app with a native bridge (an active licence; copies and saves are kept in window.__copied / window.__saved).
+async function start(page, { tools = TOOLS } = {}) {
+  await stubNativeLicense(page, 'active');
+  await page.addInitScript(() => {
+    const invoke = window.__TAURI__.core.invoke; window.__copied = []; window.__saved = [];
+    window.__TAURI__.core.invoke = (c, a) => c === 'officekit_api_token' ? Promise.resolve('0123456789abcdef0123456789abcdef') : c === 'officekit_api_origin' ? Promise.resolve('http://127.0.0.1:8000')
+      : c === 'result_copy_text' ? (window.__copied.push(a.text), Promise.resolve(null))
+      : c === 'result_save' ? (window.__saved.push(a.suggestedName), Promise.resolve({ state: 'saved', name: a.suggestedName })) : invoke(c, a);
+  });
+  await serveCatalogue(page, { tools });
+  const posts = []; page.on('request', r => { if (r.method() === 'POST' && /\/api\/(calculator|export|math|units)\//.test(r.url())) posts.push({ path: new URL(r.url()).pathname, body: r.postDataJSON() }); });
+  const problems = await openApp(page);
+  return { posts, problems };
+}
+const out = page => page.locator('#tresult');
+const alertLine = page => page.locator('#tresult #calc-err');
+const marked = page => page.locator('#tfields [aria-invalid="true"]');
+const focusedId = page => page.evaluate(() => document.activeElement && document.activeElement.id);
+
+/* ── Gap 1 (node ledger): a calculator's message is tied to its field and spoken ── */
+test('ROI: a zero investment marks that field, ties it to the message, speaks the message, and clears when corrected', async ({ page }) => {
+  const { problems } = await start(page);
+  await goTool(page, 'roi');
+  await expect(out(page).locator('.hero')).toBeVisible();
+  await expect(marked(page)).toHaveCount(0);
+  await page.locator('#f-invested').fill('0');
+  await expect(alertLine(page)).toHaveAttribute('role', 'alert');
+  await expect(alertLine(page)).toContainText('Initial investment must be greater than $0.');
+  await expect(page.locator('#f-invested')).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.locator('#f-invested')).toHaveAttribute('aria-describedby', 'calc-err');
+  await expect(marked(page)).toHaveCount(1);
+  // An input to correct is not a bug to report (1.0.190 data-officekit-no-bug-report).
+  await page.waitForTimeout(200);
+  await expect(alertLine(page).locator('.ok-rb')).toHaveCount(0);
+  // The old page left the caret where it was for this calculator.
+  expect(await focusedId(page)).toBe('f-invested');
+  await page.locator('#f-returned').fill('1300');
+  await expect(page.locator('#f-invested')).toHaveAttribute('aria-invalid', 'true');
+  expect(await focusedId(page)).toBe('f-returned');
+  // The red edge shows while the caret is elsewhere, as [aria-invalid="true"]:not(:focus) did.
+  expect(await page.locator('#f-invested').evaluate(i => getComputedStyle(i.closest('.input')).boxShadow)).not.toBe('none');
+  await page.locator('#f-invested').fill('1000');
+  await expect(out(page).locator('.hero')).toBeVisible();
+  await expect(marked(page)).toHaveCount(0);
+  await expect(page.locator('#f-invested')).not.toHaveAttribute('aria-describedby');
+  await expect(alertLine(page)).toHaveCount(0);
+  expect(await buttonCount(page)).toBeLessThanOrEqual(3);
+  expect(problems).toEqual([]);
+});
+
+test('ROI: a request that fails is spoken too, marks no field, and can be reported as a bug', async ({ page }) => {
+  await start(page);
+  await page.route('**/api/calculator/roi', route => route.fulfill({ status: 500, json: { detail: 'boom' } }));
+  await goTool(page, 'roi');
+  await expect(alertLine(page)).toContainText('Your inputs are kept. Check that OfficeKit is running and try again.');
+  await expect(alertLine(page)).toHaveAttribute('role', 'alert');
+  await expect(marked(page)).toHaveCount(0);
+  await expect(alertLine(page).locator('.ok-rb')).toHaveText('Report bug');
+});
+
+test('Average: weights that do not match the values are marked and get the caret once; correcting them clears it', async ({ page }) => {
+  await start(page);
+  await goTool(page, 'weighted_average');
+  await page.locator('#f-weights').fill('1\n2\n3');
+  await expect(out(page).locator('.hero')).toBeVisible();
+  // A fourth value is typed: the weights are now one short, and the caret goes to them (1.0.190 showFieldError).
+  await page.locator('#f-values').fill('12\n15\n9\n4');
+  await expect(alertLine(page)).toContainText('Add one weight for each value, or clear Weights to use a simple average.');
+  await expect(page.locator('#f-weights')).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.locator('#f-weights')).toHaveAttribute('aria-describedby', 'calc-err');
+  await expect(page.locator('#f-values')).not.toHaveAttribute('aria-invalid');
+  await expect.poll(() => focusedId(page)).toBe('f-weights');
+  // Going back to the values does not pull the caret away again while the same message stands.
+  await page.locator('#f-values').focus();
+  await page.locator('#f-missing').selectOption('Skip them');
+  await expect(alertLine(page)).toBeVisible();
+  await page.waitForTimeout(500);
+  expect(await focusedId(page)).not.toBe('f-weights');
+  await page.locator('#f-weights').fill('1\n2\n3\n4');
+  await expect(out(page).locator('.hero')).toBeVisible();
+  await expect(marked(page)).toHaveCount(0);
+});
+
+test('Average: the caret is not taken from the finder when the weights go wrong behind it', async ({ page }) => {
+  await start(page);
+  await goTool(page, 'weighted_average');
+  await page.locator('#f-weights').fill('1\n2\n3');
+  await expect(out(page).locator('.hero')).toBeVisible();
+  await page.locator('#f-values').focus();
+  await page.evaluate(() => { const i = document.querySelector('#f-values'); i.value = '12\n15\n9\n4'; i.dispatchEvent(new Event('input', { bubbles: true })); });
+  await page.keyboard.press('Meta+k');
+  await expect(page.locator('#pal')).toHaveClass(/\bon\b/);
+  await expect(page.locator('#f-weights')).toHaveAttribute('aria-invalid', 'true');
+  await page.waitForTimeout(400);
+  expect(await focusedId(page)).toBe('pin');
+});
+
+test('Business days: a holiday outside the calendar marks the date box and puts the caret in it', async ({ page }) => {
+  await start(page);
+  await goTool(page, 'business_days');
+  await expect(out(page).locator('.hero')).toBeVisible();
+  await page.locator('#pl-day').fill('1500-01-01');
+  await page.locator('[data-pladd="day"]').click();
+  await expect(alertLine(page)).toContainText('Enter real dates as YYYY-MM-DD between 1600-01-01 and 2400-12-31.');
+  await expect(page.locator('#pl-day')).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.locator('#pl-day')).toHaveAttribute('aria-describedby', 'calc-err');
+  await expect.poll(() => focusedId(page)).toBe('pl-day');
+  await page.locator('.pl-dates [data-plx="0"]').click();
+  await expect(out(page).locator('.hero')).toBeVisible();
+  await expect(marked(page)).toHaveCount(0);
+});
+
+test('Work hours: the shift a message names is the one marked', async ({ page }) => {
+  await start(page);
+  await goTool(page, 'work_hours');
+  await expect(out(page).locator('.hero')).toBeVisible();
+  const second = page.locator('.pl-shift').nth(1);
+  await second.locator('[data-plk="rest"]').fill('600'); // an eight-hour shift with a ten-hour break
+  await expect(alertLine(page)).toContainText(/^Fix the marked shift row\. Your entries are kept\.Shift 2: /);
+  await expect(alertLine(page).locator('.ok-rb')).toHaveCount(0);
+  await expect(second.locator('[aria-invalid="true"]')).toHaveCount(4);
+  await expect(page.locator('.pl-shift').first().locator('[aria-invalid="true"]')).toHaveCount(0);
+  await expect(second.locator('[data-plk="rest"]')).toHaveAttribute('aria-describedby', 'calc-err');
+  await second.locator('[data-plk="rest"]').fill('30');
+  await expect(out(page).locator('.hero')).toBeVisible();
+  await expect(marked(page)).toHaveCount(0);
+});
+
+test('Time zones: a time the clocks skip is marked at the time field, which gets the caret, and never shows the engine code', async ({ page }) => {
+  await start(page);
+  await goTool(page, 'time_zone_converter');
+  await page.locator('#tresult [data-tzedit="0"]').click();
+  await page.locator('#tzq').fill('new york');
+  await page.keyboard.press('Enter');
+  await page.locator('#f-time').fill('02:30');
+  await page.locator('#f-date').fill('2026-03-08');
+  await expect(alertLine(page)).toContainText('02:30 does not exist on this date in this zone because clocks go forward. Choose another time.');
+  await expect(alertLine(page)).toHaveAttribute('role', 'alert');
+  await expect(out(page)).not.toContainText('NONEXISTENT_TIME');
+  await expect(page.locator('#f-time')).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.locator('#f-time')).toHaveAttribute('aria-describedby', 'calc-err');
+  await expect.poll(() => focusedId(page)).toBe('f-time');
+  // A time to correct is not a bug to report.
+  await expect(out(page)).not.toContainText('Report bug');
+  await page.locator('#f-time').fill('03:30');
+  await expect(marked(page)).toHaveCount(0);
+  await expect(alertLine(page)).toBeHidden();
+});
+
+test('Scientific: an expression that cannot be read is marked and said politely, not as an alert', async ({ page }) => {
+  await start(page);
+  await goTool(page, 'math_eval');
+  await page.locator('#f-expr').fill('2 +');
+  await expect(alertLine(page)).toContainText('Check the expression syntax');
+  await expect(alertLine(page)).toHaveAttribute('role', 'status');
+  await expect(page.locator('#f-expr')).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.locator('#f-expr')).toHaveAttribute('aria-describedby', 'calc-err');
+  await page.locator('#f-expr').fill('2 + 2');
+  await expect(out(page)).toContainText('4');
+  await expect(marked(page)).toHaveCount(0);
+});
+
+test('VAT: the amount and the rate are each marked for their own message', async ({ page }) => {
+  await start(page);
+  await goTool(page, 'vat_salestax');
+  await page.locator('#f-rate').fill('1001');
+  await expect(alertLine(page)).toContainText('Enter a rate from 0% to 1,000%.');
+  await expect(page.locator('#f-rate')).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.locator('#f-amount')).not.toHaveAttribute('aria-invalid');
+  await page.locator('#f-amount').fill('2000000000000');
+  await expect(alertLine(page)).toContainText('Enter an amount from 0 to 1,000,000,000,000.');
+  await expect(page.locator('#f-amount')).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.locator('#f-rate')).not.toHaveAttribute('aria-invalid');
+  // Emptying a field is a prompt to fill it in, not an error: nothing is marked or spoken.
+  await page.locator('#f-amount').fill('');
+  await expect(out(page)).toContainText('Fill in every field to see the result.');
+  await expect(marked(page)).toHaveCount(0);
+  await expect(alertLine(page)).toHaveCount(0);
+});

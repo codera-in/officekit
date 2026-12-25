@@ -24,6 +24,32 @@ async function calcRun(spec){
   if(calcHere(spec)){ paintResult(spec); bar(spec); hydrate($('#v-tool')); }
 }
 
+/* The field a message is about (1.0.190, field by field): marked invalid and tied to the message, so a screen reader
+   says which field to correct; the caret goes there for the three the old page moved it to (weights, holidays, the
+   time), once per message and never from under a sheet, the finder, setup or the tour. Cleared when it is corrected. */
+const calcFocusFree=()=>!['#sheet','#pal','#setup','#tourtip'].some(s=>{ const e=$(s); return e&&e.classList.contains('on'); });
+function calcFaultEls(f){
+  const i=$('#f-'+f.field); if(!i) return [];
+  if(i.type!=='hidden') return [i];
+  const box=i.closest('.fld'), row=box&&f.row?$$('.pl-shift',box)[f.row-1]:box; // a list keeps its text in a hidden field; its own controls are marked
+  return row?$$('input:not([type=hidden])',row):[];
+}
+// An input to correct is not a bug to report (1.0.190 data-officekit-no-bug-report); a failed request or a bad answer is.
+const calcOwnFault=m=>m!==OfficeKitCalculators.OPERATION&&!/^OfficeKit /.test(m);
+function calcMark(spec){
+  const ts=tstate(spec), line=ts.error?$('#calc-err')||$('#tresult .tzm:not([hidden])'):null, f=line?OfficeKitCalculators.fault(spec.id,ts.error):null;
+  if(line){ line.id='calc-err'; line.toggleAttribute('data-ok-norb',calcOwnFault(ts.error)); }
+  let els=[];
+  const apply=()=>{ els=f?calcFaultEls(f):[];
+    $$('#tfields [data-calc-bad]').forEach(e=>{ if(els.includes(e)) return; e.removeAttribute('aria-invalid'); e.removeAttribute('aria-describedby'); e.removeAttribute('data-calc-bad'); });
+    els.forEach(e=>{ e.setAttribute('aria-invalid','true'); e.setAttribute('aria-describedby','calc-err'); e.setAttribute('data-calc-bad',''); }); };
+  const said=ts.error;
+  apply(); if(f) queueMicrotask(()=>{ if(calcHere(spec)&&ts.error===said) apply(); }); // a list field is redrawn right after it is written
+  const key=els.length?`${f.field}|${ts.error}`:null;
+  if(key&&f.focus&&ts.calcFault!==key&&document.activeElement!==els[0]&&calcFocusFree()) els[0].focus();
+  ts.calcFault=key;
+}
+
 /* Download…: the prototype's Export result sheet with the real snapshot, then POST /api/export/result. */
 const EXPORT_FORMAT={md:'markdown',jpg:'jpeg'};
 async function calcExport(){
@@ -132,6 +158,7 @@ if(OfficeKitData.source==='real'){
     const out=$('#tresult'), s=$('#status'); if(out) out.classList.toggle('calc-wait',!!ts.calcPending);
     if(ts.calcPending&&s&&ts.result){ s.className='status'; s.textContent='Working it out…'; }
     if(spec.id==='time_zone_converter'||spec.id==='work_hours') calcZones();
+    calcMark(spec);
   };
   FENCE.runs.push(spec=>OfficeKitCalculators.has(spec.id));
   const barClick_calc=barClick;

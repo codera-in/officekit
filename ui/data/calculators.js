@@ -765,9 +765,37 @@
     return values ? { id: entry[0], values } : null;
   }
 
+  /* ── the field a message is about (1.0.190 set aria-invalid and aria-describedby on it, field by field) ── */
+  const FAULTS = {
+    vat_salestax: [[/^Enter an amount from/, 'amount'], [/^Enter a rate from/, 'rate']],
+    freelance_rate: [[/^Enter at least 1 billable/, 'hours']],
+    break_even: [[/^Enter fixed costs from/, 'fixed'], [/^Enter (?:a )?price per unit/, 'price'], [/^Enter variable cost per unit from/, 'cost']],
+    simple_interest: [[/^Enter a principal within/, 'principal']],
+    depreciation: [[/^Salvage value must be less/, 'salvage']],
+    everyday_percentages: [[/^Enter an original value greater/, 'original']],
+    roi: [[/^Initial investment must/, 'invested']],
+    cagr: [[/^Enter a number of years greater/, 'years']],
+    weighted_average: [[/^Add one weight for each value/, 'weights', true]],
+    business_days: [[/^Enter real dates as YYYY-MM-DD/, 'holidays', true]],
+    work_hours: [[/^Shift (\d+)[ :]/, 'rows']],
+    time_zone_converter: [[/ does not exist on this date in this zone /, 'time', true]],
+    math_eval: [[/^Check the expression syntax/, 'expr']],
+  };
+  // {field, row, focus, polite}: the page field at fault, the shift row when it names one, whether 1.0.190 moved the
+  // caret there, and whether it spoke the message politely (a correctable expression) rather than as an alert. Null
+  // when the message is about no one field ("Fill in every field…", a failed request).
+  function fault(id, message) {
+    const rules = Object.hasOwn(FAULTS, id) ? FAULTS[id] : [], said = String(message ?? '');
+    for (const [pattern, field, focus] of rules) {
+      const found = pattern.exec(said);
+      if (found) return { field, row: found[1] ? Number(found[1]) : null, focus: focus === true, polite: id === 'math_eval' };
+    }
+    return null;
+  }
+
   const has = id => Object.hasOwn(LEGACY, id);
   window.OfficeKitCalculators = Object.freeze({
-    has, ids: Object.keys(LEGACY),
+    has, ids: Object.keys(LEGACY), fault,
     request: (id, values) => LEGACY[id].request(values),
     answer, readError, snapshot, restore,
     answerOnly: id => LEGACY[id].answerOnly === true,

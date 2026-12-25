@@ -327,7 +327,7 @@ function okCornerNote(text){ let n=$('#ok-corner'); if(!n){ n=document.createEle
   n.innerHTML=`<span>${esc(text)}</span><button class="tbtn" aria-label="Dismiss" data-ok-cx>${ico('x')}</button>`; n.hidden=false; n.querySelector('[data-ok-cx]').onclick=()=>{ n.hidden=true; }; }
 
 /* "Report bug" beside error text on tool pages (not beside input errors in a field). */
-new MutationObserver(()=>{ $$('#v-tool [role=alert], #v-tool .amsg.err, #v-tool .pg-msg.err').forEach(x=>{ if(x.closest('.fld')||x.querySelector('.ok-rb')||!x.textContent.trim()) return; x.insertAdjacentHTML('beforeend',' <a class="link red ok-rb" data-ok-bug="error" data-ctx="'+esc(x.textContent.trim().slice(0,300))+'">Report bug</a>'); });
+new MutationObserver(()=>{ $$('#v-tool [role=alert], #v-tool .amsg.err, #v-tool .pg-msg.err').forEach(x=>{ if(x.closest('.fld')||x.hasAttribute('data-ok-norb')||x.querySelector('.ok-rb')||!x.textContent.trim()) return; x.insertAdjacentHTML('beforeend',' <a class="link red ok-rb" data-ok-bug="error" data-ctx="'+esc(x.textContent.trim().slice(0,300))+'">Report bug</a>'); });
   const t=st.view==='tool'&&st.tool&&st.fromIntake===st.tool.id&&hist.length&&hist[hist.length-1].view==='intake', v=$('#v-tool');
   if(t&&!$('.ok-iback',v)) ($('.tool',v)||v).insertAdjacentHTML('afterbegin','<a class="link ok-iback" data-ok-iback>‹ Back to tool choice <span class="kc">esc</span></a>');
 }).observe($('#v-tool'),{childList:true,subtree:true});

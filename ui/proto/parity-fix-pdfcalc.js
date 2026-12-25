@@ -192,7 +192,8 @@ function calcPaint(spec){
     if(m==='Fill in every field to see the result.'||m==='Enter an expression to calculate.'||/happens twice/.test(m)){ el.innerHTML=`<div class="answer-empty"><div><b>${esc(m==='Enter an expression to calculate.'?'Type a calculation, or press an example.':m)}</b></div></div>`; return; }
     if(spec.id==='units_convert'){ el.innerHTML=/^(Type a number|Start with|Add a unit)/.test(m)?'<div class="answer-empty"><div><b>Type an amount to convert it.</b></div></div>':`<div class="errline">${ico('info')}<span>${esc(m)}</span></div>`; hydrate(el); return; }
     const p=PROMPT.find(x=>x[0].test(m));
-    el.innerHTML=`<div class="errline pcx-err">${ico('info')}<span><b>${esc(p?p[1]:'This calculation could not be completed.')}</b>${esc(m)}${p&&p[2]?`<br>${esc(p[2])}`:''}</span></div>`; hydrate(el); return;
+    // Spoken when it appears (1.0.190: an alert; a correctable expression is said politely).
+    el.innerHTML=`<div class="errline pcx-err" id="calc-err" role="${/^Check the expression syntax/.test(m)?'status':'alert'}">${ico('info')}<span><b>${esc(p?p[1]:'This calculation could not be completed.')}</b>${esc(m)}${p&&p[2]?`<br>${esc(p[2])}`:''}</span></div>`; hydrate(el); return;
   }
   if(!ts.result) return;
   if(spec.id==='units_convert'){ if(!unPaint(ts,el)) unitCommas(el); return; }
