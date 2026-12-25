@@ -632,20 +632,22 @@ if(OfficeKitData.source==='real'){
   /* ── Automatic: a folder that prepares what is put into it, and ⌃⇧C for the picture on the clipboard. What to do is a
      saved recipe (/api/media-pipelines) of one to eight steps; the shell asks for the folder, watches it while the app is
      open and gives the page its name only. ── */
-  const AU={steps:[],watches:null,recipes:[],msg:'',bad:false,busy:false,timer:0,clip:'',zones:null,zname:'',zpipe:'',zbusy:false};
+  const AU={steps:[],watches:null,recipes:[],msg:'',bad:false,ok:false,busy:false,timer:0,clip:'',zones:null,zname:'',zpipe:'',zbusy:false,finder:undefined,finderBusy:false,finderErr:''};
   const askPaid=spec=>{ const t=BYID[spec.id]; return !t||canRun(t)||gate(t.n,toolIcon(t),()=>openTool(t.id,true)); };
-  const autoSay=(text,bad=false)=>{ AU.msg=text; AU.bad=bad; };
+  const autoSay=(text,bad=false,ok=false)=>{ AU.msg=text; AU.bad=bad; AU.ok=ok; };
   const autoOps=kind=>(MC.taskTiles[kind]||[]).flatMap(tile=>tile.ops.map(op).filter(o=>o&&o.available&&!/watermark-overlay$/.test(o.id)&&!M.problem(MC,o.id,startOptions(o.id))).map(o=>[o.id,tile.ops.length>1&&MC.variantLabels[o.id]?`${tile.title} · ${MC.variantLabels[o.id]}`:tile.title]));
   const autoName=id=>{ for(const k of MC.kinds){ const hit=autoOps(k).find(x=>x[0]===id); if(hit) return hit[1]; } return (op(id)||{}).label||id; };
   const autoSelect=(attr,label,value,kinds,first)=>`<div class="input sel"><select ${attr} aria-label="${label}">${first?`<option value="">${first}</option>`:''}${kinds.map(k=>{ const list=autoOps(k); return list.length?`<optgroup label="${esc(M.KIND_LABEL[k])}">${list.map(([id,l])=>`<option value="${id}"${id===value?' selected':''}>${esc(l)}</option>`).join('')}</optgroup>`:''; }).join('')}</select></div>`;
   const kindOfOp=id=>MC.kinds.find(k=>autoOps(k).some(x=>x[0]===id));
   async function autoLoad(quiet){
+    const finder=finderLoad(); // the switch is dimmed from now until Finder has answered
     try{ const [w,r,b]=await Promise.all([api('/api/media-folder-watches',undefined,'Watched folders could not be read.'),api('/api/media-pipelines',undefined,'Saved recipes could not be read.'),api('/api/media-pipeline-triggers',undefined,'The clipboard setting could not be read.')].map(p=>p.then(x=>x.json())));
       AU.watches=Array.isArray(w)?w:[]; AU.recipes=Array.isArray(r)?r:[]; const c=AU.recipes.find(x=>b&&x.id===b.clipboard); AU.clip=c&&c.operations.length===1?c.operations[0].operationId:'image-optimize'; if(!quiet&&AU.bad) autoSay(''); }
     catch(e){ if(!quiet){ AU.watches=AU.watches||[]; autoSay(e.message,true); } }
     // The zones are read on their own: a service without them still shows the folders and the pipelines.
     try{ const z=await (await api('/api/media-preset-zones',undefined,'Preset zones could not be loaded.')).json(); AU.zones=Array.isArray(z)?z:[]; }
     catch(e){ AU.zones=AU.zones||[]; if(!quiet&&!AU.bad) autoSay(e.message,true); }
+    await finder;
     if(here()&&R.tab!=='Prepare') R.draw();
   }
   function autoTick(){ clearTimeout(AU.timer); if(!here()||R.tab==='Prepare'||!(AU.watches||[]).some(w=>w.state==='watching')) return;
@@ -681,6 +683,37 @@ if(OfficeKitData.source==='real'){
   async function setClip(id){
     try{ const r=await autoRecipe([id]); await api('/api/media-pipeline-triggers/clipboard',json('',{pipelineId:r.id},'PUT'),'This could not be saved.'); AU.clip=id; autoSay(`⌃⇧C now does this: ${autoName(id)}.`); }
     catch(e){ autoSay(e.message,true); } if(here()) R.draw(); }
+  /* ── Finder's right-click menu (1.0.190 initFinderAction; owner approval 2026-12-25, mock `media-finder-quick-action`):
+     one switch for the Quick Action "Optimize Image with OfficeKit". Its state is read from the Mac each time the tab
+     opens (AU.finder: on, off, taken = another Quick Action has the name, unread, none = not a Mac); on adds it and
+     off removes it. A failed change is the alert toast and a line under the row's name, until the next try. ── */
+  const finderText=e=>(e&&e.message)||(typeof e==='string'?e:'');
+  const finderHTML=()=>{ if(AU.finder==='none') return '';
+    const on=AU.finder==='on', stuck=AU.finder==='taken'||AU.finder==='unread';
+    const bad=AU.finder==='taken'?'Finder already has a different Quick Action with this name. OfficeKit will not replace one it did not add; remove it in Finder first.':AU.finder==='unread'?'OfficeKit could not see whether this is in Finder. Open Automatic again to try once more.':AU.finderErr;
+    return `<div class="card mt-ac"><h2>In Finder’s right-click menu</h2><div class="mt-wrow"><div class="fn"><b>Optimize Image with OfficeKit</b>${bad?`<span class="fi-bad">${bad}</span>`:'<span>Select pictures in Finder, right-click and choose Quick Actions. A smaller, numbered copy is saved beside each one.</span>'}</div><span class="pg-swc" role="switch" tabindex="0" data-fk="finder" data-v="${on?'off':'on'}" aria-label="Optimize Image with OfficeKit in Finder" aria-checked="${on}"${AU.finderBusy||stuck?' aria-disabled="true"':''}><span class="sw"></span></span></div></div>`; };
+  async function finderLoad(){
+    const inv=nativeInvoke(); if(!inv||!unlocked()) return;
+    AU.finderBusy=true;
+    try{ AU.finder=await inv('media_finder_action_status')==='installed'?'on':'off'; }
+    catch(e){ const m=finderText(e); AU.finder=/already uses the OfficeKit name/i.test(m)?'taken':/supported on macOS/i.test(m)?'none':'unread'; }
+    finally{ AU.finderBusy=false; }
+  }
+  async function setFinder(on){
+    const inv=nativeInvoke(); if(!inv){ autoSay('Turn this on in the OfficeKit desktop app.',true); return R.draw(); }
+    if(AU.finderBusy) return;
+    if(AU.finder===undefined) await finderLoad(); // pressed before the tab read it
+    if(AU.finder!==(on?'off':'on')){ if(here()) R.draw(); return; }
+    AU.finderBusy=true; AU.finderErr=''; if(here()) R.draw();
+    let failed=null;
+    try{ await inv(on?'media_finder_action_install':'media_finder_action_remove'); }catch(e){ failed=e; }
+    await finderLoad(); // what Finder has now, whether the change worked or not
+    if(!failed&&AU.finder===(on?'on':'off')) autoSay(on?'Added to Finder. Right-click a picture, then Quick Actions › Optimize Image with OfficeKit.':'Removed from Finder. Your pictures and their copies stay where they are.',false,on);
+    else { autoSay('');
+      if(AU.finder===(on?'off':'on')) AU.finderErr=on?'It could not be added to Finder. Turn it on to try again.':'It could not be removed from Finder. Turn it off to try again.';
+      window.OfficeKitToastError(`${(finderText(failed)||(on?'The Finder Quick Action could not be installed':'The Finder Quick Action could not be removed')).replace(/\.$/,'')}.`); }
+    if(here()) R.draw();
+  }
   /* Saved pipelines (1.0.190 renderPipelines / savePipeline / deletePipeline): every one the local service keeps, also
      those made here for a folder or for ⌃⇧C, or by the command line or an agent. "Use pipeline" takes one to Prepare for
      the files chosen there; Delete asks the service, which refuses one a zone or a trigger still uses. */
@@ -749,6 +782,7 @@ if(OfficeKitData.source==='real'){
       <div class="card mt-ac"><h2>The picture you just copied</h2><div class="mt-wrow"><div class="fn"><b>Press ⌃⇧C to prepare it</b><span>The new picture replaces the one on the clipboard, ready to paste. Nothing is read until you press.</span></div><span class="pg-swc" role="switch" tabindex="0" data-fk="hotkey" data-v="${hotkeyOn()?'off':'on'}" aria-label="⌃⇧C prepares the copied picture" aria-checked="${hotkeyOn()}"><span class="sw"></span></span></div>
         ${monRowHTML()}
         ${autoOps('image').length?`<div class="mt-step"><span>What to do</span>${autoSelect('data-fk="clip"','What ⌃⇧C does',AU.clip||'image-optimize',['image'])}</div>`:''}</div>
+      ${finderHTML()}
       ${pipesHTML()}
       ${zonesHTML()}
       ${saved.length?`<div class="card mt-ac"><h2>Settings you saved</h2><div class="mt-list">${saved.map(id=>`<div class="mt-wrow"><div class="fn"><b>${esc(autoName(id))}</b><span>${esc(M.KIND_LABEL[id.split('-')[0]]||'')}</span></div><button class="row-act" data-fi="usedef" data-o="${esc(id)}">Open</button></div>`).join('')}</div><p class="help" style="margin-top:8px"><a class="link" data-fi="cleardef">Forget them all</a></p></div>`:''}
@@ -765,7 +799,7 @@ if(OfficeKitData.source==='real'){
       hydrate(v); if(keep) sc.scrollTop=keep; bar(); syncDrop(); autoTick(); };
     const bar=()=>{ if(!here()) return;
       FI.bar=k=>{ if(k==='reveal') nativeInvoke()&&nativeInvoke()('result_reveal').catch(()=>toast('Finder could not show the saved file.')); };
-      if(R.tab!=='Prepare'&&!R.running) return ownBar(esc(AU.msg),[],AU.bad?'bad':'');
+      if(R.tab!=='Prepare'&&!R.running) return ownBar(esc(AU.msg),[],AU.bad?'bad':AU.ok?'ok':'');
       if(R.running) return ownBar(`<span class="spin"></span>${esc(R.progress||'Preparing…')}`,[{l:R.stopping?'Stopping…':'Cancel',dis:R.stopping,fn:cancel}]);
       const st0=R.status?(R.tone==='ok'&&R.lastSaved&&/^Saved /.test(R.status)?`${ico('check')}${esc(R.status)} <a class="link acc" data-fi="reveal">Show in Finder</a>`:esc(R.status)):'';
       if(R.finished&&R.items.length){ const n=savable().length, missing=R.items.find(x=>x.state==='ready'&&x.artifactId&&(R.saves.get(x.artifactId)||{}).state==='missing'&&R.files.some(f=>f.id===x.fileId));
@@ -791,6 +825,7 @@ if(OfficeKitData.source==='real'){
         if(g==='watch'){ autoPause(key,val==='off'); return; }
         if(g==='hotkey'){ if(askPaid(spec)) setHotkey(val==='on'); return; }
         if(g==='monitor'){ if(askPaid(spec)) setMonitor(val==='on'); return; }
+        if(g==='finder'){ if(askPaid(spec)) setFinder(val==='on'); return; }
         if(g==='clip'){ if(askPaid(spec)) setClip(val); return; }
         if(g==='zpipe'){ AU.zpipe=val; return; }
         if(g!=='o'||!(key in R.options)) return;

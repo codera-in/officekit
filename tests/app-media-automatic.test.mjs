@@ -248,3 +248,136 @@ test('the switch is in the copied-picture card under ⌃⇧C, goes through the l
   assert.match(wire, /if\(g==='monitor'\)\{ if\(askPaid\(spec\)\) setMonitor\(val==='on'\); return; \}/);
   assert.match(wire, /skipnext:\(\)=>\{ if\(monOn\(\)\) MON\.skip=true; \}/);
 });
+
+/* ── In Finder's right-click menu ── */
+// The Finder block on a stubbed Mac: `world.state` is what Finder has, the errors are what a command answers.
+function finder({ state = 'not-installed', licensed = true, native = true, known } = {}) {
+  const world = { state, statusError: null, installError: null, removeError: null, draws: 0 };
+  const did = { calls: [], said: [], alerts: [] };
+  const AU = { finder: known, finderBusy: false, finderErr: '' };
+  const block = cut(/\n  \/\* ── Finder's right-click menu[\s\S]*?\n  async function setFinder\(on\)\{[\s\S]*?\n  \}/, 'the Finder block');
+  const page = vm.runInNewContext(`(() => { ${block}\nreturn { finderLoad, setFinder, finderHTML }; })()`, {
+    AU, Error, Promise,
+    nativeInvoke: () => (native ? async command => {
+      did.calls.push(command);
+      if (command === 'media_finder_action_status') { if (world.statusError) throw world.statusError; return world.state; }
+      if (command === 'media_finder_action_install') { if (world.installError) throw world.installError; world.state = 'installed'; return 'installed'; }
+      if (command === 'media_finder_action_remove') { if (world.removeError) throw world.removeError; world.state = 'not-installed'; return 'not-installed'; }
+      throw Error(`unexpected ${command}`);
+    } : null),
+    unlocked: () => licensed, here: () => true,
+    R: { draw: () => { world.draws += 1; } },
+    autoSay: (text, bad = false, ok = false) => did.said.push([text, bad, ok]),
+    window: { OfficeKitToastError: text => did.alerts.push(text) },
+  });
+  return { ...page, AU, world, did };
+}
+const FINDER_LINE = '<span>Select pictures in Finder, right-click and choose Quick Actions. A smaller, numbered copy is saved beside each one.</span>';
+const finderSwitch = (checked, dim) => `<span class="pg-swc" role="switch" tabindex="0" data-fk="finder" data-v="${checked ? 'off' : 'on'}" aria-label="Optimize Image with OfficeKit in Finder" aria-checked="${checked}"${dim ? ' aria-disabled="true"' : ''}>`;
+
+test('Finder: the state is read from the Mac, once per opening, and never without a licence', async () => {
+  const off = finder();
+  const reading = off.finderLoad();
+  assert.equal(off.AU.finderBusy, true, 'the switch is dimmed while the state is read');
+  assert.ok(off.finderHTML().includes(finderSwitch(false, true)));
+  await reading;
+  assert.deepEqual([off.AU.finder, off.AU.finderBusy, off.did.calls], ['off', false, ['media_finder_action_status']]);
+  assert.ok(off.finderHTML().includes(finderSwitch(false, false)) && off.finderHTML().includes(FINDER_LINE));
+  assert.match(off.finderHTML(), /^<div class="card mt-ac"><h2>In Finder’s right-click menu<\/h2><div class="mt-wrow"><div class="fn"><b>Optimize Image with OfficeKit<\/b>/);
+
+  const on = finder({ state: 'installed' });
+  await on.finderLoad();
+  assert.equal(on.AU.finder, 'on');
+  assert.ok(on.finderHTML().includes(finderSwitch(true, false)));
+  assert.deepEqual(on.did.said, [], 'on a later visit the switch is simply on; nothing is said');
+
+  for (const options of [{ licensed: false }, { native: false }]) {
+    const idle = finder(options);
+    await idle.finderLoad();
+    assert.deepEqual([idle.AU.finder, idle.did.calls], [undefined, []]);
+    assert.ok(idle.finderHTML().includes(finderSwitch(false, false)), 'the switch is there, and asks for a key or the desktop app when pressed');
+  }
+});
+
+test('Finder: another Quick Action with the name dims the switch and says so in the row; off a Mac the card is not drawn', async () => {
+  const taken = finder();
+  taken.world.statusError = 'A different Finder Quick Action already uses the OfficeKit name';
+  await taken.finderLoad();
+  assert.equal(taken.AU.finder, 'taken');
+  assert.ok(taken.finderHTML().includes('<span class="fi-bad">Finder already has a different Quick Action with this name. OfficeKit will not replace one it did not add; remove it in Finder first.</span>'));
+  assert.ok(taken.finderHTML().includes(finderSwitch(false, true)));
+  assert.deepEqual(taken.did.alerts, [], 'found on opening, so it is said in the row and not in a toast');
+  await taken.setFinder(true);
+  assert.deepEqual(taken.did.calls, ['media_finder_action_status'], 'nothing is installed over it');
+
+  const windows = finder();
+  windows.world.statusError = 'Finder Quick Actions are supported on macOS in this build';
+  await windows.finderLoad();
+  assert.deepEqual([windows.AU.finder, windows.finderHTML()], ['none', '']);
+
+  const unread = finder();
+  unread.world.statusError = Error('Finder Quick Action location is unavailable');
+  await unread.finderLoad();
+  assert.equal(unread.AU.finder, 'unread');
+  assert.ok(unread.finderHTML().includes('<span class="fi-bad">OfficeKit could not see whether this is in Finder. Open Automatic again to try once more.</span>'));
+  assert.ok(unread.finderHTML().includes(finderSwitch(false, true)));
+});
+
+test('Finder: on adds the Quick Action and off removes it, each said once in the status line', async () => {
+  const page = finder({ known: 'off' });
+  await page.setFinder(true);
+  assert.deepEqual(page.did.calls, ['media_finder_action_install', 'media_finder_action_status']);
+  assert.deepEqual([page.AU.finder, page.AU.finderBusy], ['on', false]);
+  assert.deepEqual(page.did.said.at(-1), ['Added to Finder. Right-click a picture, then Quick Actions › Optimize Image with OfficeKit.', false, true]);
+
+  await page.setFinder(false);
+  assert.deepEqual(page.did.calls.slice(2), ['media_finder_action_remove', 'media_finder_action_status']);
+  assert.equal(page.AU.finder, 'off');
+  assert.deepEqual(page.did.said.at(-1), ['Removed from Finder. Your pictures and their copies stay where they are.', false, false]);
+  assert.deepEqual(page.did.alerts, []);
+
+  // Pressed before the state was read (the page opened on this tab): it is read first.
+  const early = finder();
+  await early.setFinder(true);
+  assert.deepEqual(early.did.calls, ['media_finder_action_status', 'media_finder_action_install', 'media_finder_action_status']);
+
+  const browser = finder({ native: false });
+  await browser.setFinder(true);
+  assert.deepEqual(browser.did.said, [['Turn this on in the OfficeKit desktop app.', true, false]]);
+});
+
+test('Finder: a change that fails puts the switch back, says why under its name and shows the alert once; the next try clears the line', async () => {
+  const page = finder({ known: 'off' });
+  page.world.installError = 'The Finder Quick Action could not be installed';
+  await page.setFinder(true);
+  assert.equal(page.AU.finder, 'off');
+  assert.equal(page.AU.finderErr, 'It could not be added to Finder. Turn it on to try again.');
+  assert.ok(page.finderHTML().includes('<span class="fi-bad">It could not be added to Finder. Turn it on to try again.</span>'));
+  assert.ok(page.finderHTML().includes(finderSwitch(false, false)));
+  assert.deepEqual(page.did.alerts, ['The Finder Quick Action could not be installed.']);
+  assert.deepEqual(page.did.said.at(-1), ['', false, false], 'the status line does not carry the error');
+
+  page.world.installError = null;
+  await page.setFinder(true);
+  assert.deepEqual([page.AU.finder, page.AU.finderErr, page.did.alerts.length], ['on', '', 1]);
+  assert.ok(page.finderHTML().includes(FINDER_LINE));
+
+  page.world.removeError = Error('The Finder Quick Action could not be removed');
+  await page.setFinder(false);
+  assert.deepEqual([page.AU.finder, page.AU.finderErr], ['on', 'It could not be removed from Finder. Turn it off to try again.']);
+  assert.equal(page.did.alerts.at(-1), 'The Finder Quick Action could not be removed.');
+
+  // An error with no words still says something.
+  const silent = finder({ known: 'off' });
+  silent.world.installError = {};
+  await silent.setFinder(true);
+  assert.deepEqual(silent.did.alerts, ['The Finder Quick Action could not be installed.']);
+});
+
+test('Finder: the card follows the copied-picture card, is read with the tab, and its switch goes through the licence', () => {
+  const auto = fn('autoHTML');
+  assert.ok(auto.indexOf('<h2>The picture you just copied</h2>') < auto.indexOf('${finderHTML()}') && auto.indexOf('${finderHTML()}') < auto.indexOf('${pipesHTML()}'));
+  assert.match(fn('autoLoad'), /const finder=finderLoad\(\);[\s\S]*await finder;/);
+  assert.match(wire, /if\(g==='finder'\)\{ if\(askPaid\(spec\)\) setFinder\(val==='on'\); return; \}/);
+  assert.doesNotMatch(fn('autoHTML'), /Refresh|Install Quick Action|Remove Quick Action/);
+});

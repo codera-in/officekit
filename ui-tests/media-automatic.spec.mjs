@@ -215,3 +215,97 @@ test('copied pictures: a switch left on works from any page once the licence is 
   expect(await stored(locked, MON_KEY)).toBe('false');
   expect(await calls(locked, 'media_clipboard_revision')).toEqual([]);
 });
+
+/* ── In Finder's right-click menu ── */
+const finderCard = page => card(page, 'In Finder’s right-click menu');
+const finderSwitch = page => page.getByRole('switch', { name: 'Optimize Image with OfficeKit in Finder' });
+const FINDER_LINE = 'Select pictures in Finder, right-click and choose Quick Actions. A smaller, numbered copy is saved beside each one.';
+const finderAsked = async page => (await page.evaluate(() => window.__calls.map(x => x.command).filter(c => c.startsWith('media_finder_action'))));
+
+test('Finder: the card follows the copied picture, reads its state when the tab opens, and the switch is off when the Quick Action is not in Finder', async ({ page }) => {
+  await start(page);
+  await open(page);
+  expect(await finderAsked(page)).toEqual([]); // not before the tab is opened
+  await page.getByRole('tab', { name: 'Automatic' }).click();
+  await expect(finderSwitch(page)).toHaveAttribute('aria-checked', 'false');
+  await expect(finderSwitch(page)).not.toHaveAttribute('aria-disabled', 'true');
+  await expect(finderCard(page).locator('.mt-wrow b')).toHaveText('Optimize Image with OfficeKit');
+  await expect(finderCard(page).locator('.fn span')).toHaveText(FINDER_LINE);
+  const headings = await tool(page).locator('.mt-ac h2').allTextContents();
+  expect(headings.indexOf('In Finder’s right-click menu')).toBe(headings.indexOf('The picture you just copied') + 1);
+  expect(await finderAsked(page)).toEqual(['media_finder_action_status']);
+  await expect(finderCard(page).locator('.btn, button')).toHaveCount(0); // no Refresh, no Install, no Remove
+  await expect(status(page)).toHaveText('');
+  await tidy(page, 1);
+});
+
+test('Finder: turned on from the keyboard the Quick Action is added and said once; turned off it is removed and said once', async ({ page }) => {
+  await start(page);
+  await automatic(page);
+  await expect(finderSwitch(page)).not.toHaveAttribute('aria-disabled', 'true');
+  await finderSwitch(page).focus();
+  await page.keyboard.press('Space');
+  await expect(status(page)).toHaveText('Added to Finder. Right-click a picture, then Quick Actions › Optimize Image with OfficeKit.');
+  await expect(status(page)).toHaveClass(/\bok\b/);
+  await expect(finderSwitch(page)).toHaveAttribute('aria-checked', 'true');
+  expect(await finderAsked(page)).toEqual(['media_finder_action_status', 'media_finder_action_install', 'media_finder_action_status']);
+  await tidy(page, 1);
+
+  await finderSwitch(page).focus();
+  await page.keyboard.press('Enter');
+  await expect(status(page)).toHaveText('Removed from Finder. Your pictures and their copies stay where they are.');
+  await expect(status(page)).not.toHaveClass(/\bok\b/);
+  await expect(finderSwitch(page)).toHaveAttribute('aria-checked', 'false');
+  expect((await finderAsked(page)).slice(3)).toEqual(['media_finder_action_remove', 'media_finder_action_status']);
+  await expect(toast(page)).toHaveCount(0);
+  await tidy(page, 1);
+});
+
+test('Finder: a Quick Action that is already there shows the switch on and says nothing', async ({ page }) => {
+  await start(page, { mac: { finder: 'installed' } });
+  await automatic(page);
+  await expect(finderSwitch(page)).toHaveAttribute('aria-checked', 'true');
+  await expect(finderCard(page).locator('.fn span')).toHaveText(FINDER_LINE);
+  await expect(status(page)).toHaveText('');
+  await tidy(page, 1);
+});
+
+test('Finder: another Quick Action with this name dims the switch and says so in the row, and pressing it installs nothing', async ({ page }) => {
+  await start(page, { mac: { finderError: 'A different Finder Quick Action already uses the OfficeKit name' } });
+  await automatic(page);
+  await expect(finderCard(page).locator('.fi-bad')).toHaveText('Finder already has a different Quick Action with this name. OfficeKit will not replace one it did not add; remove it in Finder first.');
+  await expect(finderSwitch(page)).toHaveAttribute('aria-disabled', 'true');
+  await expect(finderSwitch(page)).toHaveAttribute('aria-checked', 'false');
+  await expect(toast(page)).toHaveCount(0);
+  await finderSwitch(page).click({ force: true });
+  await page.waitForTimeout(300);
+  expect(await finderAsked(page)).toEqual(['media_finder_action_status']);
+  await tidy(page, 1);
+});
+
+test('Finder: when turning it on fails the switch goes back, the row says why, the alert has Report bug, and the next try clears the line', async ({ page }) => {
+  await start(page, { mac: { finderInstallError: 'The Finder Quick Action could not be installed' } });
+  await automatic(page);
+  await expect(finderSwitch(page)).not.toHaveAttribute('aria-disabled', 'true');
+  await finderSwitch(page).click();
+  await expect(finderCard(page).locator('.fi-bad')).toHaveText('It could not be added to Finder. Turn it on to try again.');
+  await expect(finderSwitch(page)).toHaveAttribute('aria-checked', 'false');
+  await expect(finderSwitch(page)).not.toHaveAttribute('aria-disabled', 'true');
+  await expect(toast(page)).toHaveText('The Finder Quick Action could not be installed. Report bug');  await expect(status(page)).toHaveText('');
+  await tidy(page, 1);
+
+  await mac(page, { finderInstallError: null });
+  await finderSwitch(page).click();
+  await expect(finderSwitch(page)).toHaveAttribute('aria-checked', 'true');
+  await expect(finderCard(page).locator('.fi-bad')).toHaveCount(0);
+  await expect(finderCard(page).locator('.fn span')).toHaveText(FINDER_LINE);
+});
+
+test('Finder: without a key nothing is asked of Finder and the switch asks for a key first', async ({ page }) => {
+  await start(page, { mac: { lic: 'locked' } });
+  await automatic(page);
+  await expect(finderSwitch(page)).toHaveAttribute('aria-checked', 'false');
+  await finderSwitch(page).click();
+  await expect(page.getByRole('heading', { name: 'Activate OfficeKit' })).toBeVisible();
+  expect(await finderAsked(page)).toEqual([]);
+});
