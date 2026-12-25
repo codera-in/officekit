@@ -91,9 +91,11 @@ test('a locked Mac reads only the free last check, sends no paid request or comm
   expect(await buttonCount(page)).toBeLessThanOrEqual(3);
   await page.locator('#b-act').click();
   await expect(page.locator('#v-activate')).toBeVisible();
+  await expect(page.locator('#a-email')).toBeFocused(); // the page focuses this itself; Escape still leaves while it is empty
   await page.keyboard.press('Escape');
   await v(page).locator('[data-sto="check"]').click();
   await expect(page.locator('#v-activate')).toBeVisible();
+  await expect(page.locator('#a-email')).toBeFocused(); // the page focuses this itself; Escape still leaves while it is empty
   await page.keyboard.press('Escape');
   for (const id of ['applications', 'trash_restore']) {
     await open(page, id);
