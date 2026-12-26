@@ -555,10 +555,8 @@ pub fn weather_card(city: Option<&City>, hours: Option<&[(u64, f64, String)]>) -
     };
     value["ask"] = json!("city");
     // The city a card was read for, so a reading kept from an earlier city is not shown for a new one.
-    if let Some(city) = city {
-        value["latitude"] = json!(city.latitude);
-        value["longitude"] = json!(city.longitude);
-    }
+    value["latitude"] = json!(city.latitude);
+    value["longitude"] = json!(city.longitude);
     value
 }
 

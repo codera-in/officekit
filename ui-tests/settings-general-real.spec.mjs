@@ -78,7 +78,8 @@ test('a locked Mac reads no General setting and the free list matches the notice
   await openSettings(page, 'general');
   const p = pane(page);
   await expect(p).toContainText('This Mac’s readings, the calculators, unit converters, QR code and most developer tools are free');
-  await expect(p.locator('[data-sk]')).toHaveCount(0);
+  // The Home background choice is this app's own preference (localStorage), not a Mac setting, so it stays usable.
+  await expect(p.locator('[data-sk]:not([data-sk="gen.home_weather"])')).toHaveCount(0);
   await expect(p).toContainText('Read and changed once OfficeKit is activated.');
   const sent = await page.evaluate(() => window.__calls.map(c => c.command));
   expect(sent.filter(c => /^(app_settings|finder_open_in|crash_restart|global_desktop|storage_settings)/.test(c))).toEqual([]);

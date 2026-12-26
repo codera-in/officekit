@@ -237,7 +237,7 @@ fn every_connected_device_is_listed_and_its_battery_only_where_macos_reports_one
         "the registry's level is kept for a device without profiler levels"
     );
     assert!(
-        !found.to_string().contains("SECRET"),
+        !serde_json::to_string(&found).unwrap().contains("SECRET"),
         "serial numbers are never shown"
     );
 }
