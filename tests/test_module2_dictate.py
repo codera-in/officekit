@@ -71,6 +71,17 @@ class TestModule2DictateEngine(unittest.TestCase):
         self.assertEqual(result["word_count"], 5 + 6 + 11 + 5)
         self.assertIn(transcript, result["markdown"], "the transcript is kept as it was")
 
+    def test_the_route_accepts_the_title_the_model_gave_and_no_longer_than_120_characters(self):
+        from pydantic import ValidationError
+        from app import MeetingNotesSummary
+
+        base = {"points": ["The beta is close"], "decisions": [], "action_items": [], "skipped": 0, "parts": 1}
+        accepted = MeetingNotesSummary.model_validate({**base, "title": "Beta launch timing"})
+        self.assertEqual(accepted.model_dump()["title"], "Beta launch timing")
+        self.assertEqual(MeetingNotesSummary.model_validate(base).title, "")
+        with self.assertRaises(ValidationError):
+            MeetingNotesSummary.model_validate({**base, "title": "x" * 121})
+
     def test_a_summary_from_the_model_replaces_the_rules_and_names_itself(self):
         summary = {
             "points": ["The beta is close #1"],

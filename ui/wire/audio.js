@@ -58,8 +58,10 @@ if(OfficeKitData.source==='real'){
     const bad=code=>{ recFail(code); say('meeting','Could not save these notes. Your edited notes are unchanged.','bad'); return null; };
     const loaded=REC.read(); if(!loaded||!loaded.ok) return bad(loaded&&loaded.code||'storage-unavailable');
     const list=loaded.state.savedResults, coach=r.coachSessionId||'', fresh=!['history','saved'].includes(r.from);
-    const same=list.find(x=>x.kind==='meeting-notes'&&x.result&&x.result.markdown===markdown&&(r.snapshotId?x.id===r.snapshotId:!fresh)&&(!coach||(x.inputs&&x.inputs.coachSessionId)===coach)); if(same) return same.id;
-    const old=list.find(x=>x.id===r.snapshotId), title=(r.title||meetingTitle()).trim().slice(0,120);
+    const title=(r.title||meetingTitle()).trim().slice(0,120);
+    // Unchanged only when the Markdown and the title both match: a new title on the same notes is still saved.
+    const same=list.find(x=>x.kind==='meeting-notes'&&x.result&&x.result.markdown===markdown&&(x.title||'')===title&&(r.snapshotId?x.id===r.snapshotId:!fresh)&&(!coach||(x.inputs&&x.inputs.coachSessionId)===coach)); if(same) return same.id;
+    const old=list.find(x=>x.id===r.snapshotId);
     const saved=REC.saveResultSnapshot({kind:'meeting-notes',toolId:'dictate_stt',title,createdAt:old&&old.createdAt||new Date().toISOString(),inputs:coach?{coachSessionId:coach}:{},result:{markdown},replaceId:r.snapshotId||undefined});
     return saved.ok?saved.snapshot.id:bad(saved.code);
   }
@@ -316,6 +318,8 @@ if(OfficeKitData.source==='real'){
       // 1.0.190 processMeetingNotes opened "This operation didn't finish" for every notes failure but a licence refusal.
       if(!(res&&res.status===403)&&st.view==='tool'&&st.tool&&st.tool.id==='meeting_notes'&&window.OfficeKitOpError) window.OfficeKitOpError(why);
       return; }
+    // A calendar event keeps its own name; otherwise the notes are named from their summary, with the date.
+    if(summary&&summary.title&&!(A.calendar&&A.calendar.title)) r.title=`${summary.title} · ${new Date().toLocaleDateString()}`;
     r.notes=md; r.stale=false; r.notesState='ready'; if(A.meeting.tone!=='bad') say('meeting','Meeting notes are ready. Review or edit them before sharing.'); notesReady(); card.notesSaved(md); paint();
   }
 

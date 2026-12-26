@@ -894,6 +894,8 @@ pub const COMMAND_CLASSES: &[(&str, CommandClass)] = &[
     // Shell.
     ("officekit_quit", Exempt),
     ("launcher_recent_tools", Exempt),
+    // The Home opening's weather: the Weather widget's last read, the same paid data the launcher shows.
+    ("home_weather", Paid),
     // Network diagnostics are a paid tool (the sidecar's `/api/network/*` routes are paid), so the
     // native helpers that open the system settings pane and the speed-test page are paid too.
     ("open_network_settings", Paid),

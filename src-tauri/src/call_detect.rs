@@ -67,6 +67,50 @@ pub fn current_call() -> Option<Option<&'static str>> {
     None
 }
 
+/// Whether any app other than OfficeKit holds the microphone right now. Unlike `current_call`, every app counts:
+/// a call, a meeting, a recording or a voice memo. Only identifiers are read; no audio is opened.
+#[cfg(all(target_os = "macos", not(test)))]
+pub fn microphone_in_use() -> bool {
+    let mut buffer = vec![0_u8; 4096];
+    let written =
+        unsafe { officekit_call_input_bundles(buffer.as_mut_ptr().cast(), buffer.len() as i32) };
+    let Ok(written) = usize::try_from(written) else {
+        return false;
+    };
+    let written = written.min(buffer.len() - 1);
+    std::str::from_utf8(&buffer[..written]).is_ok_and(any_other_app)
+}
+
+#[cfg(any(not(target_os = "macos"), test))]
+pub fn microphone_in_use() -> bool {
+    false
+}
+
+/// `bundles` is one bundle id per line. True when one of them is an app other than OfficeKit.
+#[cfg(any(target_os = "macos", test))]
+fn any_other_app(bundles: &str) -> bool {
+    bundles
+        .lines()
+        .map(str::trim)
+        .any(|bundle| !bundle.is_empty() && !is_app(bundle, OWN_BUNDLE))
+}
+
+#[cfg(test)]
+mod microphone_tests {
+    use super::any_other_app;
+
+    #[test]
+    fn any_app_but_officekit_counts_as_the_microphone_in_use() {
+        assert!(any_other_app("us.zoom.xos\n"));
+        assert!(any_other_app("com.apple.VoiceMemos\n"));
+        assert!(any_other_app("com.google.Chrome.helper\n"));
+        assert!(!any_other_app(""));
+        assert!(!any_other_app("  \n"));
+        assert!(!any_other_app("app.officekit.desktop\n"));
+        assert!(!any_other_app("app.officekit.desktop.helper\n"));
+    }
+}
+
 /// A call app must hold the microphone this many seconds to count as the call being recorded.
 const CALL_SEEN_SECONDS: u32 = 5;
 /// And be gone this many before the person is asked, so changing devices or rejoining stays quiet.

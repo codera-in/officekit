@@ -554,7 +554,47 @@ pub fn weather_card(city: Option<&City>, hours: Option<&[(u64, f64, String)]>) -
         None => card("weather", &city.name, "No forecast right now", ""),
     };
     value["ask"] = json!("city");
+    // The city a card was read for, so a reading kept from an earlier city is not shown for a new one.
+    value["latitude"] = json!(city.latitude);
+    value["longitude"] = json!(city.longitude);
     value
+}
+
+/// The Home's reading for the chosen city: the last card, but only when it was read for that same place.
+/// Anything else (no card, another city, no temperature yet) is "waiting".
+pub fn home_reading(card: &Value, city: &City) -> Value {
+    let same_place = card["latitude"].as_f64() == Some(city.latitude)
+        && card["longitude"].as_f64() == Some(city.longitude);
+    match (card["celsius"].as_f64(), card["sky"].as_str()) {
+        (Some(celsius), Some(sky)) if same_place => {
+            json!({"state": "ready", "celsius": celsius, "sky": sky})
+        }
+        _ => json!({"state": "waiting"}),
+    }
+}
+
+/// What the Home opening shows beside its label: the condition symbol and the temperature the Weather widget last
+/// read. It starts a background refresh each time, which the widget's own hourly cache keeps cheap, and says
+/// "waiting" until the first card exists.
+pub fn home_weather_for(app: &tauri::AppHandle, city: Option<City>) -> Value {
+    let Some(city) = city else {
+        return json!({"state": "off"});
+    };
+    let answer = home_reading(&last("weather"), &city);
+    refresh(app, vec!["weather".to_string()], Some(city));
+    answer
+}
+
+/// The Home opening's weather, read from the Weather widget's city and last card.
+#[tauri::command]
+pub fn home_weather(app: tauri::AppHandle) -> Value {
+    use tauri::Manager as _;
+    let city = app
+        .path()
+        .app_data_dir()
+        .ok()
+        .and_then(|folder| load(&folder).city);
+    home_weather_for(&app, city)
 }
 
 struct Forecast {

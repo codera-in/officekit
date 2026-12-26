@@ -26,6 +26,19 @@ pub enum Task {
     Extract,
     /// One summary from the points of every part.
     Condense,
+    /// A short name for the meeting, from its summary.
+    Title,
+}
+
+impl Task {
+    /// The task number the Swift side reads: 0 extract, 1 condense, 2 title.
+    fn code(self) -> i32 {
+        match self {
+            Task::Extract => 0,
+            Task::Condense => 1,
+            Task::Title => 2,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -46,6 +59,8 @@ pub struct Summary {
     /// Parts the model could not read, out of `parts`. The notes say so.
     pub skipped: usize,
     pub parts: usize,
+    /// A short name for the meeting from its points, or empty when the model gave none the points support.
+    pub title: String,
 }
 
 #[derive(Deserialize)]
@@ -65,6 +80,11 @@ struct Extracted {
 #[derive(Deserialize)]
 struct Condensed {
     points: Vec<String>,
+}
+
+#[derive(Deserialize)]
+struct Titled {
+    title: String,
 }
 
 /// One line of a transcript: `[11:42] Others: …`, or plain text.
@@ -282,7 +302,57 @@ pub fn summarize(
     if stop() {
         return Err(NONE);
     }
+    summary.title = title(&summary.points, &mut ask);
+    // The title call can wait up to a minute, so a cancel or the deadline that came during it still wins.
+    if stop() {
+        return Err(NONE);
+    }
     Ok(summary)
+}
+
+/// Words a title may use without appearing in the points: they name the kind of meeting, not what it was about.
+const GENERIC_TITLE_WORDS: [&str; 12] = [
+    "date", "meet", "note", "revi", "call", "upda", "sync", "plan", "stat", "disc", "week", "dail",
+];
+
+/// Whether every content word of a title is in the points. The generic words above are allowed without them.
+fn grounded(text: &str, source: &HashSet<String>) -> bool {
+    let specific: HashSet<String> = keywords(text)
+        .into_iter()
+        .filter(|key| !GENERIC_TITLE_WORDS.contains(&key.as_str()))
+        .collect();
+    !specific.is_empty() && specific.is_subset(source)
+}
+
+/// The longest title shown; a model title longer than this is cut at a word.
+const TITLE_CHARACTERS: usize = 60;
+
+/// A short name for the meeting from its points. Empty when there are no points, the model gives none, or the words
+/// of the name are not in the points: a title the summary does not support is not shown.
+fn title(points: &[String], ask: &mut impl FnMut(Task, &str) -> Option<String>) -> String {
+    if points.is_empty() {
+        return String::new();
+    }
+    let input = points.join("\n");
+    let Some(answer) =
+        ask(Task::Title, &input).and_then(|json| serde_json::from_str::<Titled>(&json).ok())
+    else {
+        return String::new();
+    };
+    let name = sentence(&answer.title.replace(['"', '“', '”'], ""));
+    let name = name.trim_end_matches(|c: char| c.is_ascii_punctuation() || c == '–' || c == '—');
+    let name = if name.chars().count() > TITLE_CHARACTERS {
+        let cut: String = name.chars().take(TITLE_CHARACTERS).collect();
+        cut.rsplit_once(' ')
+            .map_or(cut.clone(), |(head, _)| head.to_string())
+    } else {
+        name.to_string()
+    };
+    if grounded(&name, &keywords(&input)) {
+        name
+    } else {
+        String::new()
+    }
 }
 
 /// Brings the points of a long meeting down to a few. Points the model cannot shorten are shown as they are, spread
@@ -356,7 +426,7 @@ pub fn ask_model(task: Task, input: &str) -> Option<String> {
         officekit_meeting_notes(
             input.as_ptr(),
             input.len() as u64,
-            i32::from(task == Task::Condense),
+            task.code(),
             output.as_mut_ptr(),
             output.len() as u64,
             PART_TIMEOUT.as_millis() as u64,
@@ -614,6 +684,7 @@ mod tests {
                     condensed.push(input.to_string());
                     Some(r#"{"points":["topic1 and topic3","topic99 was invented"]}"#.into())
                 }
+                Task::Title => None,
             },
         )
         .unwrap();
@@ -639,6 +710,113 @@ mod tests {
         assert_eq!(
             (summary.points[0].as_str(), summary.points[9].as_str()),
             ("topic0", "topic18")
+        );
+    }
+
+    const LAUNCH: &str = "[10:21] Others: The launch moves to the second week of May.\n";
+
+    #[test]
+    fn the_meeting_is_named_from_its_points_without_the_full_stop() {
+        let mut asked = Vec::new();
+        let summary = summarize(
+            LAUNCH,
+            "",
+            || false,
+            |task, input| match task {
+                Task::Extract => Some(extracted(&["The launch moves to May"], &[], &[])),
+                Task::Title => {
+                    asked.push(input.to_string());
+                    Some(r#"{"title":"Launch date for May."}"#.into())
+                }
+                Task::Condense => None,
+            },
+        )
+        .unwrap();
+        assert_eq!(summary.title, "Launch date for May");
+        assert_eq!(
+            asked,
+            ["The launch moves to May"],
+            "the name comes from the points"
+        );
+    }
+
+    #[test]
+    fn a_name_the_points_do_not_support_is_not_shown() {
+        let summary = summarize(
+            LAUNCH,
+            "",
+            || false,
+            |task, _| match task {
+                Task::Extract => Some(extracted(&["The launch moves to May"], &[], &[])),
+                Task::Title => Some(r#"{"title":"Budget review for Friday"}"#.into()),
+                Task::Condense => None,
+            },
+        )
+        .unwrap();
+        assert_eq!(summary.title, "");
+    }
+
+    #[test]
+    fn a_name_with_one_word_the_points_do_not_have_is_not_shown() {
+        let summary = summarize(
+            LAUNCH,
+            "",
+            || false,
+            |task, _| match task {
+                Task::Extract => Some(extracted(&["The launch moves to May"], &[], &[])),
+                Task::Title => Some(r#"{"title":"Launch is cancelled"}"#.into()),
+                Task::Condense => None,
+            },
+        )
+        .unwrap();
+        assert_eq!(summary.title, "", "one word in five is not in the points");
+    }
+
+    #[test]
+    fn a_cancel_during_the_title_call_is_not_a_success() {
+        let cancelled = std::cell::Cell::new(false);
+        let result = summarize(
+            LAUNCH,
+            "",
+            || cancelled.get(),
+            |task, _| match task {
+                Task::Extract => Some(extracted(&["The launch moves to May"], &[], &[])),
+                Task::Title => {
+                    cancelled.set(true);
+                    Some(r#"{"title":"Launch date for May"}"#.into())
+                }
+                Task::Condense => None,
+            },
+        );
+        assert!(
+            result.is_err(),
+            "a superseded summary is not returned as done"
+        );
+    }
+
+    #[test]
+    fn a_long_name_is_cut_at_a_word_within_sixty_characters() {
+        let summary = summarize(
+            LAUNCH,
+            "",
+            || false,
+            |task, _| match task {
+                Task::Extract => Some(extracted(&["The launch moves to May"], &[], &[])),
+                Task::Title => Some(format!(r#"{{"title":"{}"}}"#, "Launch ".repeat(20).trim())),
+                Task::Condense => None,
+            },
+        )
+        .unwrap();
+        assert!(
+            summary.title.chars().count() <= TITLE_CHARACTERS,
+            "{}",
+            summary.title
+        );
+        assert!(summary.title.starts_with("Launch Launch"));
+        assert!(
+            summary.title.ends_with("Launch"),
+            "cut at a word: {}",
+            summary.title
         );
     }
 

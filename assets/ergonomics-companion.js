@@ -144,7 +144,10 @@
   let reportedAreas = '';
   function reportHitAreas() {
     try {
-      const rects = [root.querySelector('.ergonomics-bubble'), el('close'), el('character')]
+      // Full screen: the dim takes every click, so the whole window is one area (the card's buttons are inside it).
+      const rects = root.dataset.style === 'full'
+        ? [{x:0, y:0, width:global.innerWidth, height:global.innerHeight}]
+        : [root.querySelector('.ergonomics-bubble'), el('close'), el('character')]
         .filter(node => node && !node.hidden)
         .map(node => node.getBoundingClientRect())
         .filter(box => box.width > 0 && box.height > 0)
@@ -163,6 +166,8 @@
     root.hidden = !prompt;
     el('close').hidden = !prompt;
     root.dataset.corner = next.settings.corner;
+    // full, side or corner, after the microphone rule (the window's size and place follow the same value).
+    root.dataset.style = next.presentation || 'corner';
     root.dataset.kind = prompt?.kind || '';
     if (!prompt || !definitions[prompt.kind]) { root.hidden = true; el('close').hidden = true; token++; image = null; global.cancelAnimationFrame(frameRequest); return; }
     const definition = definitions[prompt.kind];
