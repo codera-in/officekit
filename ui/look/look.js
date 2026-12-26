@@ -50,7 +50,21 @@ const homeFree=()=>`<section class="nl-give"><h2>Free, ready now<a class="link" 
    a sun, and cloud otherwise. */
 /* Settings › General › Home background. Off unless the person picked Weather. */
 function homeWeatherOn(){ try{ return localStorage.getItem('officekit.home.weather')==='on'; }catch(_){ return false; } }
-const HOME_WX={sun:{bg:'oklch(84% .17 95)',ink:'#17171b',label:'Sunny'},cloud:{bg:'oklch(76% .11 230)',ink:'#17171b',label:'Cloudy'},rain:{bg:'oklch(44% .03 250)',ink:'#fff',label:'Rain'},night:{bg:'oklch(30% .08 277)',ink:'#fff',label:'Clear'},fog:{bg:'oklch(84% .01 250)',ink:'#17171b',label:'Fog'}};
+const HOME_WX={sun:{bg:'oklch(84% .17 95)',ink:'#17171b'},cloud:{bg:'oklch(76% .11 230)',ink:'#17171b'},rain:{bg:'oklch(44% .03 250)',ink:'#fff'},night:{bg:'oklch(30% .08 277)',ink:'#fff'},fog:{bg:'oklch(84% .01 250)',ink:'#17171b'}};
+/* The words shown beside the temperature come from the symbol itself, so snow is not called rain and partly cloudy is not called clear. */
+function homeWeatherLabel(sky){
+  const s=String(sky||'');
+  if(s.includes('fog'))return 'Fog';
+  if(s.includes('bolt'))return 'Thunder';
+  if(s.includes('sleet'))return 'Sleet';
+  if(s.includes('snow'))return 'Snow';
+  if(s.includes('drizzle'))return 'Light rain';
+  if(s.includes('rain'))return 'Rain';
+  if(s.includes('stars'))return 'Clear';
+  if(s.includes('moon')||s.includes('cloud.sun'))return 'Partly cloudy';
+  if(s.includes('sun.max'))return 'Sunny';
+  return 'Cloudy';
+}
 function homeWeatherTone(sky){
   const s=String(sky||'');
   if(s.includes('fog'))return 'fog';
@@ -62,8 +76,8 @@ function homeWeatherTone(sky){
 const HOME_WX_GLYPH={sun:'<circle cx="8" cy="8" r="3"/><path d="M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.3 3.3l1.1 1.1M11.6 11.6l1.1 1.1M3.3 12.7l1.1-1.1M11.6 4.4l1.1-1.1"/>',cloud:'<path d="M4.5 12h7a2.5 2.5 0 0 0 0-5 3.5 3.5 0 0 0-6.7 1A2 2 0 0 0 4.5 12z"/>',rain:'<path d="M4.5 10h7a2.5 2.5 0 0 0 0-5 3.5 3.5 0 0 0-6.7 1A2 2 0 0 0 4.5 10z"/><path d="M5 12.5l-.5 2M8 12.5l-.5 2M11 12.5l-.5 2"/>',fog:'<path d="M3 6h10M3 9h10M3 12h10"/>',night:'<path d="M11 3a5 5 0 1 0 2 9 4 4 0 0 1-2-9z"/>'};
 function homeWeatherHTML(wx){
   if(!wx||wx.state!=='ready'||!Number.isFinite(wx.celsius))return {cls:'',style:'',line:''};
-  const tone=homeWeatherTone(wx.sky), t=HOME_WX[tone], temp=Math.round(wx.celsius);
-  return {cls:' wx',style:` style="--wx:${t.bg};--wx-ink:${t.ink}"`,line:`<p class="nl-wx" aria-label="${t.label}, ${temp} degrees"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${HOME_WX_GLYPH[tone]}</svg>${temp}° ${t.label}</p>`};
+  const tone=homeWeatherTone(wx.sky), t=HOME_WX[tone], temp=Math.round(wx.celsius), label=homeWeatherLabel(wx.sky);
+  return {cls:' wx',style:` style="--wx:${t.bg};--wx-ink:${t.ink}"`,line:`<p class="nl-wx" aria-label="${label}, ${temp} degrees"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${HOME_WX_GLYPH[tone]}</svg>${temp}° ${label}</p>`};
 }
 const homeHub=(first,wx)=>{ const w=homeWeatherHTML(wx); return `<section class="nl-hub${w.cls}"${w.style}><div class="nl-wrap"><div class="nl-ask">${w.line}<h1>${first?'You’re in. What’s first?':'What do you want to do?'}</h1><button data-ok-pal>${ico('search')}<span>Try “make smaller”, “loan” or “days between”</span><kbd>⌘K</kbd></button></div>
   <div class="nl-put" id="tray">${fan('sign','photo','chart')}<div><h2>Drop a file anywhere</h2><p>PDFs, photos, recordings, spreadsheets</p><button class="btn" data-act="choose">Choose files…</button></div></div></div></section>`; };
@@ -86,7 +100,8 @@ function homeWeatherFetch(){
     const before=JSON.stringify(st.homeWx||null);
     st.homeWx=w||null;
     if(w&&w.state==='waiting'&&(st.homeWxTries=(st.homeWxTries||0)+1)<12){ st.homeWxAt=0; setTimeout(homeWeatherFetch,5000); }
-    if(JSON.stringify(st.homeWx)!==before&&$('#v-start'))renderStart();
+    // Only Home is redrawn: renderStart clears the Files and tool pages, so a reading that arrives elsewhere is only stored.
+    if(JSON.stringify(st.homeWx)!==before&&st.view==='start')renderStart();
   }).catch(()=>{ st.homeWxBusy=0; });
 }
 function renderStart(){

@@ -325,11 +325,22 @@ fn profiler_percent(value: &Value) -> Option<u64> {
 /// (AirPods report left, right and case levels there; the registry's level is kept for the rest). A device without a
 /// battery is still listed. Names are shown and never logged; addresses and serial numbers are not read.
 fn bluetooth_devices(registry: &[Value], report: Option<&Value>) -> Option<Vec<Value>> {
-    let connected = report
+    let connected: Vec<&Value> = report
         .and_then(|value| value["SPBluetoothDataType"][0]["device_connected"].as_array())
         .into_iter()
-        .flatten();
+        .flatten()
+        .collect();
+    let names: Vec<String> = connected
+        .iter()
+        .filter_map(|device| {
+            let (raw, _) = device.as_object()?.iter().next()?;
+            label(&Value::String(raw.clone()), 40)
+        })
+        .collect();
     let registry_levels = accessories(registry).unwrap_or_default();
+    // A name two devices share cannot say which registry level belongs to which, so neither takes it. Each device keeps
+    // its own profiler readings, and every registry entry no device took is still listed.
+    let mut matched = vec![false; registry_levels.len()];
     let mut found: Vec<Value> = Vec::new();
     for device in connected {
         let Some((raw, details)) = device.as_object().and_then(|map| map.iter().next()) else {
@@ -338,10 +349,23 @@ fn bluetooth_devices(registry: &[Value], report: Option<&Value>) -> Option<Vec<V
         let Some(name) = label(&Value::String(raw.clone()), 40) else {
             continue;
         };
-        let registry_level = registry_levels
-            .iter()
-            .find(|entry| entry["name"] == json!(name))
-            .and_then(|entry| entry["percent"].as_u64());
+        let unambiguous = names.iter().filter(|known| **known == name).count() == 1
+            && registry_levels
+                .iter()
+                .filter(|entry| entry["name"] == json!(name))
+                .count()
+                == 1;
+        let registry_level = if unambiguous {
+            registry_levels
+                .iter()
+                .position(|entry| entry["name"] == json!(name))
+                .and_then(|index| {
+                    matched[index] = true;
+                    registry_levels[index]["percent"].as_u64()
+                })
+        } else {
+            None
+        };
         found.push(json!({
             "name": name,
             "kind": label(&details["device_minorType"], 40).unwrap_or_default(),
@@ -351,9 +375,9 @@ fn bluetooth_devices(registry: &[Value], report: Option<&Value>) -> Option<Vec<V
             "case": profiler_percent(&details["device_batteryLevelCase"]),
         }));
     }
-    // A device the profiler does not list but the registry reports a level for is still shown.
-    for entry in registry_levels {
-        if !found.iter().any(|known| known["name"] == entry["name"]) {
+    // A registry level no profiler device took (not listed by the profiler, or sharing a name) is still shown.
+    for (index, entry) in registry_levels.iter().enumerate() {
+        if !matched[index] {
             found.push(json!({"name": entry["name"], "kind": "", "percent": entry["percent"], "left": null, "right": null, "case": null}));
         }
     }

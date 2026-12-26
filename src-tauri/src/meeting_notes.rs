@@ -303,7 +303,25 @@ pub fn summarize(
         return Err(NONE);
     }
     summary.title = title(&summary.points, &mut ask);
+    // The title call can wait up to a minute, so a cancel or the deadline that came during it still wins.
+    if stop() {
+        return Err(NONE);
+    }
     Ok(summary)
+}
+
+/// Words a title may use without appearing in the points: they name the kind of meeting, not what it was about.
+const GENERIC_TITLE_WORDS: [&str; 12] = [
+    "date", "meet", "note", "revi", "call", "upda", "sync", "plan", "stat", "disc", "week", "dail",
+];
+
+/// Whether every content word of a title is in the points. The generic words above are allowed without them.
+fn grounded(text: &str, source: &HashSet<String>) -> bool {
+    let specific: HashSet<String> = keywords(text)
+        .into_iter()
+        .filter(|key| !GENERIC_TITLE_WORDS.contains(&key.as_str()))
+        .collect();
+    !specific.is_empty() && specific.is_subset(source)
 }
 
 /// The longest title shown; a model title longer than this is cut at a word.
@@ -330,7 +348,7 @@ fn title(points: &[String], ask: &mut impl FnMut(Task, &str) -> Option<String>) 
     } else {
         name.to_string()
     };
-    if supported(&name, &keywords(&input)) {
+    if grounded(&name, &keywords(&input)) {
         name
     } else {
         String::new()
@@ -736,6 +754,44 @@ mod tests {
         )
         .unwrap();
         assert_eq!(summary.title, "");
+    }
+
+    #[test]
+    fn a_name_with_one_word_the_points_do_not_have_is_not_shown() {
+        let summary = summarize(
+            LAUNCH,
+            "",
+            || false,
+            |task, _| match task {
+                Task::Extract => Some(extracted(&["The launch moves to May"], &[], &[])),
+                Task::Title => Some(r#"{"title":"Launch is cancelled"}"#.into()),
+                Task::Condense => None,
+            },
+        )
+        .unwrap();
+        assert_eq!(summary.title, "", "one word in five is not in the points");
+    }
+
+    #[test]
+    fn a_cancel_during_the_title_call_is_not_a_success() {
+        let cancelled = std::cell::Cell::new(false);
+        let result = summarize(
+            LAUNCH,
+            "",
+            || cancelled.get(),
+            |task, _| match task {
+                Task::Extract => Some(extracted(&["The launch moves to May"], &[], &[])),
+                Task::Title => {
+                    cancelled.set(true);
+                    Some(r#"{"title":"Launch date for May"}"#.into())
+                }
+                Task::Condense => None,
+            },
+        );
+        assert!(
+            result.is_err(),
+            "a superseded summary is not returned as done"
+        );
     }
 
     #[test]

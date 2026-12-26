@@ -259,6 +259,36 @@ fn a_device_only_the_registry_reports_is_still_listed() {
 }
 
 #[test]
+fn two_devices_with_one_name_do_not_share_a_registry_level() {
+    let registry = [
+        json!({"DeviceName": "Keyboard", "BatteryPercent": 40}),
+        json!({"DeviceName": "Keyboard", "BatteryPercent": 70}),
+    ];
+    let report = json!({"SPBluetoothDataType": [{"device_connected": [
+        {"Keyboard": {"device_minorType": "Keyboard"}},
+        {"Keyboard": {"device_minorType": "Keyboard"}},
+    ]}]});
+    let found = bluetooth_devices(&registry, Some(&report)).unwrap();
+    // Both devices are listed without a percent they may not have, and both registry levels are still shown.
+    let percents: Vec<&Value> = found.iter().map(|device| &device["percent"]).collect();
+    assert_eq!(
+        percents,
+        [&json!(null), &json!(null), &json!(40), &json!(70)]
+    );
+}
+
+#[test]
+fn a_unique_name_takes_its_registry_level_once() {
+    let registry = [json!({"DeviceName": "Magic Mouse", "BatteryPercent": 18})];
+    let report = json!({"SPBluetoothDataType": [{"device_connected": [
+        {"Magic Mouse": {"device_minorType": "Mouse"}},
+    ]}]});
+    let found = bluetooth_devices(&registry, Some(&report)).unwrap();
+    assert_eq!(found.len(), 1, "matched, not listed twice: {found:?}");
+    assert_eq!(found[0]["percent"], json!(18));
+}
+
+#[test]
 fn accessories_need_a_name_and_a_level() {
     let entries = [
         json!({"Product": " Magic Mouse ", "BatteryPercent": 55}),
