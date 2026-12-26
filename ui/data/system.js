@@ -8,6 +8,8 @@
   const colorAt = k => PALETTE[k % PALETTE.length];
   const num = (v, lo = 0, hi = Infinity) => (typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi ? v : null);
   const text = v => (typeof v === 'string' && v.trim() ? v : null);
+  // A battery level from 0 to 100, or null when the device reports none.
+  const level = v => (Number.isInteger(v) && v >= 0 && v <= 100 ? v : null);
   const round = (v, places) => (v == null ? null : Math.round(v * 10 ** places) / 10 ** places);
   const gib = v => round(num(v) == null ? null : v / GIB, 1);
   // The old System overview's rule (assets/officekit-system-overview.js, cpuTemperature): the mean of matching sensors.
@@ -44,7 +46,9 @@
       temp: { cpu: meanTemp(sensors, /tdie|cpu/i), gpu: meanTemp(sensors, /gpu/i), ssd: meanTemp(sensors, /nand|ssd/i), batt: meanTemp(sensors, /batt/i) },
       gpu: num(m.gpu && m.gpu.utilization_percent, 0, 100),
       uptime: Number.isInteger(m.uptime_seconds) && m.uptime_seconds >= 0 ? m.uptime_seconds : null,
-      bt: (Array.isArray(m.bluetooth) ? m.bluetooth : []).filter(x => x && text(x.name) && Number.isInteger(x.percent) && x.percent >= 0 && x.percent <= 100).map(x => [x.name, x.percent]),
+      // Every connected device: [name, battery or null when macOS reports none, [[part, percent]] for AirPods-style parts].
+      bt: (Array.isArray(m.bluetooth) ? m.bluetooth : []).filter(x => x && text(x.name)).slice(0, 12).map(x => [x.name, level(x.percent),
+        [['Left', x.left], ['Right', x.right], ['Case', x.case]].filter(([, v]) => level(v) != null).map(([label, v]) => [label, level(v)])]),
       procs: apps.filter(a => a && text(a.name) && Number.isInteger(a.pid) && num(a.memory_bytes) != null)
         .sort((x, y) => y.memory_bytes - x.memory_bytes).map((a, k) => [a.name, round(a.memory_bytes / GIB, 2), colorAt(k), a.pid, a.is_killable === true]),
       model: text(i.model_name),

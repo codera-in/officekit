@@ -218,7 +218,7 @@ function paintDash(){
   set('d-gpu',has(M.gpu)?Math.round(M.gpu)+'%':NA);
   set('d-model',esc(M.model||'')); set('d-chip',esc([M.chip,has(M.memGB)?M.memGB+' GB':''].filter(Boolean).join(' · ')));
   show('bt',MB_BT.length>0); set('d-bt',`${MB_BT.length} devices`);
-  set('d-bts',(()=>{ const low=MB_BT.filter(d=>d[1]<=20); return low.length?`<span class="f-low">${esc(low[0][0])} at ${low[0][1]}%</span>`:'All charged'; })());
+  set('d-bts',(()=>{ const low=MB_BT.filter(d=>d[1]!=null&&d[1]<=20); return low.length?`<span class="f-low">${esc(low[0][0])} at ${low[0][1]}%</span>`:'All charged'; })());
   if('free' in M.disk) paintDisk(set);
   const procs=[...M.procs].sort((a,b)=>b[1]-a[1]).slice(0,4);
   set('d-procs',procs.map(p=>`<div class="prow"><span class="ap" style="background:${p[2]}"></span><b>${esc(p[0])}</b><span class="v">${p[1].toFixed(2)} GB</span>${p[4]===false?'<span class="row-act"></span>':`<button class="row-act" data-paid="quit" data-app="${esc(p[0])}"${p[3]?` data-pid="${p[3]}"`:''}>Quit</button>`}</div>`).join(''));

@@ -43,8 +43,16 @@ test('a full macOS sample maps to the prototype\'s units', () => {
   assert.deepEqual(r.temp, { cpu: 48, gpu: 44, ssd: 39, batt: 31 });
   assert.equal(r.gpu, 9.2);
   assert.equal(r.uptime, 273_120);
-  assert.deepEqual(r.bt, [['AirPods Pro', 64], ['Magic Mouse', 18]]);
+  assert.deepEqual(r.bt, [['AirPods Pro', 64, []], ['Magic Mouse', 18, []]]);
   assert.deepEqual([r.model, r.chip, r.memGB, r.os], ['MacBook Pro', 'Apple M3 Pro', 18, '26.2']);
+});
+
+test('every connected device is kept: a device without a battery reads null, AirPods keep their left, right and case', () => {
+  const r = toReadings({ ...METRICS, bluetooth: [
+    { name: 'Cyd k8pro', kind: 'Keyboard', percent: null, left: null, right: null, case: null },
+    { name: 'AirPods Pro', kind: 'Headphones', percent: null, left: 100, right: 90, case: 55 },
+  ] }, INFO, PROCESSES);
+  assert.deepEqual(r.bt, [['Cyd k8pro', null, []], ['AirPods Pro', null, [['Left', 100], ['Right', 90], ['Case', 55]]]]);
 });
 
 test('apps come largest first, in GB, with their pid and the prototype\'s colors', () => {
