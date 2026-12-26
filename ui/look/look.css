@@ -109,6 +109,7 @@
 .nl-hub{background:var(--ind);color:#fff;overflow:hidden}
 /* Weather tint for the Home opening only; the inline --wx and --wx-ink come from homeWeatherHTML in look.js. */
 .nl-hub.wx{background:var(--wx);color:var(--wx-ink)}
+.nl-hub.wx h1,.nl-hub.wx h2,.nl-hub.wx .nl-put p,.nl-hub.wx .nl-put h2{color:var(--wx-ink)}
 .nl-wx{display:inline-flex;align-items:center;gap:6px;margin:0 0 10px;font-size:13px;font-weight:600;min-width:0;overflow-wrap:anywhere}
 .nl-wx svg{width:16px;height:16px;flex:none}
 .nl-hub .nl-wrap{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:32px 56px;align-items:center;min-height:286px;padding-block:8px 26px}
