@@ -316,6 +316,8 @@ if(OfficeKitData.source==='real'){
       // 1.0.190 processMeetingNotes opened "This operation didn't finish" for every notes failure but a licence refusal.
       if(!(res&&res.status===403)&&st.view==='tool'&&st.tool&&st.tool.id==='meeting_notes'&&window.OfficeKitOpError) window.OfficeKitOpError(why);
       return; }
+    // A calendar event keeps its own name; otherwise the notes are named from their summary, with the date.
+    if(summary&&summary.title&&!(A.calendar&&A.calendar.title)) r.title=`${summary.title} · ${new Date().toLocaleDateString()}`;
     r.notes=md; r.stale=false; r.notesState='ready'; if(A.meeting.tone!=='bad') say('meeting','Meeting notes are ready. Review or edit them before sharing.'); notesReady(); card.notesSaved(md); paint();
   }
 
