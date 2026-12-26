@@ -1634,6 +1634,7 @@ class MeetingNotesSummary(BaseModel):
     action_items: List[MeetingNotesItem] = PydanticField(max_length=50)
     skipped: int = PydanticField(ge=0, le=1000)
     parts: int = PydanticField(ge=1, le=1000)
+    title: StrictStr = PydanticField(default="", max_length=120)
 
 class MeetingNotesRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
