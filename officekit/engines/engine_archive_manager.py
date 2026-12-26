@@ -44,6 +44,15 @@ MAX_ARCHIVE_BYTES = 32 * 1024 ** 3
 MAX_UNPACKED_BYTES = 32 * 1024 ** 3
 
 
+def engine_source_folder(os_name, platform_name):
+    """The folder of the pinned 7zip-bin-full package that holds the engine for this system."""
+    if os_name == 'nt':
+        return 'win'
+    if platform_name.startswith('linux'):
+        return 'linux'
+    return 'mac'
+
+
 def engine_path():
     """Resolve only the engine shipped by the app or its pinned build dependency."""
     root = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parents[2]))
@@ -55,7 +64,7 @@ def engine_path():
     arch = platform.machine().lower()
     arch = 'arm64' if arch in {'arm64', 'aarch64'} else 'x64'
     node_root = Path(__file__).resolve().parents[2] / 'node_modules' / '7zip-bin-full'
-    source = node_root / ('win' if os.name == 'nt' else 'mac') / arch
+    source = node_root / engine_source_folder(os.name, sys.platform) / arch
     candidates = [source / name for name in names]
     if all(path.is_file() and not path.is_symlink() for path in candidates) and (os.name == 'nt' or os.access(candidates[0], os.X_OK)):
         return str(candidates[0])

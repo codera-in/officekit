@@ -51,7 +51,10 @@ def recognize(picture):
 
 class RenameScan:
     def __init__(self, items, *, open_file, stopped, progress=lambda _scan: None, namer=FileNamer, recognize_text=recognize, list_folder=os.listdir):
-        self.items = items
+        # Files are taken in name order, not in the order the folder lists them: two files with the same text
+        # get the plain suggested name for the first and a number for the second, and that choice must not depend
+        # on the filesystem (macOS and Linux list folders differently).
+        self.items = sorted(items, key=lambda item: item.name.casefold())
         self.open_file = open_file
         self.stopped = stopped
         self.progress = progress

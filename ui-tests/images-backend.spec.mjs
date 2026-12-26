@@ -112,6 +112,8 @@ test('QR code draws a real code from the developer route and saves qr-code.png',
 });
 
 test('Image to text reads a generated image with text on this Mac', async ({ page }) => {
+  // Apple Vision reads the text, and only macOS has it; the Linux container cannot run this check.
+  test.skip(!!process.env.OFFICEKIT_UI_CONTAINER, 'Image to text needs Apple Vision, which only a Mac has');
   const dir = await realpath(await mkdtemp(join(tmpdir(), 'officekit-ocr-')));
   try {
     makeImages(dir, [['note.png', 1100, 220, 'Invoice 4521 paid']]);

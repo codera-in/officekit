@@ -53,9 +53,23 @@ See [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md).
 You do not need a licence or any backend. Run `OFFICEKIT_DEV_UNLOCK=1 npm run dev` to open every tool in a debug build
 (details in [BUILDING.md](BUILDING.md)). Tests build their own signed test entitlements and need no switch.
 
+## Running the UI tests in Docker
+
+The Playwright UI suite runs in a Linux container, so you do not need a Mac or a local WebKit setup:
+
+```sh
+docker compose -f docker-compose.ui-tests.yml run --rm ui-tests
+```
+
+It builds the UI, checks WebKit, and runs every spec, the same as the UI job in CI. Failure screenshots and traces
+land in `.test-artifacts/ui`. Run one shard with `... run --rm ui-tests sh -c "npm run build:ui && npx playwright test --shard=1/5"`.
+The container is Linux, so checks that depend on macOS (the system keyboard setting, system fonts, Safari's engine)
+still run only in CI.
+
 ## What CI does
 
-Every pull request runs `.github/workflows/ci.yml` on GitHub-hosted macOS with no secrets. A first-time contributor's
+Every pull request runs `.github/workflows/ci.yml` with no secrets. The Rust tests and the UI suite run on
+GitHub-hosted macOS. The UI suite also runs in the Linux container above, as a trial beside the macOS run. A first-time contributor's
 run needs a maintainer's approval. Release signing, notarization and the licensing service are maintained privately
 and are not part of this repository.
 

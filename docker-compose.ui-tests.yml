@@ -1,0 +1,12 @@
+# Runs the Playwright UI suite in a Linux container, the same specs as the CI "UI tests" job.
+# Usage: docker compose -f docker-compose.ui-tests.yml run --rm ui-tests
+# Reports and failure traces land in .test-artifacts/ui on the host.
+services:
+  ui-tests:
+    build:
+      context: .
+      dockerfile: Dockerfile.ui-tests
+    # Full 5-shard run by default; pass a shard to split it, e.g. `run --rm ui-tests npx playwright test --shard=1/5`.
+    volumes:
+      - ./.test-artifacts/ui:/app/.test-artifacts/ui
+    shm_size: "2gb"
