@@ -557,6 +557,34 @@ pub fn weather_card(city: Option<&City>, hours: Option<&[(u64, f64, String)]>) -
     value
 }
 
+/// What the Home opening shows beside its label: the condition symbol and the temperature the Weather widget last
+/// read. It starts a background refresh each time, which the widget's own hourly cache keeps cheap, and says
+/// "waiting" until the first card exists.
+pub fn home_weather_for(app: &tauri::AppHandle, city: Option<City>) -> Value {
+    let Some(city) = city else {
+        return json!({"state": "off"});
+    };
+    let card = last("weather");
+    let answer = match (card["celsius"].as_f64(), card["sky"].as_str()) {
+        (Some(celsius), Some(sky)) => json!({"state": "ready", "celsius": celsius, "sky": sky}),
+        _ => json!({"state": "waiting"}),
+    };
+    refresh(app, vec!["weather".to_string()], Some(city));
+    answer
+}
+
+/// The Home opening's weather, read from the Weather widget's city and last card.
+#[tauri::command]
+pub fn home_weather(app: tauri::AppHandle) -> Value {
+    use tauri::Manager as _;
+    let city = app
+        .path()
+        .app_data_dir()
+        .ok()
+        .and_then(|folder| load(&folder).city);
+    home_weather_for(&app, city)
+}
+
 struct Forecast {
     city: City,
     hours: Vec<(u64, f64, String)>,

@@ -107,6 +107,10 @@
 .nl-body .link{font-weight:500;text-decoration:none;color:var(--accent-ink)}.nl-body .link:hover{text-decoration:underline}
 .nl-body .sechead{margin:0 0 -20px}
 .nl-hub{background:var(--ind);color:#fff;overflow:hidden}
+/* Weather tint for the Home opening only; the inline --wx and --wx-ink come from homeWeatherHTML in look.js. */
+.nl-hub.wx{background:var(--wx);color:var(--wx-ink)}
+.nl-wx{display:inline-flex;align-items:center;gap:6px;margin:0 0 10px;font-size:13px;font-weight:600;min-width:0;overflow-wrap:anywhere}
+.nl-wx svg{width:16px;height:16px;flex:none}
 .nl-hub .nl-wrap{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:32px 56px;align-items:center;min-height:286px;padding-block:8px 26px}
 .nl-ask h1{font-size:46px;line-height:1.05;letter-spacing:-.038em;font-weight:700;text-wrap:balance}
 .nl-ask button{display:flex;align-items:center;gap:12px;width:100%;max-width:640px;height:56px;margin-top:22px;padding:0 18px;border-radius:14px;background:var(--bg);color:var(--ink-3);font-size:18px;cursor:text;transition:transform .2s var(--ease),box-shadow .2s var(--ease)}

@@ -45,8 +45,26 @@ function homeSell(){
     <div class="play" id="play"><div class="ps">${S.map(([n,,a,b],i)=>`<div class="sc" data-sc="${i}"${i===on?'':' hidden'}><div class="ly">${a}<p class="tag">Before (sample)</p></div><div class="ly aft">${b}<p class="tag">After</p></div></div>`).join('')}</div><div class="cut" aria-hidden="true"><span>${ico('chevl')}${ico('chev')}</span><em>Drag to compare</em></div><input type="range" min="0" max="100" value="100" step="0.1" aria-label="Before and after"></div></div></section>`;
 }
 const homeFree=()=>`<section class="nl-give"><h2>Free, ready now<a class="link" data-nav="tools">More free tools</a></h2><div>${NL.free.filter(id=>BYID[id]&&isFree(BYID[id])).map(id=>`<button class="tl" data-tool="${id}">${nlArt(id)}<b>${esc(callOf(BYID[id]))}</b></button>`).join('')}</div></section>`;
-const homeHub=first=>`<section class="nl-hub"><div class="nl-wrap"><div class="nl-ask"><h1>${first?'You’re in. What’s first?':'What do you want to do?'}</h1><button data-ok-pal>${ico('search')}<span>Try “make smaller”, “loan” or “days between”</span><kbd>⌘K</kbd></button></div>
-  <div class="nl-put" id="tray">${fan('sign','photo','chart')}<div><h2>Drop a file anywhere</h2><p>PDFs, photos, recordings, spreadsheets</p><button class="btn" data-act="choose">Choose files…</button></div></div></div></section>`;
+/* Weather for the Home opening (approved mock weather-hero-background, 2026-12-26). The tone comes from the
+   Weather widget's SF Symbol name, so the mapping is the widget's own sky(): a fog, a moon or star, rain or snow,
+   a sun, and cloud otherwise. */
+const HOME_WX={sun:{bg:'oklch(84% .17 95)',ink:'#17171b',label:'Sunny'},cloud:{bg:'oklch(76% .11 230)',ink:'#17171b',label:'Cloudy'},rain:{bg:'oklch(44% .03 250)',ink:'#fff',label:'Rain'},night:{bg:'oklch(30% .08 277)',ink:'#fff',label:'Clear'},fog:{bg:'oklch(84% .01 250)',ink:'#17171b',label:'Fog'}};
+function homeWeatherTone(sky){
+  const s=String(sky||'');
+  if(s.includes('fog'))return 'fog';
+  if(/moon|stars/.test(s))return 'night';
+  if(/rain|drizzle|sleet|snow|bolt/.test(s))return 'rain';
+  if(s.includes('sun.max'))return 'sun';
+  return 'cloud';
+}
+const HOME_WX_GLYPH={sun:'<circle cx="8" cy="8" r="3"/><path d="M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.3 3.3l1.1 1.1M11.6 11.6l1.1 1.1M3.3 12.7l1.1-1.1M11.6 4.4l1.1-1.1"/>',cloud:'<path d="M4.5 12h7a2.5 2.5 0 0 0 0-5 3.5 3.5 0 0 0-6.7 1A2 2 0 0 0 4.5 12z"/>',rain:'<path d="M4.5 10h7a2.5 2.5 0 0 0 0-5 3.5 3.5 0 0 0-6.7 1A2 2 0 0 0 4.5 10z"/><path d="M5 12.5l-.5 2M8 12.5l-.5 2M11 12.5l-.5 2"/>',fog:'<path d="M3 6h10M3 9h10M3 12h10"/>',night:'<path d="M11 3a5 5 0 1 0 2 9 4 4 0 0 1-2-9z"/>'};
+function homeWeatherHTML(wx){
+  if(!wx||wx.state!=='ready'||!Number.isFinite(wx.celsius))return {cls:'',style:'',line:''};
+  const tone=homeWeatherTone(wx.sky), t=HOME_WX[tone], temp=Math.round(wx.celsius);
+  return {cls:' wx',style:` style="--wx:${t.bg};--wx-ink:${t.ink}"`,line:`<p class="nl-wx" aria-label="${t.label}, ${temp} degrees"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${HOME_WX_GLYPH[tone]}</svg>${temp}° ${t.label}</p>`};
+}
+const homeHub=(first,wx)=>{ const w=homeWeatherHTML(wx); return `<section class="nl-hub${w.cls}"${w.style}><div class="nl-wrap"><div class="nl-ask">${w.line}<h1>${first?'You’re in. What’s first?':'What do you want to do?'}</h1><button data-ok-pal>${ico('search')}<span>Try “make smaller”, “loan” or “days between”</span><kbd>⌘K</kbd></button></div>
+  <div class="nl-put" id="tray">${fan('sign','photo','chart')}<div><h2>Drop a file anywhere</h2><p>PDFs, photos, recordings, spreadsheets</p><button class="btn" data-act="choose">Choose files…</button></div></div></div></section>`; };
 const homeBegin=()=>`<section class="nl-begin"><h2>Three things to set up, when you like</h2><div>${[['shield','Allow what you’ll use','Microphone for speech, Screen Recording for screenshots. Skip any of them.','Look at permissions','permissions'],['keyboard','Pick your shortcuts','Open the launcher, clipboard history and window layouts from any app.','Choose shortcuts','launcher'],['mic','Download a speech model','Once. After that, speech to text works offline.','Choose a model','dictation']].map(([i,a,b,c,s])=>`<div>${ico(i)}<b>${a}</b><p>${b}</p><a class="link acc" data-act="gotoset" data-s="${s}">${c}</a></div>`).join('')}</div></section>`;
 function homeLow(first){
   const pick=homePick(), favs=st.favs.filter(id=>BYID[id]), sug=HOME_SUGGEST.filter(id=>BYID[id]);
@@ -54,9 +72,24 @@ function homeLow(first){
     ${favs.length?`<section class="nl-favs"><h2>Favorites<a class="link" data-nav-fav>All ${favs.length>6?favs.length+' ':''}favorites</a></h2><div>${favs.slice(0,6).map(id=>nlRow(id)).join('')}</div></section>`
     :sug.length?`<section class="nl-favs sug"><h2>Star a few, and they stay here</h2><div>${sug.map(id=>nlRow(id,true)).join('')}</div></section>`:''}</div>`;
 }
+/* Asks the app for the Weather widget's last reading: at most once a minute, and again every 5 s while it is still
+   waiting for its first card (12 tries at most, so a Mac without a forecast stops asking). */
+function homeWeatherFetch(){
+  const invoke=window.__TAURI__&&window.__TAURI__.core&&window.__TAURI__.core.invoke;
+  if(!invoke||st.homeWxBusy||Date.now()-(st.homeWxAt||0)<60000)return;
+  st.homeWxBusy=1; st.homeWxAt=Date.now();
+  Promise.resolve().then(()=>invoke('home_weather',{})).then(w=>{
+    st.homeWxBusy=0;
+    const before=JSON.stringify(st.homeWx||null);
+    st.homeWx=w||null;
+    if(w&&w.state==='waiting'&&(st.homeWxTries=(st.homeWxTries||0)+1)<12){ st.homeWxAt=0; setTimeout(homeWeatherFetch,5000); }
+    if(JSON.stringify(st.homeWx)!==before&&$('#v-start'))renderStart();
+  }).catch(()=>{ st.homeWxBusy=0; });
+}
 function renderStart(){
   const v=$('#v-start'), free=!unlocked()&&st.lic!=='checking', first=st.homeNew=!!st.homeNew||homeNew();
-  const top=free?homeSell():homeHub(first), low=`${free?homeFree():homeTiles()+homeLow(first)}${macDash()}`;
+  if(!free)homeWeatherFetch();
+  const top=free?homeSell():homeHub(first,st.homeWx), low=`${free?homeFree():homeTiles()+homeLow(first)}${macDash()}`;
   /* The opening stays as it is while only the lists under it change, so the sample keeps its place under the hand. */
   let a=$('.nl-top',v), b=$('.nl-body',v);
   if(!a){ v.innerHTML='<div class="nl-top"></div><div class="nl-body"></div>'; [a,b]=v.children; }
