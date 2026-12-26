@@ -168,6 +168,8 @@ Object.assign(SET,{
     ['When not to remind me',[['tg','Quiet hours',`From ${isel('Quiet hours start',HALF,clock12,1320)} to ${isel('Quiet hours end',HALF,clock12,480)}`,true],
       ['fixed','When I’m away','Reminders wait until you use the keyboard or pointer again, and start over after the Mac sleeps','Always']]],
     ['Companion',[['corner','Where it appears','Bottom-right corner of the screen',3],
+      ['rstyle','Reminder style','Full screen covers the display; side panel and corner card leave it usable',0],
+      ['micuse','While the microphone is in use','A call, meeting or recording: a full screen would cover it',0],
       ['tg','Reduce motion','A still image instead of animation · also on when macOS Reduce motion is on',false]]]]}
 });
 
