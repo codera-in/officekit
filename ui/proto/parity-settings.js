@@ -40,7 +40,8 @@ Object.assign(SET,{
   general:{t:'General',g:'OfficeKit',cards:[
     ['Startup',[['tg','Open at login','So shortcuts and the menu-bar items are always ready',true],['tg','Restart after a crash','If OfficeKit closes unexpectedly, open it again. Quitting normally does not restart it.',false]]],
     ['Appearance',[['seg','Theme','Also in the ? menu',[['Light','data-ht="light"'],['Dark','data-ht="dark"'],['Follow macOS','data-ht="auto"']],'theme'],
-      ['glass','Glass','How see-through this window and the small windows that float over your apps are. If macOS is set to reduce transparency, they stay solid.',0]]],
+      ['glass','Glass','How see-through this window and the small windows that float over your apps are. If macOS is set to reduce transparency, they stay solid.',0],
+      ['seg','Home background','Weather tints the Home opening with the forecast and shows the temperature beside its heading. It needs a city in the Weather widget. Off keeps the Home one colour.',[['Off','data-sv="off"'],['Weather','data-sv="weather"']],'homeweather']]],
     ['Finder',[['tg','Open in OfficeKit','Adds it to Finder’s right-click menu, under Quick Actions and Services',false]]],
     ['License',[['lic']]],
     ['Setup',[['setup']]]]},

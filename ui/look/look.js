@@ -48,6 +48,8 @@ const homeFree=()=>`<section class="nl-give"><h2>Free, ready now<a class="link" 
 /* Weather for the Home opening (approved mock weather-hero-background, 2026-12-26). The tone comes from the
    Weather widget's SF Symbol name, so the mapping is the widget's own sky(): a fog, a moon or star, rain or snow,
    a sun, and cloud otherwise. */
+/* Settings › General › Home background. Off unless the person picked Weather. */
+function homeWeatherOn(){ try{ return localStorage.getItem('officekit.home.weather')==='on'; }catch(_){ return false; } }
 const HOME_WX={sun:{bg:'oklch(84% .17 95)',ink:'#17171b',label:'Sunny'},cloud:{bg:'oklch(76% .11 230)',ink:'#17171b',label:'Cloudy'},rain:{bg:'oklch(44% .03 250)',ink:'#fff',label:'Rain'},night:{bg:'oklch(30% .08 277)',ink:'#fff',label:'Clear'},fog:{bg:'oklch(84% .01 250)',ink:'#17171b',label:'Fog'}};
 function homeWeatherTone(sky){
   const s=String(sky||'');
@@ -76,6 +78,7 @@ function homeLow(first){
    waiting for its first card (12 tries at most, so a Mac without a forecast stops asking). */
 function homeWeatherFetch(){
   const invoke=window.__TAURI__&&window.__TAURI__.core&&window.__TAURI__.core.invoke;
+  if(!homeWeatherOn()){ st.homeWx=null; return; }
   if(!invoke||st.homeWxBusy||Date.now()-(st.homeWxAt||0)<60000)return;
   st.homeWxBusy=1; st.homeWxAt=Date.now();
   Promise.resolve().then(()=>invoke('home_weather',{})).then(w=>{

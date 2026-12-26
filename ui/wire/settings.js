@@ -534,6 +534,8 @@ if(OfficeKitData.source==='real'){
       const [k,l]=r, locked=!unlocked();
       if(k==='tg'&&l==='Open at login') return locked?unread(r,LOCKED_LINE):ds()?R.tg(r,ds().openAtLogin,'desk.openAtLogin'):'';
       if(k==='tg'&&l==='Restart after a crash') return locked?unread(r,LOCKED_LINE):SR.crash===null||SR.crash===undefined?'':R.tg(r,SR.crash,'gen.crash',SR.crashErr?`<span class="ps-warn">${esc(SR.crashErr)}</span>`:undefined);
+      // Off by default: the Home opening stays one colour until the person picks Weather (officekit.home.weather).
+      if(k==='seg'&&l==='Home background') return R.seg(r,[['off','Off'],['weather','Weather']],homeWeatherOn()?1:0,'gen.home_weather');
       if(k==='seg'&&l==='Theme'){ const pref=themePref(); return srow0(['seg',l,r[2],THEMES.map(([v,n])=>[n,`data-ht="${v==='system'?'auto':v}"`]),Math.max(0,THEMES.findIndex(t=>t[0]===pref))]); }
       // Glass shows only where the shell keeps a level (macOS), as in 1.0.190.
       // The window itself may not be at the saved level (macOS reducing transparency, or no glass): the row says so.
@@ -712,6 +714,7 @@ if(OfficeKitData.source==='real'){
     if(key==='desk.openAtLogin'){ saveDesk(sec,{openAtLogin:!(ds()&&ds().openAtLogin)}); return; }
     if(key==='gen.finder'){ try{ await f('finder_open_in_set',{enabled:!SR.finder}); say(sec,''); }catch(e){ say(sec,errText(e,'That change could not be saved.'),true); } SR.finder=await call('finder_open_in_status'); redraw(sec); return; }
     if(key==='gen.crash'){ SR.crashErr=''; try{ await f('crash_restart_set',{enabled:!SR.crash}); }catch(e){ SR.crashErr=errText(e,'Could not change this. Nothing was changed.'); } SR.crash=await call('crash_restart_status'); redraw(sec); return; }
+    if(key==='gen.home_weather'){ try{ localStorage.setItem('officekit.home.weather',el.dataset.sv==='weather'?'on':'off'); }catch(_){} redraw(sec); return; }
     if(key==='gen.glass'){ const v=el.dataset.sv; if(!SR.saved||SR.saved.glass===v) return; const saved=await SU.saveSettings({glass:v});
       if(saved&&typeof saved==='object'){ SR.saved=saved; say(sec,''); await OfficeKitWindowGlass.refresh(); } else say(sec,'Glass could not be changed. Try again.',true); redraw(sec); return; }
     if(key==='desk.filters.reset'){ saveDesk(sec,{launcherFilters:{}}); return; }
