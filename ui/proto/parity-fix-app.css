@@ -74,7 +74,7 @@
 .ok-steps li.bad{color:var(--bad)}
 .ok-steps li svg{width:15px;height:15px}
 .ok-steps li.done svg{color:var(--ok)}
-.ok-steps li>small,.ok-steps li>.prog{grid-column:2;margin:0}
+.ok-steps li>small,.ok-steps li>.prog,.ok-steps li>p{grid-column:2;margin:0}
 .ok-sd{width:8px;height:8px;border-radius:50%;background:var(--line-2);justify-self:center}
 .ok-steps li.run .ok-sd{background:var(--accent)}
 /* feedback, error and crash dialogs */

@@ -68,6 +68,11 @@ test('an update found at launch lights the ? dot and the notice; Update… downl
   await expect(sheet(page).locator('h2')).toHaveText('Installing OfficeKit 9.9.9');
   await expect(sheet(page).locator('.ok-steps li')).toHaveCount(4);
   await expect(sheet(page).locator('[role="progressbar"]')).toHaveAttribute('aria-valuenow', '50');
+  // The copy line sits under the bar in the text column, not in the 18px icon column (it wrapped one word per line).
+  const bar = await sheet(page).locator('[role="progressbar"]').boundingBox();
+  const copyLine = await sheet(page).locator('.ok-steps li p').boundingBox();
+  expect(Math.abs(copyLine.x - bar.x)).toBeLessThan(1);
+  expect(copyLine.width).toBeGreaterThan(100);
   expect(await calls(page, 'update_install_and_restart')).toEqual([{ fallback: false }]);
   expect(api.filter(x => x === 'check-update').length).toBe(1);
   expect(problems).toEqual([]);
