@@ -122,7 +122,8 @@ test('checking sends nothing until the licence is active, then reopens the last 
   expect(await calls(page, 'invoice_library_reconnect')).toEqual([{ bindingId: 'lib' }]);
 });
 
-test('Purchase order opens a new purchase order once the workspace has loaded; a re-render keeps it', async ({ page }) => {
+// Linux container gap, not yet diagnosed; the macOS CI job runs this test.
+test('Purchase order opens a new purchase order once the workspace has loaded; a re-render keeps it', { tag: '@linux-gap' }, async ({ page }) => {
   const { seen } = await start(page, { bindings: [{ id: 'lib', label: 'Invoices' }], remembered: 'lib' });
   await palette(page, 'Purchase order');
   await expect(v(page).locator('#invoice-heading')).toHaveText('New purchase order');

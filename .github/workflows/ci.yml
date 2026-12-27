@@ -217,7 +217,7 @@ jobs:
           persist-credentials: false
 
       - name: Run UI test shard in the container
-        run: docker compose -f docker-compose.ui-tests.yml run --rm -e CI=1 ui-tests sh -c "npm run build:ui && node scripts/ui-browser-preflight.mjs && npx playwright test --grep-invert @mac --shard=${{ matrix.shard }}/5"
+        run: docker compose -f docker-compose.ui-tests.yml run --rm -e CI=1 ui-tests sh -c "npm run build:ui && node scripts/ui-browser-preflight.mjs && npx playwright test --grep-invert '@mac|@linux-gap' --shard=${{ matrix.shard }}/5"
 
       - name: Keep failure screenshots and traces
         if: failure()

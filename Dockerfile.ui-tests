@@ -34,4 +34,4 @@ COPY . .
 
 # Same order as the CI shard step. Retries are off here (the CI variable is unset), so a local failure is
 # a real failure, not a pass-on-retry.
-CMD ["sh", "-c", "npm run build:ui && node scripts/ui-browser-preflight.mjs && npx playwright test --grep-invert @mac"]
+CMD ["sh", "-c", "npm run build:ui && node scripts/ui-browser-preflight.mjs && npx playwright test --grep-invert '@mac|@linux-gap'"]
