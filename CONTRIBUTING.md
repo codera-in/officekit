@@ -63,8 +63,8 @@ docker compose -f docker-compose.ui-tests.yml run --rm ui-tests
 
 It builds the UI, checks WebKit, and runs every spec, the same as the UI job in CI. Failure screenshots and traces
 land in `.test-artifacts/ui`. Run one shard with `... run --rm ui-tests sh -c "npm run build:ui && npx playwright test --shard=1/5"`.
-The container is Linux, so checks that depend on macOS (the system keyboard setting, system fonts, Safari's engine)
-still run only in CI.
+The container is Linux, so it skips the checks tagged `@mac` (they need the system keyboard setting, system fonts,
+Apple Vision or Safari's engine). Those run only in the macOS CI job. The container command uses `--grep-invert @mac`.
 
 ## What CI does
 
