@@ -23,6 +23,15 @@
 - Linear: <issue id — ticket updated with root cause + prevention>
 -->
 
+### P-291 — Tests that accepted a wrong answer: a later rule, a bar running ahead, an older frame's callback
+- Date: 2026-12-29 · Feature: weather-bar-storage-progress (PR #129) · Caught in: review (CodeRabbit, after the board signed off)
+- Missed by: se-senior-engineer and the review board · Caught by: CodeRabbit (three minor threads on #129)
+- What happened: the Reduce motion test searched all CSS after the block, so a matching rule later in the file passed it. The Storage test asked only that the delay had grown, so a bar that ran twice as fast passed. The no-fade step let an earlier change's frames restore the fade during a newer change; no test overlapped two changes.
+- Root cause (retro): tests. Each checked that the right value appeared, not that it was the only value that could pass: no bound on where the match came from, no comparison with the elapsed time, no overlapping calls.
+- Prevention: a source pin is cut to its own block; a motion test compares the animation's position with the clock (`Animation.currentTime` against `performance.now()`); a delayed callback that undoes a state change is tied to the change that scheduled it (a turn counter) and tested with two changes overlapping.
+- Test: `tests/work-card-motion.test.mjs` (Reduce motion block only), `ui-tests/storage-real.spec.mjs:232` (position against the clock, within 400 ms), `tests/home-weather.test.mjs` "when the tint changes…" (two overlapping changes; red on the code before the turn counter).
+- Linear: none.
+
 ### P-290 — The working card's bar started over on every redraw (recurred)
 - Date: 2026-12-29 · Feature: weather-bar-storage-progress (PR #129) · Caught in: production (owner: "the progress is always getting restarted … I think that is recurring again")
 - Missed by: se-senior-engineer (earlier fix) · Caught by: owner; round-1 review then found the reduced-motion copy (se-ux-reviewer UX-1, MAJOR)

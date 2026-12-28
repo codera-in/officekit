@@ -103,6 +103,15 @@ test('when the tint changes the bar skips its fade for two frames, so it changes
     assert.equal(frames.length, 0, 'same tint again: nothing changed, the fade stays');
     homeBarTint(null);
     assert.equal(bar.style.transition, 'none', 'the reading went: no fade');
+    frames.splice(0).forEach(fn => fn()); frames.splice(0).forEach(fn => fn());
+    // Two changes a frame apart: the first one's frames end while the second is still in its two frames.
+    homeBarTint(sunny);
+    frames.shift()();
+    homeBarTint({ state: 'ready', celsius: 5, sky: 'cloud.rain.fill' });
+    frames.shift()(); // the first change's second frame
+    assert.equal(bar.style.transition, 'none', 'an earlier change does not bring the fade back during a newer one');
+    frames.shift()(); frames.shift()();
+    assert.equal(bar.style.transition, '', 'the newer change brings it back after its own two frames');
   } finally { delete globalThis.requestAnimationFrame; win = null; }
 });
 

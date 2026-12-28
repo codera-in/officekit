@@ -14,8 +14,14 @@ test('the moving bar and the ring start at the elapsed time the card carries', (
 });
 
 test('with Reduce motion on, the pulse that replaces the bar keeps going across a redraw too', () => {
-  const reduced = css.slice(css.indexOf('@media (prefers-reduced-motion:reduce){.wk{'));
-  assert.match(reduced, /\.wk\.ind \.wk-bar i[^{]*\{[^}]*animation:wk-pulse 2\.4s ease-in-out var\(--wk-at,0ms\) infinite/);
+  // Only that block counts: a matching rule after it must not satisfy this (CodeRabbit on #129).
+  const at = css.indexOf('@media (prefers-reduced-motion:reduce){.wk{');
+  assert.ok(at >= 0, 'the working card has a Reduce motion block');
+  let depth = 0, end = at;
+  for (let i = css.indexOf('{', at); i < css.length; i++) { depth += css[i] === '{' ? 1 : css[i] === '}' ? -1 : 0; if (!depth) { end = i + 1; break; } }
+  const reduced = css.slice(at, end);
+  assert.ok(reduced.endsWith('}}') && !reduced.slice(1).includes('@media'), 'just the one block');
+  assert.match(reduced,/\.wk\.ind \.wk-bar i[^{]*\{[^}]*animation:wk-pulse 2\.4s ease-in-out var\(--wk-at,0ms\) infinite/);
 });
 
 test('the card sets that time from when the work started, as a negative delay, on every draw', () => {

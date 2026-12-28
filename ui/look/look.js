@@ -88,7 +88,9 @@ function homeBarTint(wx){
   const on=homeWeatherShown(wx), t=on?HOME_WX[homeWeatherTone(wx.sky)]:null, key=t?t.bg:'';
   // The banner changes colour at once, so when the reading arrives, changes or goes the bar does too (no fade).
   const bar=win.querySelector&&win.querySelector('.tbar');
-  if(bar&&(win.dataset.wx||'')!==key&&typeof requestAnimationFrame==='function'){ bar.style.transition='none'; requestAnimationFrame(()=>requestAnimationFrame(()=>{ bar.style.transition=''; })); }
+  // Only the latest change brings the fade back: an earlier one's frames must not end a newer one's (CodeRabbit on #129).
+  if(bar&&(win.dataset.wx||'')!==key&&typeof requestAnimationFrame==='function'){ const turn=bar._wxTurn=(bar._wxTurn||0)+1; bar.style.transition='none';
+    requestAnimationFrame(()=>requestAnimationFrame(()=>{ if(bar._wxTurn===turn) bar.style.transition=''; })); }
   win.dataset.wx=key;
   win.classList.toggle('wx-on',on);
   if(t){ win.style.setProperty('--wx',t.bg); win.style.setProperty('--wx-ink',t.ink); }
