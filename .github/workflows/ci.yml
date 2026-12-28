@@ -140,8 +140,10 @@ jobs:
     # whole suite in 5 macOS shards; with the verify job that asked for 6 macOS machines at once, the account got
     # about 3, and the shards left queued were cancelled with no runner (runs 52228623469, 52272114781,
     # 52325204089). So no run passed, `record` never ran, and the signed build repeated every test.
+    # On the Intel pool: the arm64 pool left this job with no runner even when it was the only macOS job asked
+    # for (run 52350393214, attempt 2). WebKit, Python and Apple Vision need no Apple silicon.
     name: UI tests on macOS (@mac and @linux-gap)
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     timeout-minutes: 60
     env:
       PYTHONUTF8: '1'
