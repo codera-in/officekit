@@ -224,14 +224,24 @@ test('with no earlier check one starts on open; cache folders can be freed early
   await expect(v(page).locator('#storage-early')).toContainText('of caches can be freed right now.');
   await expect(v(page)).toContainText('Appear when the check finishes');
   await expect(v(page).locator('#storage-meta')).toContainText('Checking the rest of the disk…');
-  // The card is drawn again on every poll; its moving bar starts at the check's elapsed time, not from the left.
-  const barDelay = () => v(page).locator('.wk.ind .wk-bar i').evaluate(n => parseFloat(getComputedStyle(n).animationDelay) * (getComputedStyle(n).animationDelay.endsWith('ms') ? 1 : 1000));
-  const first = await barDelay();
-  expect(first).toBeLessThan(0);
-  await expect.poll(barDelay, { timeout: 5000 }).toBeLessThan(first - 500);
   await expect(page.locator('#b-act')).toHaveText('Free 1.2 GB');
   expect(await calls(page, 'storage_scan_start')).toHaveLength(1);
   expect(hits.some(h => h.path === '/api/storage-scans/scan-1?candidates=safe')).toBe(true);
+});
+
+test('while the check runs, its card is drawn on every poll and the moving bar carries on instead of starting over', async ({ page }) => {
+  let polls = 0;
+  await start(page, { native: { storage_scan_start: scan(null, { state: 'running', progress: 0, safeReady: false, phase: 'caches', checkedAt: null }) },
+    routes: { '/api/storage-scans/scan-1**': () => (++polls, scan(null, { state: 'running', progress: 0, safeReady: false, phase: 'caches', checkedAt: null })) } });
+  await open(page, 'storage_analyzer');
+  const bar = v(page).locator('.wk.ind .wk-bar i');
+  await expect(v(page).locator('.wk-t')).toHaveText('Checking this Mac');
+  const delay = () => bar.evaluate(n => { const d = getComputedStyle(n).animationDelay; return parseFloat(d) * (d.endsWith('ms') ? 1 : 1000); });
+  const first = await delay();
+  expect(first).toBeLessThan(0);
+  await expect.poll(() => polls, { timeout: 10000 }).toBeGreaterThan(polls + 1);
+  // Redrawn since, and the delay has grown with the time that passed: the bar did not go back to its start.
+  await expect.poll(delay, { timeout: 10000 }).toBeLessThan(first - 500);
 });
 
 test('Find duplicate files opens on its group: one copy always kept, the keep rule and Keep this change it', async ({ page }) => {
