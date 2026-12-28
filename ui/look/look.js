@@ -95,19 +95,22 @@ function homeWeatherFetch(){
   if(!homeWeatherOn()){ st.homeWx=null; return; }
   if(!invoke||st.homeWxBusy||Date.now()-(st.homeWxAt||0)<60000)return;
   st.homeWxBusy=1; st.homeWxAt=Date.now();
+  // A reply that was asked for during an earlier visit to Home (the city may have changed since) is dropped.
+  const visit=st.homeWxVisit||0;
   Promise.resolve().then(()=>invoke('home_weather',{})).then(w=>{
+    if(visit!==(st.homeWxVisit||0))return;
     st.homeWxBusy=0;
     const before=JSON.stringify(st.homeWx||null);
     st.homeWx=w||null;
     if(w&&w.state==='waiting'&&(st.homeWxTries=(st.homeWxTries||0)+1)<12){ st.homeWxAt=0; setTimeout(homeWeatherFetch,5000); }
     // Only Home is redrawn: renderStart clears the Files and tool pages, so a reading that arrives elsewhere is only stored.
     if(JSON.stringify(st.homeWx)!==before&&st.view==='start')renderStart();
-  }).catch(()=>{ st.homeWxBusy=0; });
+  }).catch(()=>{ if(visit===(st.homeWxVisit||0)) st.homeWxBusy=0; });
 }
 /* Coming back to Home from another page asks for the reading again, and drops the one kept from before: a city
    changed in the meantime must not show its old temperature and tint for the rest of the minute. Until the new
    reading arrives, the hero is drawn without the tint. */
-const show_wx=show; show=function(view){ const from=st.view; show_wx(view); if(view==='start'&&from!==view){ st.homeWxAt=0; st.homeWx=null; } };
+const show_wx=show; show=function(view){ const from=st.view; show_wx(view); if(view==='start'&&from!==view){ st.homeWxVisit=(st.homeWxVisit||0)+1; st.homeWxBusy=0; st.homeWxAt=0; st.homeWx=null; } };
 function renderStart(){
   const v=$('#v-start'), free=!unlocked()&&st.lic!=='checking', first=st.homeNew=!!st.homeNew||homeNew();
   if(!free)homeWeatherFetch();

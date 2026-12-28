@@ -29,7 +29,10 @@
       const rates = text.replace(/[↑↓]/g, '').split(' ');
       return { text, value: Math.min(100, Math.round(rates.reduce((sum, r) => sum + kilobytes(r), 0) / 24)), lines: rates.map((r, i) => `${'↑↓'[i]} ${r}${r === '—' ? '' : '/s'}`) };
     }
-    return { text, value: /[%°]$/.test(text) ? parseFloat(text) || 0 : 0 };
+    const reading = /[%°]$/.test(text);
+    // A Bluetooth item with no battery reading has no level at all: null, not an empty battery.
+    if (drawer.id === 'bluetooth' && !reading) return { text, value: null };
+    return { text, value: reading ? parseFloat(text) || 0 : 0 };
   }
 
   // ── The faces ── each item is its own small thing with a face: the outline fills with the reading, the face and the
@@ -44,7 +47,8 @@
   function mood(id, r) {
     if (!r.text || r.text === '—' || (id === 'net' && !(Math.max(0, ...rates(r)) >= 1))) return 'sleep';
     if (id === 'net') return 'calm';
-    if (id === 'bluetooth') return r.value <= 10 ? 'max' : r.value <= 35 ? 'low' : 'calm';
+    // No reading is neutral and grey, never the depleted red face.
+    if (id === 'bluetooth') return r.value === null ? 'sleep' : r.value <= 10 ? 'max' : r.value <= 35 ? 'low' : 'calm';
     const [busy, limit] = BUSY[id];
     return r.value >= limit ? 'max' : r.value >= busy ? (id === 'ssd' ? 'low' : 'busy') : 'calm';
   }

@@ -581,9 +581,15 @@ function officekitBuildDrawers(data, applications, { groupApplications = false }
       ...(devices.length ? [{ id: 'bluetooth', bar: lowest === null ? 'BT' : `BT ${lowest}%`, heading: 'Bluetooth', big: '', sub: 'Connected devices', settings: 'bluetooth',
         head: { aside: 'Connected devices' },
         details: devices.slice(0, 8).map(device => {
+          // Every level the device reports, labelled (AirPods: left, right and case). The menu-bar minimum still leaves out the case.
+          const shown = [];
+          if (Number.isFinite(device.percent)) shown.push(`${device.percent}%`);
+          if (Number.isFinite(device.left)) shown.push(`Left ${device.left}%`);
+          if (Number.isFinite(device.right)) shown.push(`Right ${device.right}%`);
+          if (Number.isFinite(device.case)) shown.push(`Case ${device.case}%`);
           const levels = deviceLevels(device);
           const low = levels.length ? Math.min(...levels) : null;
-          return { label: device.name, value: low === null ? 'Connected' : `${low}%`, tone: low === null ? 'teal' : low <= 20 ? 'red' : low <= 40 ? 'orange' : 'teal' };
+          return { label: device.name, value: shown.length ? shown.join(' · ') : 'Connected', tone: low === null ? 'teal' : low <= 20 ? 'red' : low <= 40 ? 'orange' : 'teal' };
         }) }] : []),
     ],
   };

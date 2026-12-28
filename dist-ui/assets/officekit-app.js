@@ -1068,7 +1068,10 @@
       const rates = text.replace(/[↑↓]/g, '').split(' ');
       return { text, value: Math.min(100, Math.round(rates.reduce((sum, r) => sum + kilobytes(r), 0) / 24)), lines: rates.map((r, i) => `${'↑↓'[i]} ${r}${r === '—' ? '' : '/s'}`) };
     }
-    return { text, value: /[%°]$/.test(text) ? parseFloat(text) || 0 : 0 };
+    const reading = /[%°]$/.test(text);
+    // A Bluetooth item with no battery reading has no level at all: null, not an empty battery.
+    if (drawer.id === 'bluetooth' && !reading) return { text, value: null };
+    return { text, value: reading ? parseFloat(text) || 0 : 0 };
   }
 
   // ── The faces ── each item is its own small thing with a face: the outline fills with the reading, the face and the
@@ -1083,7 +1086,8 @@
   function mood(id, r) {
     if (!r.text || r.text === '—' || (id === 'net' && !(Math.max(0, ...rates(r)) >= 1))) return 'sleep';
     if (id === 'net') return 'calm';
-    if (id === 'bluetooth') return r.value <= 10 ? 'max' : r.value <= 35 ? 'low' : 'calm';
+    // No reading is neutral and grey, never the depleted red face.
+    if (id === 'bluetooth') return r.value === null ? 'sleep' : r.value <= 10 ? 'max' : r.value <= 35 ? 'low' : 'calm';
     const [busy, limit] = BUSY[id];
     return r.value >= limit ? 'max' : r.value >= busy ? (id === 'ssd' ? 'low' : 'busy') : 'calm';
   }
@@ -4365,9 +4369,15 @@ function officekitBuildDrawers(data, applications, { groupApplications = false }
       ...(devices.length ? [{ id: 'bluetooth', bar: lowest === null ? 'BT' : `BT ${lowest}%`, heading: 'Bluetooth', big: '', sub: 'Connected devices', settings: 'bluetooth',
         head: { aside: 'Connected devices' },
         details: devices.slice(0, 8).map(device => {
+          // Every level the device reports, labelled (AirPods: left, right and case). The menu-bar minimum still leaves out the case.
+          const shown = [];
+          if (Number.isFinite(device.percent)) shown.push(`${device.percent}%`);
+          if (Number.isFinite(device.left)) shown.push(`Left ${device.left}%`);
+          if (Number.isFinite(device.right)) shown.push(`Right ${device.right}%`);
+          if (Number.isFinite(device.case)) shown.push(`Case ${device.case}%`);
           const levels = deviceLevels(device);
           const low = levels.length ? Math.min(...levels) : null;
-          return { label: device.name, value: low === null ? 'Connected' : `${low}%`, tone: low === null ? 'teal' : low <= 20 ? 'red' : low <= 40 ? 'orange' : 'teal' };
+          return { label: device.name, value: shown.length ? shown.join(' · ') : 'Connected', tone: low === null ? 'teal' : low <= 20 ? 'red' : low <= 40 ? 'orange' : 'teal' };
         }) }] : []),
     ],
   };
@@ -45014,19 +45024,22 @@ function homeWeatherFetch(){
   if(!homeWeatherOn()){ st.homeWx=null; return; }
   if(!invoke||st.homeWxBusy||Date.now()-(st.homeWxAt||0)<60000)return;
   st.homeWxBusy=1; st.homeWxAt=Date.now();
+  // A reply that was asked for during an earlier visit to Home (the city may have changed since) is dropped.
+  const visit=st.homeWxVisit||0;
   Promise.resolve().then(()=>invoke('home_weather',{})).then(w=>{
+    if(visit!==(st.homeWxVisit||0))return;
     st.homeWxBusy=0;
     const before=JSON.stringify(st.homeWx||null);
     st.homeWx=w||null;
     if(w&&w.state==='waiting'&&(st.homeWxTries=(st.homeWxTries||0)+1)<12){ st.homeWxAt=0; setTimeout(homeWeatherFetch,5000); }
     // Only Home is redrawn: renderStart clears the Files and tool pages, so a reading that arrives elsewhere is only stored.
     if(JSON.stringify(st.homeWx)!==before&&st.view==='start')renderStart();
-  }).catch(()=>{ st.homeWxBusy=0; });
+  }).catch(()=>{ if(visit===(st.homeWxVisit||0)) st.homeWxBusy=0; });
 }
 /* Coming back to Home from another page asks for the reading again, and drops the one kept from before: a city
    changed in the meantime must not show its old temperature and tint for the rest of the minute. Until the new
    reading arrives, the hero is drawn without the tint. */
-const show_wx=show; show=function(view){ const from=st.view; show_wx(view); if(view==='start'&&from!==view){ st.homeWxAt=0; st.homeWx=null; } };
+const show_wx=show; show=function(view){ const from=st.view; show_wx(view); if(view==='start'&&from!==view){ st.homeWxVisit=(st.homeWxVisit||0)+1; st.homeWxBusy=0; st.homeWxAt=0; st.homeWx=null; } };
 function renderStart(){
   const v=$('#v-start'), free=!unlocked()&&st.lic!=='checking', first=st.homeNew=!!st.homeNew||homeNew();
   if(!free)homeWeatherFetch();
