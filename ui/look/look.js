@@ -79,6 +79,15 @@ function homeWeatherHTML(wx){
   const tone=homeWeatherTone(wx.sky), t=HOME_WX[tone], temp=Math.round(wx.celsius), label=homeWeatherLabel(wx.sky);
   return {cls:' wx',style:` style="--wx:${t.bg};--wx-ink:${t.ink}"`,line:`<p class="nl-wx" aria-label="${label}, ${temp} degrees"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${HOME_WX_GLYPH[tone]}</svg>${temp}° ${label}</p>`};
 }
+/* The title bar takes the banner's weather colour on Home, so the top of the window is one colour (owner, 2026-12-29,
+   review/weather-title-bar). Without a reading, or with Home background off, Home keeps its indigo bar. */
+function homeBarTint(wx){
+  const win=$('#win'); if(!win)return;
+  const on=!!(wx&&wx.state==='ready'&&Number.isFinite(wx.celsius)), t=on?HOME_WX[homeWeatherTone(wx.sky)]:null;
+  win.classList.toggle('wx-on',on);
+  if(t){ win.style.setProperty('--wx',t.bg); win.style.setProperty('--wx-ink',t.ink); }
+  else { win.style.removeProperty('--wx'); win.style.removeProperty('--wx-ink'); }
+}
 const homeHub=(first,wx)=>{ const w=homeWeatherHTML(wx); return `<section class="nl-hub${w.cls}"${w.style}><div class="nl-wrap"><div class="nl-ask">${w.line}<h1>${first?'You’re in. What’s first?':'What do you want to do?'}</h1><button data-ok-pal>${ico('search')}<span>Try “make smaller”, “loan” or “days between”</span><kbd>⌘K</kbd></button></div>
   <div class="nl-put" id="tray">${fan('sign','photo','chart')}<div><h2>Drop a file anywhere</h2><p>PDFs, photos, recordings, spreadsheets</p><button class="btn" data-act="choose">Choose files…</button></div></div></div></section>`; };
 const homeBegin=()=>`<section class="nl-begin"><h2>Three things to set up, when you like</h2><div>${[['shield','Allow what you’ll use','Microphone for speech, Screen Recording for screenshots. Skip any of them.','Look at permissions','permissions'],['keyboard','Pick your shortcuts','Open the launcher, clipboard history and window layouts from any app.','Choose shortcuts','launcher'],['mic','Download a speech model','Once. After that, speech to text works offline.','Choose a model','dictation']].map(([i,a,b,c,s])=>`<div>${ico(i)}<b>${a}</b><p>${b}</p><a class="link acc" data-act="gotoset" data-s="${s}">${c}</a></div>`).join('')}</div></section>`;
@@ -115,6 +124,7 @@ function renderStart(){
   const v=$('#v-start'), free=!unlocked()&&st.lic!=='checking', first=st.homeNew=!!st.homeNew||homeNew();
   if(!free)homeWeatherFetch();
   const top=free?homeSell():homeHub(first,st.homeWx), low=`${free?homeFree():homeTiles()+homeLow(first)}${macDash()}`;
+  homeBarTint(free?null:st.homeWx);
   /* The opening stays as it is while only the lists under it change, so the sample keeps its place under the hand. */
   let a=$('.nl-top',v), b=$('.nl-body',v);
   if(!a){ v.innerHTML='<div class="nl-top"></div><div class="nl-body"></div>'; [a,b]=v.children; }

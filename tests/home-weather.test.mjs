@@ -11,9 +11,19 @@ const source = readFileSync(join(here, '..', 'ui', 'look', 'look.js'), 'utf8');
 const start = source.indexOf('const HOME_WX=');
 const end = source.indexOf('const homeHub=');
 assert.ok(start > 0 && end > start, 'weather helpers are in look.js');
-const { homeWeatherTone, homeWeatherLabel, homeWeatherHTML } = new Function(
-  `${source.slice(start, end)}; return { homeWeatherTone, homeWeatherLabel, homeWeatherHTML };`
-)();
+// A stand-in for the window element, so homeBarTint can be run without a page.
+const fakeWin = () => {
+  const classes = new Set(), props = new Map();
+  return {
+    classes, props,
+    classList: { toggle: (name, on) => (on ? classes.add(name) : classes.delete(name)) },
+    style: { setProperty: (k, v) => props.set(k, v), removeProperty: k => props.delete(k) },
+  };
+};
+let win = null;
+const { homeWeatherTone, homeWeatherLabel, homeWeatherHTML, homeBarTint } = new Function('$',
+  `${source.slice(start, end)}; return { homeWeatherTone, homeWeatherLabel, homeWeatherHTML, homeBarTint };`
+)(sel => (sel === '#win' ? win : null));
 
 test('the words come from the symbol, not from the tint', () => {
   assert.equal(homeWeatherLabel('cloud.snow.fill'), 'Snow');
@@ -59,4 +69,29 @@ test('no card, waiting, or a bad number shows no weather and keeps the plain her
   for (const wx of [null, undefined, { state: 'off' }, { state: 'waiting' }, { state: 'ready', celsius: NaN, sky: 'sun.max.fill' }]) {
     assert.deepEqual(homeWeatherHTML(wx), { cls: '', style: '', line: '' });
   }
+});
+
+test('with a reading, the Home title bar takes the banner colour and ink; without one it goes back to indigo', () => {
+  win = fakeWin();
+  homeBarTint({ state: 'ready', celsius: 25, sky: 'cloud.moon.fill' });
+  const banner = homeWeatherHTML({ state: 'ready', celsius: 25, sky: 'cloud.moon.fill' }).style;
+  assert.ok(win.classes.has('wx-on'));
+  assert.ok(banner.includes(`--wx:${win.props.get('--wx')};--wx-ink:${win.props.get('--wx-ink')}`), 'same colour and ink as the banner');
+  homeBarTint({ state: 'ready', celsius: 31, sky: 'sun.max.fill' });
+  assert.equal(win.props.get('--wx-ink'), '#17171b', 'dark ink on the sunny bar');
+  for (const wx of [null, { state: 'waiting' }, { state: 'ready', celsius: NaN, sky: 'sun.max.fill' }]) {
+    homeBarTint(wx);
+    assert.equal(win.classes.has('wx-on'), false);
+    assert.equal(win.props.size, 0);
+  }
+  win = null;
+  assert.doesNotThrow(() => homeBarTint({ state: 'ready', celsius: 1, sky: 'cloud.fill' }), 'no window, nothing to tint');
+});
+
+test('the bar tint is drawn with Home, off for the locked Home, and only on the Home view; the selected tab keeps its ink', () => {
+  assert.match(source, /homeBarTint\(free\?null:st\.homeWx\);/);
+  const css = readFileSync(join(here, '..', 'ui', 'look', 'look.css'), 'utf8');
+  assert.match(css, /\.win\[data-view=start\]\.wx-on \.tbar\{background:var\(--wx\)/);
+  assert.match(css, /\.win\[data-view=start\]\.wx-on \.tbar :is\(\.ni:not\(\[aria-current=page\]\)/);
+  assert.doesNotMatch(css, /\.win(?!\[data-view=start\])[^{]*\.wx-on \.tbar/, 'other pages keep the plain bar');
 });

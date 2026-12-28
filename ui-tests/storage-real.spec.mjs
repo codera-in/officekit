@@ -224,6 +224,11 @@ test('with no earlier check one starts on open; cache folders can be freed early
   await expect(v(page).locator('#storage-early')).toContainText('of caches can be freed right now.');
   await expect(v(page)).toContainText('Appear when the check finishes');
   await expect(v(page).locator('#storage-meta')).toContainText('Checking the rest of the disk…');
+  // The card is drawn again on every poll; its moving bar starts at the check's elapsed time, not from the left.
+  const barDelay = () => v(page).locator('.wk.ind .wk-bar i').evaluate(n => parseFloat(getComputedStyle(n).animationDelay) * (getComputedStyle(n).animationDelay.endsWith('ms') ? 1 : 1000));
+  const first = await barDelay();
+  expect(first).toBeLessThan(0);
+  await expect.poll(barDelay, { timeout: 5000 }).toBeLessThan(first - 500);
   await expect(page.locator('#b-act')).toHaveText('Free 1.2 GB');
   expect(await calls(page, 'storage_scan_start')).toHaveLength(1);
   expect(hits.some(h => h.path === '/api/storage-scans/scan-1?candidates=safe')).toBe(true);
