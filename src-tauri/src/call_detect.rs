@@ -88,8 +88,12 @@ pub fn microphone_in_use() -> Option<bool> {
 /// is the bundle ids written to `bytes`. Pure, so the three cases are tested on every platform.
 #[cfg(any(target_os = "macos", test))]
 fn microphone_state(written: i32, bytes: &[u8]) -> Option<bool> {
-    let written = usize::try_from(written).ok()?.min(bytes.len().saturating_sub(1));
-    std::str::from_utf8(&bytes[..written]).ok().map(any_other_app)
+    let written = usize::try_from(written)
+        .ok()?
+        .min(bytes.len().saturating_sub(1));
+    std::str::from_utf8(&bytes[..written])
+        .ok()
+        .map(any_other_app)
 }
 
 /// `bundles` is one bundle id per line. True when one of them is an app other than OfficeKit.
