@@ -49,8 +49,11 @@ test('verifyBuiltApp reads Contents/MacOS/officekit and reports a missing binary
 
 test('CI runs the locked-app UI tests so a first-launch error dialog blocks the merge', () => {
   const ci = fs.readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
-  assert.match(ci, /npx playwright test --shard=\$\{\{ matrix\.shard \}\}\/5/);
+  // The Linux container shards run the suite, locked-app included; its @linux-gap tests run in the macOS job.
+  assert.match(ci, /npx playwright test --grep-invert '@mac\|@linux-gap' --shard=\$\{\{ matrix\.shard \}\}\/5/);
   assert.match(ci, /shard: \[1, 2, 3, 4, 5\]/);
+  assert.match(ci, /npx playwright test --grep '@mac\|@linux-gap'/);
+  assert.match(ci, /needs: \[verify, ui-suite, ui-suite-linux\]/);
   assert.doesNotMatch(ci, /locked-app\.spec\.mjs/, 'the shards already run it; a second run only costs time');
   const config = fs.readFileSync(new URL('../playwright.config.mjs', import.meta.url), 'utf8');
   assert.doesNotMatch(config, /testIgnore|grepInvert/, 'no spec is left out of the shards');
