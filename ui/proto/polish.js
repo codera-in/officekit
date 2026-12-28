@@ -597,12 +597,12 @@ MB.w=MB.w||mbwFresh();
 MB.wOpen=MB.wOpen||null;
 const MBW_H={};
 function mbwVal(k){
-  const ram=M.memUsed/M.memTot*100, bt=Math.min(...MB_BT.map(b=>b[1]));
+  const ram=M.memUsed/M.memTot*100, bt=mbBtLow()??0;
   return {cpu:M.cpu,gpu:M.gpu,sensors:M.temp.cpu,ram,ssd:mbDiskUsed()/M.disk.tot*100,net:Math.min(100,(M.down+M.up)/24),battery:M.batt,bluetooth:bt}[k];
 }
 function mbwText(k){
   return {cpu:mbPct(M.cpu),gpu:mbPct(M.gpu),sensors:M.temp.cpu+'°',ram:mbPct(M.memUsed/M.memTot*100),ssd:(mbDiskUsed()/M.disk.tot*100).toFixed(1)+'%',
-    net:'↑'+mbCompact(M.up)+' ↓'+mbCompact(M.down),battery:M.batt+'%',bluetooth:Math.min(...MB_BT.map(b=>b[1]))+'%'}[k];
+    net:'↑'+mbCompact(M.up)+' ↓'+mbCompact(M.down),battery:M.batt+'%',bluetooth:mbBtLow()==null?'Connected':mbBtLow()+'%'}[k];
 }
 function mbwTone(k,w,v){
   if(w.color==='accent') return 'var(--mbw-accent)';
@@ -766,8 +766,8 @@ function factBody(k){
       <p class="fp-why">${ico('info')}<span>Normal for light work. Past about 95 °C, macOS slows the chip down to cool it.</span></p>`; }
   if(k==='up') return `<dl class="fp-kv">${[['Started',M.since],['Running for',M.uptime!=null?fmtUp(M.uptime):null],['macOS',M.os],['Last update',M.lastUpdate]].filter(x=>x[1]).map(([t,d])=>`<dt>${t}</dt><dd>${esc(d)}</dd>`).join('')}</dl>
       <p class="fp-why">${ico('info')}<span>Restarting about once a week clears memory and finishes installing updates.</span></p>`;
-  if(k==='bt') return `<div class="fp-list">${MB_BT.map(([n,p])=>{ const d=BT_DEV[n]||{ic:'bt'};
-      return `<div class="fp-dev"><span class="fp-ic">${ico(d.ic)}</span><div class="fp-dn"><b>${esc(n)}</b><span>${d.parts?d.parts.map(([l,v])=>`${l} ${v}%`).join(' · '):p<=20?'<span class="f-low">Charge soon</span>':'Connected'}</span></div>${fBar(p,fTone(p))}<b class="fp-pc">${p}%</b></div>`; }).join('')}</div>
+  if(k==='bt') return `<div class="fp-list">${MB_BT.map(([n,p,parts])=>{ const d=BT_DEV[n]||{ic:'bt'}; const shown=parts&&parts.length?parts:null;
+      return `<div class="fp-dev"><span class="fp-ic">${ico(d.ic)}</span><div class="fp-dn"><b>${esc(n)}</b><span>${shown?shown.map(([l,v])=>`${l} ${v}%`).join(' · '):p==null?'Connected':p<=20?'<span class="f-low">Charge soon</span>':'Connected'}</span></div>${p==null?'':fBar(p,fTone(p))}<b class="fp-pc">${p==null?'':p+'%'}</b></div>`; }).join('')}</div>
       <p class="fp-why">${ico('info')}<span>Connected now. Battery levels come from each device.</span></p>`;
   /* The apps using the most memory, with Quit; paintDash fills and refreshes the list while the panel is open. */
   if(k==='apps') return `<div class="plist fp-procs" id="d-procs"></div>

@@ -17,7 +17,9 @@ const TOOL_BYTES: u64 = 1024 * 1024;
 const CAPACITY_CACHE: Duration = Duration::from_secs(30 * 60);
 const GIB: f64 = 1024.0 * 1024.0 * 1024.0;
 const MAX_VOLUMES: usize = 8;
-const MAX_ACCESSORIES: usize = 8;
+const MAX_ACCESSORIES: usize = 12;
+/// The connected devices change when someone connects or leaves; a profiler read takes about a second.
+const DEVICES_CACHE: Duration = Duration::from_secs(20);
 const MAX_WORKERS: u64 = 32;
 
 pub fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -305,6 +307,102 @@ fn accessories(entries: &[Value]) -> Option<Vec<Value>> {
         .take(MAX_ACCESSORIES)
         .collect();
     (!found.is_empty()).then_some(found)
+}
+
+/// A battery level as `system_profiler` writes it ("100%"), or None.
+fn profiler_percent(value: &Value) -> Option<u64> {
+    value
+        .as_str()?
+        .trim()
+        .trim_end_matches('%')
+        .trim()
+        .parse()
+        .ok()
+        .filter(|level| *level <= 100)
+}
+
+/// Every connected Bluetooth device: its name and kind from `system_profiler`, its battery where the device has one
+/// (AirPods report left, right and case levels there; the registry's level is kept for the rest). A device without a
+/// battery is still listed. Names are shown and never logged; addresses and serial numbers are not read.
+fn bluetooth_devices(registry: &[Value], report: Option<&Value>) -> Option<Vec<Value>> {
+    let connected: Vec<&Value> = report
+        .and_then(|value| value["SPBluetoothDataType"][0]["device_connected"].as_array())
+        .into_iter()
+        .flatten()
+        .collect();
+    let names: Vec<String> = connected
+        .iter()
+        .filter_map(|device| {
+            let (raw, _) = device.as_object()?.iter().next()?;
+            label(&Value::String(raw.clone()), 40)
+        })
+        .collect();
+    let registry_levels = accessories(registry).unwrap_or_default();
+    // A name two devices share cannot say which registry level belongs to which, so neither takes it. Each device keeps
+    // its own profiler readings, and every registry entry no device took is still listed.
+    let mut matched = vec![false; registry_levels.len()];
+    let mut found: Vec<Value> = Vec::new();
+    for device in connected {
+        let Some((raw, details)) = device.as_object().and_then(|map| map.iter().next()) else {
+            continue;
+        };
+        let Some(name) = label(&Value::String(raw.clone()), 40) else {
+            continue;
+        };
+        let unambiguous = names.iter().filter(|known| **known == name).count() == 1
+            && registry_levels
+                .iter()
+                .filter(|entry| entry["name"] == json!(name))
+                .count()
+                == 1;
+        let registry_level = if unambiguous {
+            registry_levels
+                .iter()
+                .position(|entry| entry["name"] == json!(name))
+                .and_then(|index| {
+                    matched[index] = true;
+                    registry_levels[index]["percent"].as_u64()
+                })
+        } else {
+            None
+        };
+        found.push(json!({
+            "name": name,
+            "kind": label(&details["device_minorType"], 40).unwrap_or_default(),
+            "percent": registry_level.or_else(|| profiler_percent(&details["device_batteryLevelMain"])),
+            "left": profiler_percent(&details["device_batteryLevelLeft"]),
+            "right": profiler_percent(&details["device_batteryLevelRight"]),
+            "case": profiler_percent(&details["device_batteryLevelCase"]),
+        }));
+    }
+    // A registry level no profiler device took (not listed by the profiler, or sharing a name) is still shown.
+    for (index, entry) in registry_levels.iter().enumerate() {
+        if !matched[index] {
+            found.push(json!({"name": entry["name"], "kind": "", "percent": entry["percent"], "left": null, "right": null, "case": null}));
+        }
+    }
+    found.truncate(MAX_ACCESSORIES);
+    (!found.is_empty()).then_some(found)
+}
+
+/// The profiler's Bluetooth report, read at most once per `DEVICES_CACHE`.
+fn connected_report() -> Option<Value> {
+    static LAST: Mutex<Option<(Instant, Option<Value>)>> = Mutex::new(None);
+    let mut last = locked(&LAST);
+    if let Some((at, value)) = last.as_ref() {
+        if at.elapsed() < DEVICES_CACHE {
+            return value.clone();
+        }
+    }
+    let value = native::tool_output(
+        "/usr/sbin/system_profiler",
+        &["SPBluetoothDataType", "-json"],
+        Duration::from_secs(5),
+        TOOL_BYTES,
+    )
+    .and_then(|text| serde_json::from_str(&text).ok());
+    *last = Some((Instant::now(), value.clone()));
+    value
 }
 
 /// The "87%" System Settings shows as Maximum Capacity, anywhere in `system_profiler`'s power report.
@@ -703,7 +801,10 @@ fn read_metrics(before: Option<Previous>) -> (Value, Previous) {
         "sensors": null,
         "cpu_topology": FIXED.topology,
         "network": network_details(&network),
-        "bluetooth": accessories(&native::registry("", &["BatteryPercent", "Product", "DeviceName"])),
+        "bluetooth": bluetooth_devices(
+            &native::registry("", &["BatteryPercent", "Product", "DeviceName"]),
+            connected_report().as_ref(),
+        ),
     });
     (value, now)
 }

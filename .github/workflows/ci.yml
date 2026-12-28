@@ -196,6 +196,38 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
+  # The same suite in the Linux container from Dockerfile.ui-tests (see CONTRIBUTING.md), on ubuntu-latest.
+  # It runs beside ui-suite, not instead of it, and is not yet in the `record` job's needs: it is a trial until
+  # its results match the macOS runs. Contributors can run the same container locally.
+  ui-suite-linux:
+    name: UI tests in the Linux container (shard ${{ matrix.shard }} of 5)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5]
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Run UI test shard in the container
+        run: docker compose -f docker-compose.ui-tests.yml run --rm -e CI=1 ui-tests sh -c "npm run build:ui && node scripts/ui-browser-preflight.mjs && npx playwright test --grep-invert '@mac|@linux-gap' --shard=${{ matrix.shard }}/5"
+
+      - name: Keep failure screenshots and traces
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ui-test-linux-failures-shard-${{ matrix.shard }}
+          path: .test-artifacts/ui
+          retention-days: 7
+          if-no-files-found: ignore
+
   # Runs only when every test job passed. The name holds the git tree that was tested, for a pull request the
   # merge result; scripts/tested-tree.mjs looks it up.
   record:

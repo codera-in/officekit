@@ -210,6 +210,85 @@ fn maximum_capacity_is_found_anywhere_in_the_power_report() {
 }
 
 #[test]
+fn every_connected_device_is_listed_and_its_battery_only_where_macos_reports_one() {
+    let report = json!({"SPBluetoothDataType": [{
+        "device_connected": [
+            {"Cyd k8pro": {"device_address": "6C:93:08:63:AC:FB", "device_minorType": "Keyboard", "device_serialNumber": "SECRET"}},
+            {"Sedhu’s AirPods Pro": {"device_minorType": "Headphones", "device_batteryLevelLeft": "100%",
+                "device_batteryLevelRight": "90%", "device_batteryLevelCase": "55%", "device_serialNumberLeft": "SECRET"}},
+            {"Sedhu’s Magic Trackpad": {"device_minorType": "Magic Trackpad"}},
+        ],
+    }]});
+    let registry = [json!({"Product": "Sedhu’s Magic Trackpad", "BatteryPercent": 34})];
+    let found = bluetooth_devices(&registry, Some(&report)).unwrap();
+    assert_eq!(found.len(), 3, "the keyboard is listed without a battery");
+    assert_eq!(
+        found[0],
+        json!({"name": "Cyd k8pro", "kind": "Keyboard", "percent": null, "left": null, "right": null, "case": null})
+    );
+    assert_eq!(found[1]["left"], json!(100));
+    assert_eq!(
+        (found[1]["right"].clone(), found[1]["case"].clone()),
+        (json!(90), json!(55))
+    );
+    assert_eq!(
+        found[2]["percent"],
+        json!(34),
+        "the registry's level is kept for a device without profiler levels"
+    );
+    assert!(
+        !serde_json::to_string(&found).unwrap().contains("SECRET"),
+        "serial numbers are never shown"
+    );
+}
+
+#[test]
+fn a_device_only_the_registry_reports_is_still_listed() {
+    let found = bluetooth_devices(
+        &[json!({"DeviceName": "Magic Mouse", "BatteryPercent": 18})],
+        None,
+    )
+    .unwrap();
+    assert_eq!(
+        found,
+        [
+            json!({"name": "Magic Mouse", "kind": "", "percent": 18, "left": null, "right": null, "case": null})
+        ]
+    );
+    assert!(bluetooth_devices(&[], None).is_none());
+}
+
+#[test]
+fn two_devices_with_one_name_do_not_share_a_registry_level() {
+    let registry = [
+        json!({"DeviceName": "Keyboard", "BatteryPercent": 40}),
+        json!({"DeviceName": "Keyboard", "BatteryPercent": 70}),
+    ];
+    let report = json!({"SPBluetoothDataType": [{"device_connected": [
+        {"Keyboard": {"device_minorType": "Keyboard"}},
+        {"Keyboard": {"device_minorType": "Keyboard"}},
+    ]}]});
+    let found = bluetooth_devices(&registry, Some(&report)).unwrap();
+    // Both devices are listed without a percent they may not have, and both registry levels are still shown.
+    let percents: Vec<&Value> = found.iter().map(|device| &device["percent"]).collect();
+    assert_eq!(
+        percents,
+        [&json!(null), &json!(null), &json!(40), &json!(70)]
+    );
+}
+
+#[test]
+fn a_unique_name_takes_its_registry_level_once() {
+    let registry = [json!({"DeviceName": "Magic Mouse", "BatteryPercent": 18})];
+    let report = json!({"SPBluetoothDataType": [{"device_connected": [
+        {"Magic Mouse": {"device_minorType": "Mouse"}},
+    ]}]});
+    let found = bluetooth_devices(&registry, Some(&report)).unwrap();
+    assert_eq!(found.len(), 1, "matched, not listed twice: {found:?}");
+    assert_eq!(found[0]["percent"], json!(18));
+}
+
+#[test]
 fn accessories_need_a_name_and_a_level() {
     let entries = [
         json!({"Product": " Magic Mouse ", "BatteryPercent": 55}),

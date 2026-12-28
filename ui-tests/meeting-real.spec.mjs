@@ -90,13 +90,16 @@ test('the recording is deleted only when nothing in it can be lost', async ({ pa
 test('the summary made on this Mac goes into the notes; Basic never asks for it, and it can be skipped', async ({ page }) => {
   const { posts } = await start(page);
   await open(page, 'Meeting Notes');
-  const summary = { points: [{ text: 'Ship on Friday', at: '00:12' }], decisions: [], actions: [] };
+  const summary = { points: [{ text: 'Ship on Friday', at: '00:12' }], decisions: [], actions: [], title: 'Ship on Friday timing' };
   await answer(page, 'meeting_notes_summarize', summary);
   await record(page);
   await fire(page, 'dictation-meeting-stopped', stopped());
   await expect(v(page).locator('.pg-msg')).toHaveText(READY_MSG);
   expect(await calls(page, 'meeting_notes_summarize')).toEqual([{ transcript: TALK, ownNotes: '' }]);
   expect(posts[0].summary).toEqual(summary);
+  // With no calendar event the saved notes are named from the summary, with the date.
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('officekit.records.v1')).savedResults.filter(x => x.kind === 'meeting-notes'));
+  expect(saved.at(-1).title).toMatch(/^Ship on Friday timing · /);
   // A long meeting shows how many parts are read, from the engine, and simple notes can be used at once.
   await wait(page, 'meeting_notes_summarize');
   await v(page).locator('[data-audmn="again"]').click();

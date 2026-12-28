@@ -1,0 +1,12 @@
+.git
+.claude
+**/node_modules
+**/target
+dist-ui
+.test-artifacts
+.agents
+review
+src-tauri/target
+src-tauri/binaries
+src-tauri/gen
+src-tauri/resources

@@ -49,7 +49,8 @@ if(OfficeKitData.source==='real'){
     catch(e){ A.hist.msg=e.message; A.hist.tone='bad'; return false; }
   }
   const savedMeetings=()=>{ try{ const l=REC&&REC.read(); return l&&l.ok?l.state.savedResults.filter(x=>x.kind==='meeting-notes'):[]; }catch(_){ return []; } };
-  const meetingTitle=()=>A.calendar&&A.calendar.title?A.calendar.title:`Meeting notes · ${new Date().toLocaleDateString()}`;
+  // The calendar event's name, or the meeting's own date (today only when the meeting has no date).
+  const meetingTitle=r=>A.calendar&&A.calendar.title?A.calendar.title:OfficeKitMeetingTitles.defaultTitle(r||{});
   // Only the Markdown is kept (never the transcript as a field, or audio); an edit replaces the earlier copy in one write.
   // Another meeting that happens to have the same notes keeps its own copy. A coached meeting keeps its coach note's id.
   function saveMeetingNotes(r){
@@ -58,15 +59,17 @@ if(OfficeKitData.source==='real'){
     const bad=code=>{ recFail(code); say('meeting','Could not save these notes. Your edited notes are unchanged.','bad'); return null; };
     const loaded=REC.read(); if(!loaded||!loaded.ok) return bad(loaded&&loaded.code||'storage-unavailable');
     const list=loaded.state.savedResults, coach=r.coachSessionId||'', fresh=!['history','saved'].includes(r.from);
-    const same=list.find(x=>x.kind==='meeting-notes'&&x.result&&x.result.markdown===markdown&&(r.snapshotId?x.id===r.snapshotId:!fresh)&&(!coach||(x.inputs&&x.inputs.coachSessionId)===coach)); if(same) return same.id;
-    const old=list.find(x=>x.id===r.snapshotId), title=(r.title||meetingTitle()).trim().slice(0,120);
-    const saved=REC.saveResultSnapshot({kind:'meeting-notes',toolId:'dictate_stt',title,createdAt:old&&old.createdAt||new Date().toISOString(),inputs:coach?{coachSessionId:coach}:{},result:{markdown},replaceId:r.snapshotId||undefined});
+    const title=(r.title||meetingTitle(r)).trim().slice(0,120);
+    // Unchanged only when the Markdown and the title both match: a new title on the same notes is still saved.
+    const same=list.find(x=>x.kind==='meeting-notes'&&x.result&&x.result.markdown===markdown&&(x.title||'')===title&&(r.snapshotId?x.id===r.snapshotId:!fresh)&&(!coach||(x.inputs&&x.inputs.coachSessionId)===coach)); if(same) return same.id;
+    const old=list.find(x=>x.id===r.snapshotId);
+    const saved=REC.saveResultSnapshot({kind:'meeting-notes',toolId:'dictate_stt',title,createdAt:old&&old.createdAt||new Date().toISOString(),inputs:{...(coach?{coachSessionId:coach}:{}),...(r.titleSource?{titleSource:r.titleSource}:{})},result:{markdown},replaceId:r.snapshotId||undefined});
     return saved.ok?saved.snapshot.id:bad(saved.code);
   }
   // The notes were made or edited. Once they are saved, what the person wrote is in them, so its draft and any audio kept for it go.
   function notesReady(){
     const r=A.meeting.result; if(!r) return; const id=saveMeetingNotes(r); if(!id) return;
-    r.snapshotId=id; r.title=r.title||meetingTitle();
+    r.snapshotId=id; Object.assign(r, OfficeKitMeetingTitles.initial(r, A.calendar&&A.calendar.title));
     if(r.draftAt){ if(A.held&&A.held.at===r.draftAt){ if(A.held.release) A.held.release(); A.held=null; } AU.writeDraft(r.draftAt,''); r.draftAt=null; }
   }
 
@@ -160,7 +163,7 @@ if(OfficeKitData.source==='real'){
     const lost='The transcript could not be saved to History. Copy or download it now.';
     if(owner==='voice'){ V.result={text,translation,historyId,seconds,from:'record',tab:'transcript',failed,canRetry};
       if(saved) say('voice',translation?'The transcript and its English translation are ready and saved on this Mac.':'The transcript is ready and saved on this Mac.'); else say('voice',lost,'bad'); paint(); return; }
-    showMeeting({transcript:text,historyId,seconds,from:d.recovered?'recovered':'record',title:d.title,own,draftAt:own?d.at:null,failed,canRetry});
+    showMeeting({transcript:text,historyId,seconds,from:d.recovered?'recovered':'record',title:d.title,when:d.when,own,draftAt:own?d.at:null,failed,canRetry});
     if(saved) say('meeting',text?'The meeting transcript is saved on this Mac. Making the notes…':'Making the notes from what you wrote…'); else say('meeting',lost,'bad');
     makeNotes();
   }
@@ -256,7 +259,8 @@ if(OfficeKitData.source==='real'){
       const p=await f('dictation_meeting_finish_interrupted',{id:item.id});
       RUNS.end(run,'done'); A.work=null; A.interrupted=A.interrupted.filter(x=>x.id!==item.id);
       const draft=view==='meeting'?AU.draftOf(item):null;
-      finished(p,{owner:view,seconds:item.seconds,own:draft?draft.text:'',at:draft?draft.at:null,recovered:true,title:view==='meeting'?`Meeting notes · ${new Date(item.startedAt*1000).toLocaleDateString()}`:''});
+      // A recovered meeting is dated by when it was recorded, not by when it was recovered.
+      finished(p,{owner:view,seconds:item.seconds,own:draft?draft.text:'',at:draft?draft.at:null,recovered:true,when:new Date(item.startedAt*1000).toISOString(),title:view==='meeting'?`Meeting notes · ${new Date(item.startedAt*1000).toLocaleDateString()}`:''});
     }catch(e){ const m=errText(e,'The recording could not be transcribed. It is still saved.'), stop=m===STOPPED; A.work=null;
       RUNS.end(run,stop?'cancelled':'failed',{error:stop?'':'The recording could not be transcribed.'});
       if(stop) say(view,'Stopped. What is already done is kept, so you can go on later.'); else V.recErr=m; paint(); }
@@ -279,12 +283,12 @@ if(OfficeKitData.source==='real'){
     let coach=null; if(d.from==='record'&&A.pendingCoach&&Date.now()-A.pendingCoach.at<600000) coach=A.pendingCoach.id; if(d.from==='record') A.pendingCoach=null;
     const old=d.notes?SP.split(d.notes).transcript:''; // saved notes carry their transcript
     A.meeting.result={transcript:d.transcript||old,notes:d.notes||'',notesState:d.notes?'ready':'idle',stale:false,historyId:d.historyId||null,snapshotId:d.snapshotId||null,seconds:d.seconds||0,from:d.from,
-      own:d.own||(d.notes?SP.ownNotes(d.notes):''),draftAt:d.draftAt||null,failed:d.failed||0,canRetry:d.canRetry!==false,hasTranscript:!!(d.transcript||old),coachSessionId:d.coachSessionId||coach,title:d.title||'',when:d.when||new Date().toISOString(),tab:'notes'};
+      own:d.own||(d.notes?SP.ownNotes(d.notes):''),draftAt:d.draftAt||null,failed:d.failed||0,canRetry:d.canRetry!==false,hasTranscript:!!(d.transcript||old),coachSessionId:d.coachSessionId||coach,title:d.title||'',titleSource:d.titleSource||'',when:d.when||new Date().toISOString(),tab:'notes'};
   }
   // OfficeKit closed before these notes were saved: opening the transcript goes on with them.
   function resumeNotes(entry){
     const draft=AU.readDrafts().find(x=>x.history&&x.history===entry.id); if(!draft) return false;
-    showMeeting({transcript:entry.text,historyId:entry.id,from:'recovered',own:draft.text,draftAt:draft.at,title:`Meeting notes · ${new Date(draft.at).toLocaleDateString()}`});
+    showMeeting({transcript:entry.text,historyId:entry.id,from:'recovered',own:draft.text,draftAt:draft.at,when:draft.at,title:`Meeting notes · ${new Date(draft.at).toLocaleDateString()}`});
     A.meeting.msg=''; openToolNav('meeting_notes'); makeNotes(); return true;
   }
   const makingOpts=()=>{ const M=A.meeting.making||{}; return {key:'meeting_notes',title:'Making the notes…',step:M.parts?'Reading the meeting on this Mac':'On this Mac',pct:M.parts?M.done/M.parts*100:null,count:M.parts?`${M.done} of ${M.parts} parts`:''}; };
@@ -316,6 +320,8 @@ if(OfficeKitData.source==='real'){
       // 1.0.190 processMeetingNotes opened "This operation didn't finish" for every notes failure but a licence refusal.
       if(!(res&&res.status===403)&&st.view==='tool'&&st.tool&&st.tool.id==='meeting_notes'&&window.OfficeKitOpError) window.OfficeKitOpError(why);
       return; }
+    // A calendar event keeps its own name; otherwise the notes are named from their summary, with the date.
+    Object.assign(r, OfficeKitMeetingTitles.regenerated(r, summary&&summary.title, A.calendar&&A.calendar.title));
     r.notes=md; r.stale=false; r.notesState='ready'; if(A.meeting.tone!=='bad') say('meeting','Meeting notes are ready. Review or edit them before sharing.'); notesReady(); card.notesSaved(md); paint();
   }
 
@@ -625,7 +631,7 @@ if(OfficeKitData.source==='real'){
       let body='';
       if(making){
         const M=V.making||{};
-        body=`<div class="au-work">${workCard(makingOpts())}${M.skip&&M.parts?'<a class="link" data-audmn="basic">Use simple notes now</a>':''}</div>${r.transcript?`<div class="rcard"><div class="rbody au-res"><h2 class="nt-h">${esc(r.title||meetingTitle())}</h2>${msgLine(V)}<div class="au-talk">${SP.isConversation(r.transcript)?convo(r.transcript,false):`<p>${esc(r.transcript)}</p>`}</div></div></div>`:''}`;
+        body=`<div class="au-work">${workCard(makingOpts())}${M.skip&&M.parts?'<a class="link" data-audmn="basic">Use simple notes now</a>':''}</div>${r.transcript?`<div class="rcard"><div class="rbody au-res"><h2 class="nt-h">${esc(r.title||meetingTitle(r))}</h2>${msgLine(V)}<div class="au-talk">${SP.isConversation(r.transcript)?convo(r.transcript,false):`<p>${esc(r.transcript)}</p>`}</div></div></div>`:''}`;
       } else if(r){
         const coaching=coachingOf(r), tabs=[['notes','Notes'],...(r.hasTranscript?[['transcript','Transcript']]:[]),...(coaching?[['coaching','Coaching']]:[])];
         const rt=tabs.some(x=>x[0]===r.tab)?r.tab:'notes', d=new Date(r.when);
@@ -637,7 +643,7 @@ if(OfficeKitData.source==='real'){
           pane=`${numsHTML(coaching,null,null)}${fixes.length?`<h3 class="co-sub">Say it better</h3>${fixesHTML(fixes)}`:'<p class="muted">Nothing to correct in this meeting.</p>'}
             <p class="faint pg-fine">Private to you. Not part of the notes, Copy notes or the notes’ download. <a class="link" data-audmn="allcoaching">See all coaching</a></p>`; }
         r.shown=rt;
-        body=`<div class="rcard rise">${resTabs(tabs,rt)}<div class="rbody au-res"><h2 class="nt-h">${esc(r.title||meetingTitle())}</h2>
+        body=`<div class="rcard rise">${resTabs(tabs,rt)}<div class="rbody au-res"><h2 class="nt-h">${esc(r.title||meetingTitle(r))}</h2>
           <p class="pg-meta">${Number.isNaN(d.getTime())?'':`${esc(d.toLocaleDateString(undefined,{weekday:'long',day:'numeric',month:'long'}))} · `}${r.seconds>0?`${AU.durationText(r.seconds)} · `:''}${rt==='transcript'?`<span data-audwords>${words(r.transcript)} words</span> · `:''}<span data-ausaved>${r.snapshotId?'Saved to Saved meetings':'Not saved yet'}</span>${lostNote(r)} · <a class="link" data-audmn="again">Record another</a> · <a class="link red" data-audmn="del">Delete</a></p>
           ${msgLine(V)}${pane}</div></div>`;
       } else if(panel==='record'){
@@ -681,7 +687,7 @@ if(OfficeKitData.source==='real'){
       if((el=q('[data-ntat]'))){ V.result.tab='transcript'; V.msg=''; draw(); const at=$(`.cv-l[data-at="${el.dataset.ntat}"]`,v); if(at){ at.scrollIntoView({block:'center'}); at.classList.add('here'); } return; }
       if((el=q('[data-ntadd]'))){ const r=V.result, i=+el.dataset.ntadd, none=el.dataset.none!==undefined; r.notes=SP.addLine(r.notes,i,el.dataset.kind); if(none) r.notes=SP.dropLine(r.notes,i); redoNotes(r); const p=$(`[data-nt="${none?i:i+1}"]`,v); if(p) p.focus(); else redoNew(r,none?i:i+1,el.dataset.kind); return; }
       if((el=q('[data-audmopen]'))){ const m=savedMeetings().find(x=>x.id===el.dataset.audmopen); if(!m) return;
-        showMeeting({notes:typeof (m.result&&m.result.markdown)==='string'?m.result.markdown:'',snapshotId:m.id,from:'saved',title:m.title,when:m.createdAt||m.savedAt,coachSessionId:m.inputs&&typeof m.inputs.coachSessionId==='string'?m.inputs.coachSessionId:null});
+        showMeeting({notes:typeof (m.result&&m.result.markdown)==='string'?m.result.markdown:'',snapshotId:m.id,from:'saved',title:m.title,titleSource:m.inputs&&typeof m.inputs.titleSource==='string'?m.inputs.titleSource:'',when:m.createdAt||m.savedAt,coachSessionId:m.inputs&&typeof m.inputs.coachSessionId==='string'?m.inputs.coachSessionId:null});
         V.msg=''; draw(); return; }
       if((el=q('[data-audmn]'))){ const k=el.dataset.audmn;
         if(k==='start') paidOr(t,'Meeting Notes',()=>toggle('meeting'))();

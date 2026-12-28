@@ -35,7 +35,9 @@ export async function openApp(page, path = '/') {
   page.on('pageerror', e => problems.push(e.message));
   page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) problems.push(m.text()); });
   await page.goto(path);
-  await expect(page.locator('#v-start')).toBeVisible();
+  // The start view appears once the app has finished starting. On a loaded CI container that can take longer than
+  // the 5 s default, which made the first test of a file fail at this line (pdf-editor-real, CI 52221778646).
+  await expect(page.locator('#v-start')).toBeVisible({ timeout: 20000 });
   return problems;
 }
 

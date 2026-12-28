@@ -25,6 +25,8 @@ const MB_TONE={blue:'oklch(62% .15 250)',teal:'oklch(68% .11 195)',green:'oklch(
 const MB_COLOURS=['blue','teal','green','yellow','orange','red','pink','violet'];
 const MB_COUNT={Safari:7,Xcode:3,Slack:4};
 const MB_BT=[['AirPods Pro',64],['Magic Mouse',18],['Magic Keyboard',72]];
+// The lowest battery among the connected devices that report one, or null when none does (MB_BT rows may have null).
+const mbBtLow=()=>{ const known=MB_BT.flatMap(b=>[b[1],...(b[2]||[]).filter(([l])=>l!=='Case').map(([,v])=>v)]).filter(v=>v!=null); return known.length?Math.min(...known):null; };
 const BATT={max:5687,design:6249,cycles:212,temp:30.4,watts:6.8,mA:-548,volts:12.41};
 /* macOS's own figure first (Maximum Capacity in System Settings), so the tile and the panel agree. */
 const battHealth=()=>M.battHealth!=null?M.battHealth:BATT.max!=null&&BATT.design!=null?Math.round(BATT.max/BATT.design*100):null;
@@ -51,7 +53,7 @@ function mbBarItems(){
   if(!host){ ['#mb-cpu','#mb-ram'].forEach(s=>$(s)&&$(s).remove()); host=document.createElement('span'); host.id='mb-stats'; r.insertBefore(host,$('#mb-ok')); }
   const open=$('#drawer').classList.contains('on')?drawerKind:null;
   const bar={cpu:['cpu','CPU '+mbPct(M.cpu)],gpu:['gpu','GPU '+mbPct(M.gpu)],sensors:['temp',M.temp.cpu+'°'],ram:['mem','RAM '+mbPct(M.memUsed/M.memTot*100)],
-    ssd:['disk','SSD '+Math.round(mbDiskUsed()/M.disk.tot*100)+'%'],net:['net','↑'+mbCompact(M.up)+' ↓'+mbCompact(M.down)],battery:['batt','Battery '+M.batt+'%'],bluetooth:['wifi','BT '+Math.min(...MB_BT.map(b=>b[1]))+'%']};
+    ssd:['disk','SSD '+Math.round(mbDiskUsed()/M.disk.tot*100)+'%'],net:['net','↑'+mbCompact(M.up)+' ↓'+mbCompact(M.down)],battery:['batt','Battery '+M.batt+'%'],bluetooth:['wifi',mbBtLow()==null?'BT':'BT '+mbBtLow()+'%']};
   const cur=MB.deskOS?MB.desks.find(d=>d.cur):{n:'Desktops',fs:true};
   // Past four items the icons go, so a full set still fits beside the app's own menus.
   host.classList.toggle('dense',MB_STATS.filter(([k])=>MB.on[k]).length+(MB.qs.desk?1:0)>4);
@@ -161,7 +163,7 @@ function mbModel(kind){
   if(kind==='battery') return {h:'Battery',head:{v:M.batt+'%',buddy:1,aside:`${Math.floor(M.battMin/60)} h ${M.battMin%60} min left`},
     custom:battView(),settings:'Battery',rowsTitle:'Using the most energy',rows:battEnergy()};
   if(kind==='bluetooth') return {h:'Bluetooth',head:{v:'',aside:'Connected devices'},settings:'Bluetooth',
-    details:MB_BT.map(([n,p])=>[n,p+'%',p<=20?'red':p<=40?'orange':'teal'])};
+    details:MB_BT.map(([n,p,parts])=>parts&&parts.length?[n,parts.map(([l,v])=>`${l} ${v}%`).join(' · '),'']:[n,p==null?'Connected':p+'%',p==null?'':p<=20?'red':p<=40?'orange':'teal'])};
   return null;
 }
 function mbMeter([l,v,p,tone,tint]){ return `<div class="mb-meter"><span class="l">${l}</span><span class="v"${tint?` style="color:${MB_TONE[tone]}"`:''}>${esc(v)}</span><i><b style="width:${Math.max(0,Math.min(100,p))}%;background:${MB_TONE[tone]||'var(--ink-3)'}"></b></i></div>`; }

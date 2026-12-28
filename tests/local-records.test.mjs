@@ -123,6 +123,19 @@ test('meeting-note bookmarks preserve edited Markdown but never require transcri
   assert.equal(store.read().state.savedResults.length, 1);
 });
 
+test('notes keep how their title was made, and an unknown title source is refused', () => {
+  for (const titleSource of ['calendar', 'generated', 'date']) {
+    const { store } = makeStore();
+    const saved = store.saveResultSnapshot({ kind: 'meeting-notes', toolId: 'dictate_stt', title: 'Design review', inputs: { titleSource }, result: { markdown: 'Notes' } });
+    assert.equal(saved.ok, true, `titleSource ${titleSource} is saved`);
+    assert.equal(store.read().state.savedResults[0].inputs.titleSource, titleSource);
+  }
+  for (const inputs of [{ titleSource: 'other' }, { titleSource: 7 }, { titleSource: 'calendar', transcript: 'x' }]) {
+    const { store } = makeStore();
+    assert.equal(store.saveResultSnapshot({ kind: 'meeting-notes', toolId: 'dictate_stt', title: 'Design review', inputs, result: { markdown: 'Notes' } }).code, 'invalid-snapshot', JSON.stringify(inputs));
+  }
+});
+
 test('a coached meeting saves with its coach note, and any other input is still refused', () => {
   const { store } = makeStore();
   const save = inputs => store.saveResultSnapshot({
@@ -151,14 +164,28 @@ function notesSaver(store, markdown = '## Notes') {
     recFail(code) { context.reasons.push(code); },
     say(where, message, tone) { context.errors.push([where, message, tone].join(' · ')); },
     setNotes(value) { notes = value; },
-    save: (options = {}) => context.saveMeetingNotes({ notes, from: options.newRecording ? 'record' : 'saved', snapshotId: options.replaceId || null, coachSessionId: options.coachSessionId || null }),
+    save: (options = {}) => context.saveMeetingNotes({ notes, title: options.title, from: options.newRecording ? 'record' : 'saved', snapshotId: options.replaceId || null, coachSessionId: options.coachSessionId || null }),
   };
   const title = audio.split('\n').filter(l => l.startsWith('  const meetingTitle='));
   assert.equal(title.length, 1, 'one meetingTitle in ui/wire/audio.js');
-  vm.runInNewContext(`${title[0]}\n${body}; globalThis.saveMeetingNotes = saveMeetingNotes;`, context);
+  // meetingTitle reads the title rules from ui/data/meeting-titles.js, which the application loads first.
+  const titles = fs.readFileSync(path.join(root, 'ui/data/meeting-titles.js'), 'utf8');
+  vm.runInNewContext(`${titles}\n${title[0]}\n${body}; globalThis.saveMeetingNotes = saveMeetingNotes;`, context);
   return context;
 }
 const NOT_SAVED = 'meeting · Could not save these notes. Your edited notes are unchanged. · bad';
+
+test('a new title on the same notes is saved; the same title again adds nothing', () => {
+  const { store } = makeStore();
+  const context = notesSaver(store);
+  const first = context.save({ quiet: true, newRecording: true, title: 'Budget review' });
+  const renamed = context.save({ quiet: true, replaceId: first, title: 'Budget review (final)' });
+  assert.notEqual(renamed, first, 'the renamed notes are a new saved copy');
+  const results = store.read().state.savedResults;
+  assert.equal(results.length, 1, 'it replaces the earlier copy');
+  assert.equal(results[0].title, 'Budget review (final)');
+  assert.equal(context.save({ quiet: true, replaceId: renamed, title: 'Budget review (final)' }), renamed, 'the same title again adds nothing');
+});
 
 test('notes saved before their coach note arrives are linked to it, not left as an unlinked copy', () => {
   const { store } = makeStore();

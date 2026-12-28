@@ -1,0 +1,14 @@
+# Runs the Playwright UI suite in a Linux container, the same specs as the CI "UI tests" job.
+# Usage: docker compose -f docker-compose.ui-tests.yml run --build --rm ui-tests
+# --build rebuilds the image so the source copied in is current; cached dependency layers are reused.
+# Reports and failure traces land in .test-artifacts/ui on the host.
+services:
+  ui-tests:
+    build:
+      context: .
+      dockerfile: Dockerfile.ui-tests
+    # Full run by default. A shard replaces the image's command, so it must build the UI and run the browser
+    # preflight first, as CI does: `run --rm ui-tests sh -c "npm run build:ui && node scripts/ui-browser-preflight.mjs && npx playwright test --grep-invert '@mac|@linux-gap' --shard=1/5"`.
+    volumes:
+      - ./.test-artifacts/ui:/app/.test-artifacts/ui
+    shm_size: "2gb"

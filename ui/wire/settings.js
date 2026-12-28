@@ -534,6 +534,8 @@ if(OfficeKitData.source==='real'){
       const [k,l]=r, locked=!unlocked();
       if(k==='tg'&&l==='Open at login') return locked?unread(r,LOCKED_LINE):ds()?R.tg(r,ds().openAtLogin,'desk.openAtLogin'):'';
       if(k==='tg'&&l==='Restart after a crash') return locked?unread(r,LOCKED_LINE):SR.crash===null||SR.crash===undefined?'':R.tg(r,SR.crash,'gen.crash',SR.crashErr?`<span class="ps-warn">${esc(SR.crashErr)}</span>`:undefined);
+      // Off by default: the Home opening stays one colour until the person picks Weather (officekit.home.weather).
+      if(k==='seg'&&l==='Home background') return R.seg(r,[['off','Off'],['weather','Weather']],homeWeatherOn()?1:0,'gen.home_weather');
       if(k==='seg'&&l==='Theme'){ const pref=themePref(); return srow0(['seg',l,r[2],THEMES.map(([v,n])=>[n,`data-ht="${v==='system'?'auto':v}"`]),Math.max(0,THEMES.findIndex(t=>t[0]===pref))]); }
       // Glass shows only where the shell keeps a level (macOS), as in 1.0.190.
       // The window itself may not be at the saved level (macOS reducing transparency, or no glass): the row says so.
@@ -593,7 +595,9 @@ if(OfficeKitData.source==='real'){
     row(r){
       const [k,l]=r, S=EG.settings(), N=EG.state().next, m=S.meetings||EG.C.defaults().meetings;
       // Until this Mac's reminders are read nothing is claimed (and a locked Mac reads none: every command is paid).
-      if(!N) return k==='status'?`<div class="srow pnow"><span class="pdot"></span><span class="t"><b>${unlocked()?EG.status().text:'Reminders are read once OfficeKit is activated.'}</b></span></div>`:['tg','motion','calstat','corner'].includes(k)?'':undefined;
+      if(!N) return k==='status'?`<div class="srow pnow"><span class="pdot"></span><span class="t"><b>${unlocked()?EG.status().text:'Reminders are read once OfficeKit is activated.'}</b></span></div>`:['tg','motion','calstat','corner','rstyle','micuse'].includes(k)?'':undefined;
+      if(k==='rstyle') return R.seg(r,[['full','Full screen'],['side','Side panel'],['corner','Corner card']],Math.max(0,['full','side','corner'].indexOf(S.reminderStyle)),'erg.style');
+      if(k==='micuse') return R.seg(r,[['corner','Corner card'],['off','Off']],S.micUse==='off'?1:0,'erg.mic');
       if(k==='status'){ const info=EG.status();
         return `<div class="srow pnow"><span class="pdot" data-tone="${info.on&&!info.away?'ok':'off'}"></span><span class="t"><b role="status" aria-live="polite">${esc(info.text)}</b></span>${info.paused?'<a class="link acc" data-sk="erg.resume">Resume</a>':info.on?'<select aria-label="Pause reminders" data-sk="erg.pause"><option value="">Pause ▾</option><option value="hour">For 1 hour</option><option value="tomorrow">Until tomorrow</option><option value="off">Until I turn it back on</option></select>':''}<a class="link acc" data-sk="erg.try">Try one now</a></div>`; }
       if(k==='tg'&&l==='Rest your eyes') return R.tg(r,S.eyes.enabled,'erg.sw.eyes',`Every ${egSel('eyes','Eye rest interval')} look away for ${egSel('eyesDur','Eye rest duration')}`);
@@ -623,6 +627,8 @@ if(OfficeKitData.source==='real'){
     if(key==='erg.offer'){ E.save(s=>{ s.meetings.offerRecording=!s.meetings.offerRecording; }); return; }
     if(key==='erg.reduce'){ E.save(s=>{ s.reducedMotion=!s.reducedMotion; }); return; }
     if(key==='erg.corner'){ E.save(s=>{ s.corner=el.dataset.v; }); return; }
+    if(key==='erg.style'){ E.save(s=>{ s.reminderStyle=el.dataset.sv; }); return; }
+    if(key==='erg.mic'){ E.save(s=>{ s.micUse=el.dataset.sv; }); return; }
     if(key==='erg.resume'){ E.resume(); return; }
     if(key==='erg.try'){ E.call('ergonomics_preview',{kind:E.tryKind()},'Showing a sample reminder.'); return; }
   }
@@ -712,6 +718,7 @@ if(OfficeKitData.source==='real'){
     if(key==='desk.openAtLogin'){ saveDesk(sec,{openAtLogin:!(ds()&&ds().openAtLogin)}); return; }
     if(key==='gen.finder'){ try{ await f('finder_open_in_set',{enabled:!SR.finder}); say(sec,''); }catch(e){ say(sec,errText(e,'That change could not be saved.'),true); } SR.finder=await call('finder_open_in_status'); redraw(sec); return; }
     if(key==='gen.crash'){ SR.crashErr=''; try{ await f('crash_restart_set',{enabled:!SR.crash}); }catch(e){ SR.crashErr=errText(e,'Could not change this. Nothing was changed.'); } SR.crash=await call('crash_restart_status'); redraw(sec); return; }
+    if(key==='gen.home_weather'){ try{ localStorage.setItem('officekit.home.weather',el.dataset.sv==='weather'?'on':'off'); }catch(_){} redraw(sec); return; }
     if(key==='gen.glass'){ const v=el.dataset.sv; if(!SR.saved||SR.saved.glass===v) return; const saved=await SU.saveSettings({glass:v});
       if(saved&&typeof saved==='object'){ SR.saved=saved; say(sec,''); await OfficeKitWindowGlass.refresh(); } else say(sec,'Glass could not be changed. Try again.',true); redraw(sec); return; }
     if(key==='desk.filters.reset'){ saveDesk(sec,{launcherFilters:{}}); return; }

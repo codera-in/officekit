@@ -498,7 +498,9 @@ test('Clipboard: boards and search send 1.0.190\'s history queries; Copy, Paste,
   expect(problems.join('\n')).not.toContain('hello world');
 });
 
-test('Clipboard: the snippet form saves 1.0.190\'s body and shows a refusal; templates render through the API and paste; import, export and folders', async ({ page }) => {
+// The Linux container falls back to a wider system font, so the "Expand & paste" link wraps and a neighbour covers it.
+// This runs only in the macOS CI job (tag @mac), with the real font.
+test('Clipboard: the snippet form saves 1.0.190\'s body and shows a refusal; templates render through the API and paste; import, export and folders', { tag: '@mac' }, async ({ page }) => {
   const { log } = await openStudio(page);
   await page.locator('[data-ttab="Snippets"]').click();
   await expect(page.locator('#pg-clist .pg-crow')).toHaveCount(2);

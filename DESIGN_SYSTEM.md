@@ -136,6 +136,7 @@ This section holds over any older text in this file about the sidebar, Home, the
 - **Lists and menus** use the Mac's own menus. No custom web dropdowns.
 - **License.** One Mac per license at $9.89. An older license that covers more Macs keeps showing its real count. An expired, revoked or removed license is told in the notice, with its one action in the top bar.
 - **Quick controls and the small windows** (recorder, meeting reminder, Live Workspace, companion) wear the same colours, type and corners. Quick controls has no shadow behind its panel.
+- **Break reminder presentation** (approved mock `reminder-full-screen-overlay`, 2026-12-26). A break reminder shows as a full-screen dim with one centred card (72% ink, Start break and Snooze 5 min) when no app other than OfficeKit holds the microphone. Settings › Reminders chooses the style: Full screen (default), Side panel (full-height column on the right) or Corner card. While another app holds the microphone the reminder is the Corner card, or Off if the person chooses it. Meeting and call prompts always stay the corner card.
 - **Opening a tool.** Nothing zooms and the page behind never shrinks. The card's drawing glides to the head of the tool's page, never taking a press meant for what is under it, while the old page fades out and the new one fades in; Back takes the drawing home. Cards darken under the press and keep their size; small controls give a little. Reduce motion: no glide.
 
 ### Home (replaces Start; owner, 2026-12-20)

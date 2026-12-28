@@ -272,3 +272,53 @@ fn weather_is_off_without_a_city_and_shows_the_hours_from_now() {
     );
     assert!(forecast_hours(&json!([]), 0).is_empty());
 }
+
+#[test]
+fn home_reading_is_only_for_the_city_it_was_read_for() {
+    let berkeley = city();
+    let london = City {
+        name: "London".into(),
+        latitude: 51.5072,
+        longitude: -0.1276,
+        zone: "Europe/London".into(),
+    };
+    let entry = |code: &str| json!({"time": "2026-12-24T11:00:00Z", "data": {"instant": {"details": {"air_temperature": 21.6}}, "next_1_hours": {"summary": {"symbol_code": code}}}});
+    let forecast = json!({"properties": {"timeseries": [entry("clearsky_day")]}});
+    let hours = forecast_hours(&forecast, 1_798_111_800 - 3_600);
+    let card = weather_card(Some(&berkeley), Some(&hours));
+
+    let during = 1_798_111_800 - 3_600;
+    // Read for Berkeley: shown for Berkeley, waiting once the chosen city is London.
+    assert_eq!(home_reading(&card, &berkeley, during)["state"], "ready");
+    assert_eq!(home_reading(&card, &london, during)["state"], "waiting");
+    // No card yet, or a card with no temperature: waiting.
+    assert_eq!(home_reading(&json!(null), &berkeley, during)["state"], "waiting");
+    let no_forecast = weather_card(Some(&berkeley), None);
+    assert_eq!(home_reading(&no_forecast, &berkeley, during)["state"], "waiting");
+}
+
+#[test]
+fn a_forecast_hour_that_has_ended_is_waiting_not_shown() {
+    let berkeley = city();
+    let entry = json!({"time": "2026-12-24T11:00:00Z", "data": {"instant": {"details": {"air_temperature": 21.6}}, "next_1_hours": {"summary": {"symbol_code": "clearsky_day"}}}});
+    let hours = forecast_hours(&json!({"properties": {"timeseries": [entry]}}), 1_798_111_800 - 3_600);
+    let card = weather_card(Some(&berkeley), Some(&hours));
+    // The forecast hour starts at 2026-12-24 11:00 UTC (1_798_110_000) and lasts an hour.
+    let hour_ends = 1_798_110_000 + 3_600;
+    // Shown during the hour; at its end, and after, it waits so Home asks for a fresh card.
+    assert_eq!(home_reading(&card, &berkeley, hour_ends - 1)["state"], "ready");
+    assert_eq!(home_reading(&card, &berkeley, hour_ends)["state"], "waiting");
+    assert_eq!(home_reading(&card, &berkeley, hour_ends + 3_600)["state"], "waiting");
+}
+
+#[test]
+fn home_reading_carries_the_temperature_and_the_symbol() {
+    let berkeley = city();
+    let entry = |code: &str| json!({"time": "2026-12-24T11:00:00Z", "data": {"instant": {"details": {"air_temperature": -12.0}}, "next_1_hours": {"summary": {"symbol_code": code}}}});
+    let forecast = json!({"properties": {"timeseries": [entry("snow")]}});
+    let hours = forecast_hours(&forecast, 1_798_111_800 - 3_600);
+    let card = weather_card(Some(&berkeley), Some(&hours));
+    let reading = home_reading(&card, &berkeley, 1_798_111_800 - 3_600);
+    assert_eq!(reading["celsius"], json!(-12.0));
+    assert_eq!(reading["sky"], json!("cloud.snow.fill"));
+}

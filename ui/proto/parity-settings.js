@@ -40,7 +40,8 @@ Object.assign(SET,{
   general:{t:'General',g:'OfficeKit',cards:[
     ['Startup',[['tg','Open at login','So shortcuts and the menu-bar items are always ready',true],['tg','Restart after a crash','If OfficeKit closes unexpectedly, open it again. Quitting normally does not restart it.',false]]],
     ['Appearance',[['seg','Theme','Also in the ? menu',[['Light','data-ht="light"'],['Dark','data-ht="dark"'],['Follow macOS','data-ht="auto"']],'theme'],
-      ['glass','Glass','How see-through this window and the small windows that float over your apps are. If macOS is set to reduce transparency, they stay solid.',0]]],
+      ['glass','Glass','How see-through this window and the small windows that float over your apps are. If macOS is set to reduce transparency, they stay solid.',0],
+      ['seg','Home background','Weather tints the Home opening with the forecast and shows the temperature beside its heading. It needs a city in the Weather widget. Off keeps the Home one colour.',[['Off','data-sv="off"'],['Weather','data-sv="weather"']],'homeweather']]],
     ['Finder',[['tg','Open in OfficeKit','Adds it to Finder’s right-click menu, under Quick Actions and Services',false]]],
     ['License',[['lic']]],
     ['Setup',[['setup']]]]},
@@ -167,6 +168,8 @@ Object.assign(SET,{
     ['When not to remind me',[['tg','Quiet hours',`From ${isel('Quiet hours start',HALF,clock12,1320)} to ${isel('Quiet hours end',HALF,clock12,480)}`,true],
       ['fixed','When I’m away','Reminders wait until you use the keyboard or pointer again, and start over after the Mac sleeps','Always']]],
     ['Companion',[['corner','Where it appears','Bottom-right corner of the screen',3],
+      ['rstyle','Reminder style','Full screen covers the display; side panel and corner card leave it usable',0],
+      ['micuse','While the microphone is in use','A call, meeting or recording: a full screen would cover it',0],
       ['tg','Reduce motion','A still image instead of animation · also on when macOS Reduce motion is on',false]]]]}
 });
 

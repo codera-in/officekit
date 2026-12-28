@@ -36,6 +36,18 @@ def test_extension_hint_matches_longest_case_insensitive_extension(name, expecte
     assert engine_archive_manager.extension_hint(name) == expected
 
 
+@pytest.mark.parametrize(('os_name', 'platform_name', 'folder'), [
+    ('nt', 'win32', 'win'),
+    ('posix', 'linux', 'linux'),
+    ('posix', 'linux2', 'linux'),
+    ('posix', 'darwin', 'mac'),
+])
+def test_the_engine_is_looked_for_in_the_folder_of_its_own_system(os_name, platform_name, folder):
+    # The pinned 7zip-bin-full package ships win, mac and linux folders. Linux used to fall through to mac, so
+    # archive reading was switched off in the Linux container, although the Linux engine was installed.
+    assert engine_archive_manager.engine_source_folder(os_name, platform_name) == folder
+
+
 def test_bundled_engine_lists_and_extracts_zip_entries_without_changing_source():
     engine = engine_archive_manager.engine_path()
     if not engine:

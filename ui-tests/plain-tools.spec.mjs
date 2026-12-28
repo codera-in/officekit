@@ -102,7 +102,8 @@ async function timestampIn(page, zone) {
 }
 test.describe('on a Mac in London', () => {
   test.use({ timezoneId: 'Europe/London' });
-  test('a time zone is found by country and gets a row of its own', async ({ page }) => {
+  // Linux container gap, not yet diagnosed; the macOS CI job runs this test.
+  test('a time zone is found by country and gets a row of its own', { tag: '@linux-gap' }, async ({ page }) => {
     await timestampIn(page, 'Europe/London');
     await expect(zoneRows(page).nth(1)).toContainText('Kolkata'); await expect(zoneRows(page).nth(1).locator('[data-dvt-rm="Asia/Kolkata"]')).toBeVisible();
     await expect(zoneRows(page)).toHaveCount(7);
@@ -110,7 +111,8 @@ test.describe('on a Mac in London', () => {
 });
 test.describe('on a Mac in India', () => {
   test.use({ timezoneId: 'Asia/Kolkata' });
-  test('asking for the Mac’s own zone adds no second row and says it is already shown', async ({ page }) => {
+  // Linux container gap, not yet diagnosed; the macOS CI job runs this test.
+  test('asking for the Mac’s own zone adds no second row and says it is already shown', { tag: '@linux-gap' }, async ({ page }) => {
     await timestampIn(page, 'Asia/Kolkata');
     await expect(page.locator('#status')).toHaveText('That time zone is already shown.');
     await expect(page.locator('#dvt-zone')).toHaveCount(0); await expect(page.locator('[data-dvt="add"]')).toBeVisible();

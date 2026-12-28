@@ -86,6 +86,55 @@ pub struct Settings {
     pub meetings: MeetingSettings,
     #[serde(default)]
     pub quick_controls_paused: bool,
+    /// How a break reminder is shown while the microphone is free: "full" (the whole display, dimmed),
+    /// "side" (a full-height column on the right) or "corner" (the card in the chosen corner).
+    #[serde(default = "default_reminder_style")]
+    pub reminder_style: String,
+    /// While another app holds the microphone: "corner" (the card, so a call is not covered) or "off".
+    #[serde(default = "default_mic_use")]
+    pub mic_use: String,
+}
+
+fn default_reminder_style() -> String {
+    "full".into()
+}
+
+fn default_mic_use() -> String {
+    "corner".into()
+}
+
+/// The style a reminder is shown in right now: the chosen one, unless the microphone is in use, when it is the corner card.
+pub fn presentation(settings: &Settings, mic_busy: bool) -> &'static str {
+    match (mic_busy, settings.reminder_style.as_str()) {
+        (true, _) | (false, "corner") => "corner",
+        (false, "side") => "side",
+        _ => "full",
+    }
+}
+
+/// Set by the reminder loop each second: whether any app other than OfficeKit holds the microphone.
+pub static MIC_BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Set by the reminder loop each second when the microphone state cannot be read. Unknown is not busy: "Off"
+/// does not hide reminders on a guess, but a break reminder stays a corner card, never the full screen.
+pub static MIC_UNKNOWN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The style of a wellness reminder, given the microphone state. An unknown state takes the corner card.
+pub fn wellness_presentation(settings: &Settings, mic_busy: bool, mic_unknown: bool) -> &'static str {
+    if mic_unknown {
+        "corner"
+    } else {
+        presentation(settings, mic_busy)
+    }
+}
+
+/// A wellness reminder that `view` hides because the microphone is busy and "Off" is chosen. It is not on
+/// screen, so it must not hold back a call or meeting prompt.
+fn wellness_hidden(s: &Snapshot) -> bool {
+    s.mic_busy
+        && s.settings.mic_use == "off"
+        && s.prompt
+            .as_ref()
+            .is_some_and(|prompt| !matches!(prompt.kind.as_str(), "meeting" | "call"))
 }
 impl Default for Settings {
     fn default() -> Self {
@@ -115,6 +164,8 @@ impl Default for Settings {
             },
             meetings: MeetingSettings::default(),
             quick_controls_paused: false,
+            reminder_style: default_reminder_style(),
+            mic_use: default_mic_use(),
         }
     }
 }
@@ -126,6 +177,11 @@ impl Settings {
                 .contains(&self.corner.as_str())
         {
             return Err("Unsupported reminder settings version or corner".into());
+        }
+        if !["full", "side", "corner"].contains(&self.reminder_style.as_str())
+            || !["corner", "off"].contains(&self.mic_use.as_str())
+        {
+            return Err("Unsupported reminder style or microphone choice".into());
         }
         if self.quiet_hours.start_minutes > 1439
             || self.quiet_hours.end_minutes > 1439
@@ -187,6 +243,10 @@ pub struct NextDue {
 #[serde(rename_all = "camelCase")]
 pub struct Snapshot {
     settings: Settings,
+    /// The style the reminder is shown in now ("full", "side" or "corner"), after the microphone rule.
+    presentation: &'static str,
+    /// Whether another app holds the microphone right now.
+    mic_busy: bool,
     activity_supported: bool,
     paused_remaining_seconds: Option<u64>,
     /// Active seconds left per reminder: they count down only while the person is at the Mac.
@@ -630,6 +690,8 @@ impl Core {
     fn snapshot(&self, now: u64, motion: MotionSnapshot) -> Snapshot {
         Snapshot {
             settings: self.settings.clone(),
+            presentation: "corner",
+            mic_busy: false,
             activity_supported: cfg!(target_os = "macos"),
             paused_remaining_seconds: self.paused_until.map(|t| t.saturating_sub(now)),
             next_due: KINDS
@@ -813,6 +875,10 @@ fn authorize_quick_controls<R: TauriRuntime>(
 /// The reminder card: a 380 x 240 pt window holding the mascot and the text (approved 2026-12-05).
 const COMPANION_WIDTH: f64 = 380.0;
 const COMPANION_HEIGHT: f64 = 240.0;
+/// The side presentation's column, in logical pixels.
+const SIDE_WIDTH: f64 = 380.0;
+/// The window box last applied to the companion (x, y, width, height in physical pixels).
+static COMPANION_BOX: std::sync::Mutex<Option<(i32, i32, u32, u32)>> = std::sync::Mutex::new(None);
 /// The corner the card was last placed under; saved positions are only written and used for it.
 static COMPANION_CORNER: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
 static COMPANION_MOVE_SAVER: std::sync::atomic::AtomicBool =
@@ -916,7 +982,8 @@ pub struct HitRect {
     width: f64,
     height: f64,
 }
-const MAX_HIT_AREAS: usize = 8;
+/// Enough tiles for a full-screen reminder on a large display: a 2000 px tile per side (see assets/ergonomics-hit-tiles.js).
+const MAX_HIT_AREAS: usize = 16;
 const MAX_HIT_SIDE: f64 = 2000.0;
 pub fn validate_hit_areas(rects: &[HitRect]) -> Result<(), String> {
     if rects.len() > MAX_HIT_AREAS {
@@ -1104,7 +1171,11 @@ pub(crate) fn show_card<R: TauriRuntime>(
     show_without_activation(app, window)
 }
 fn view<R: TauriRuntime>(app: &AppHandle<R>, s: &Snapshot) -> Result<(), String> {
+    // "Off" while the microphone is in use hides the break reminders for that time. Meeting and call prompts
+    // are not breaks, so they still show (the call recording offer must not be lost).
+    let quiet = wellness_hidden(s);
     if s.prompt.is_some()
+        && !quiet
         && app
             .get_webview_window(crate::meeting_result::LABEL)
             .is_some()
@@ -1116,7 +1187,7 @@ fn view<R: TauriRuntime>(app: &AppHandle<R>, s: &Snapshot) -> Result<(), String>
         }
         return Ok(());
     }
-    if s.prompt.is_none() {
+    if s.prompt.is_none() || quiet {
         if let Some(w) = app.get_webview_window("ergonomics") {
             if let Ok(mut hidden) = LAST_COMPANION_HIDE.lock() {
                 *hidden = Some(Instant::now());
@@ -1130,6 +1201,10 @@ fn view<R: TauriRuntime>(app: &AppHandle<R>, s: &Snapshot) -> Result<(), String>
     if app.get_webview_window("ergonomics").is_none() {
         // A new companion starts clickable and waits for its page to report its click areas.
         COMPANION_GENERATION.fetch_add(1, Ordering::SeqCst);
+        // A new window has its own size, so the box it was last given is forgotten.
+        if let Ok(mut last) = COMPANION_BOX.lock() {
+            *last = None;
+        }
         if let Some(state) = app.try_state::<Runtime>() {
             if let Ok(mut rects) = state.companion_hit_areas.lock() {
                 *rects = None;
@@ -1173,47 +1248,82 @@ fn view<R: TauriRuntime>(app: &AppHandle<R>, s: &Snapshot) -> Result<(), String>
     if let Some(m) = monitor {
         let a = m.work_area();
         let scale = m.scale_factor();
+        let style = s.presentation;
+        // Only the corner card remembers where it was dragged; the full and side presentations are always placed.
         if let Ok(mut corner) = COMPANION_CORNER.lock() {
-            *corner = s.settings.corner.clone();
+            *corner = if style == "corner" {
+                s.settings.corner.clone()
+            } else {
+                String::new()
+            };
         }
-        // A spot the card was dragged to is used only if it still sits on a screen and the corner has not changed.
-        let width = (COMPANION_WIDTH * scale).round() as u32;
-        let height = (COMPANION_HEIGHT * scale).round() as u32;
-        let screens: Vec<(i32, i32, u32, u32)> = w
-            .available_monitors()
-            .unwrap_or_default()
-            .iter()
-            .map(|screen| {
+        let origin = m.position();
+        let full = m.size();
+        let target: (i32, i32, u32, u32) = match style {
+            // Full screen covers the whole display, menu bar included.
+            "full" => (origin.x, origin.y, full.width, full.height),
+            // Side is a full-height column on the right edge.
+            "side" => {
+                let width = (SIDE_WIDTH * scale).round() as u32;
                 (
-                    screen.position().x,
-                    screen.position().y,
-                    screen.size().width,
-                    screen.size().height,
+                    origin.x + full.width as i32 - width as i32,
+                    origin.y,
+                    width,
+                    full.height,
                 )
-            })
-            .collect();
-        let saved = app
-            .path()
-            .app_data_dir()
-            .ok()
-            .and_then(|dir| companion_position::load(&dir))
-            .filter(|saved| saved.corner == s.settings.corner)
-            .filter(|saved| {
-                companion_position::fits_on_screen(saved.x, saved.y, width, height, &screens)
-            });
-        let (x, y) = match saved {
-            Some(saved) => (saved.x, saved.y),
-            None => corner_position(
-                &s.settings.corner,
-                a.position.x,
-                a.position.y,
-                a.size.width,
-                a.size.height,
-                scale,
-            ),
+            }
+            _ => {
+                // A spot the card was dragged to is used only if it still sits on a screen and the corner has not changed.
+                let width = (COMPANION_WIDTH * scale).round() as u32;
+                let height = (COMPANION_HEIGHT * scale).round() as u32;
+                let screens: Vec<(i32, i32, u32, u32)> = w
+                    .available_monitors()
+                    .unwrap_or_default()
+                    .iter()
+                    .map(|screen| {
+                        (
+                            screen.position().x,
+                            screen.position().y,
+                            screen.size().width,
+                            screen.size().height,
+                        )
+                    })
+                    .collect();
+                let saved = app
+                    .path()
+                    .app_data_dir()
+                    .ok()
+                    .and_then(|dir| companion_position::load(&dir))
+                    .filter(|saved| saved.corner == s.settings.corner)
+                    .filter(|saved| {
+                        companion_position::fits_on_screen(
+                            saved.x, saved.y, width, height, &screens,
+                        )
+                    });
+                let (x, y) = match saved {
+                    Some(saved) => (saved.x, saved.y),
+                    None => corner_position(
+                        &s.settings.corner,
+                        a.position.x,
+                        a.position.y,
+                        a.size.width,
+                        a.size.height,
+                        scale,
+                    ),
+                };
+                (x, y, width, height)
+            }
         };
-        w.set_position(tauri::PhysicalPosition::new(x, y))
-            .map_err(|_| "Cannot position reminder companion")?;
+        // The window is resized and moved only when its box changes, not on every tick.
+        if let Ok(mut last) = COMPANION_BOX.lock() {
+            if *last != Some(target) {
+                w.set_size(tauri::PhysicalSize::new(target.2, target.3))
+                    .map_err(|_| "Cannot size reminder companion")?;
+                w.set_position(tauri::PhysicalPosition::new(target.0, target.1))
+                    .map_err(|_| "Cannot position reminder companion")?;
+                *last = Some(target);
+            }
+        }
     }
     if !w
         .is_visible()
@@ -1243,6 +1353,11 @@ fn show_without_activation<R: TauriRuntime>(
             let address = pointer as usize;
             let shown = guard_appkit(move || unsafe {
                 let ns_window = &*(address as *const objc2_app_kit::NSWindow);
+                // Ask AppKit for a non-activating panel style, so a click on a reminder button does not
+                // raise OfficeKit's main window. The class stays NSWindow (see above); the style bit is
+                // set on every show, which is harmless once it is already there.
+                let style = ns_window.styleMask() | objc2_app_kit::NSWindowStyleMask::NonactivatingPanel;
+                ns_window.setStyleMask(style);
                 ns_window.orderFrontRegardless();
             });
             if let Err(reason) = shown {
@@ -1357,7 +1472,30 @@ pub fn next_break<R: TauriRuntime>(app: &AppHandle<R>) -> crate::launcher_widget
     };
     core
 }
-fn with_calendar(
+fn with_calendar(snapshot: Snapshot, calendar: &CalendarCore, wall: u64, minute: u16) -> Snapshot {
+    let mic_busy = MIC_BUSY.load(Ordering::Relaxed);
+    let mic_unknown = MIC_UNKNOWN.load(Ordering::Relaxed);
+    // The prompt rules need to know whether the microphone is busy, so it is set before they run.
+    let mut snapshot = Snapshot {
+        mic_busy,
+        ..snapshot
+    };
+    snapshot = with_prompts(snapshot, calendar, wall, minute);
+    // Only the break reminders take the full screen or the side panel. A meeting or call prompt stays a corner card,
+    // because it is about something happening now and is not a break.
+    let wellness = !matches!(
+        snapshot.prompt.as_ref().map(|prompt| prompt.kind.as_str()),
+        Some("meeting") | Some("call")
+    );
+    snapshot.presentation = if wellness {
+        wellness_presentation(&snapshot.settings, mic_busy, mic_unknown)
+    } else {
+        "corner"
+    };
+    snapshot
+}
+
+fn with_prompts(
     mut snapshot: Snapshot,
     calendar: &CalendarCore,
     wall: u64,
@@ -1366,6 +1504,7 @@ fn with_calendar(
     let state = calendar.snapshot(&snapshot.settings.meetings, wall);
     let reminders_on = snapshot.paused_remaining_seconds.is_none()
         && !snapshot.settings.quiet_hours.contains(minute);
+    let hidden_wellness = wellness_hidden(&snapshot);
     if reminders_on || state.preview {
         if let Some(event) = state.selected_event.as_ref().filter(|event| {
             let left = event.start.saturating_sub(wall);
@@ -1374,7 +1513,8 @@ fn with_calendar(
             state.preview
                 || left <= MEETING_VISIBLE_SECONDS
                     && (left <= MEETING_FULL_SECONDS
-                        || snapshot.prompt.as_ref().is_none_or(|p| p.phase == "teaser"))
+                        || snapshot.prompt.as_ref().is_none_or(|p| p.phase == "teaser")
+                        || hidden_wellness)
         }) {
             snapshot.prompt = Some(Prompt {
                 id: event.id.clone(),
@@ -1404,7 +1544,7 @@ fn with_calendar(
         && snapshot
             .prompt
             .as_ref()
-            .is_none_or(|p| p.phase == "teaser" && p.kind != "meeting")
+            .is_none_or(|p| (p.phase == "teaser" || hidden_wellness) && p.kind != "meeting")
     {
         if let Some(offer) = calendar.call_offer(wall) {
             snapshot.prompt = Some(Prompt {
@@ -1539,6 +1679,18 @@ fn start_with_profile_and_path<R: TauriRuntime>(
                 } else {
                     None
                 };
+                // Any app but OfficeKit holding the microphone keeps the full-screen reminder off. This reads bundle ids
+                // only, and the rule needs it even when the record offer is off; no audio is opened.
+                match call_detect::microphone_in_use() {
+                    Some(busy) => {
+                        MIC_UNKNOWN.store(false, Ordering::Relaxed);
+                        MIC_BUSY.store(busy, Ordering::Relaxed);
+                    }
+                    None => {
+                        MIC_UNKNOWN.store(true, Ordering::Relaxed);
+                        MIC_BUSY.store(false, Ordering::Relaxed);
+                    }
+                }
                 let recording = offer_calls && recording_active(&app);
                 // Coach me ends with the call whether or not the record offer is on, so it reads the
                 // call itself rather than the offer-gated value above.
@@ -2107,6 +2259,11 @@ mod tests {
             "the reminder must stay tao's NSWindow"
         );
         assert!(source.contains("orderFrontRegardless"));
+        // A click on the reminder must not activate OfficeKit: the window carries the non-activating style bit.
+        assert!(
+            source.contains("NSWindowStyleMask::NonactivatingPanel"),
+            "the reminder window must be a non-activating panel style"
+        );
     }
     #[test]
     fn appkit_work_on_the_reminder_path_reports_an_exception_instead_of_aborting() {
@@ -3587,8 +3744,8 @@ mod tests {
         assert!(validate_hit_areas(&[]).is_ok());
         assert!(validate_hit_areas(&[rect(0.0, 0.0, 300.0, 460.0)]).is_ok());
         assert!(validate_hit_areas(&[rect(16.0, 20.0, 2000.0, 1.0)]).is_ok());
-        assert!(validate_hit_areas(&vec![rect(0.0, 0.0, 1.0, 1.0); 8]).is_ok());
-        assert!(validate_hit_areas(&vec![rect(0.0, 0.0, 1.0, 1.0); 9]).is_err());
+        assert!(validate_hit_areas(&vec![rect(0.0, 0.0, 1.0, 1.0); 16]).is_ok());
+        assert!(validate_hit_areas(&vec![rect(0.0, 0.0, 1.0, 1.0); 17]).is_err());
         for bad in [
             rect(-1.0, 0.0, 10.0, 10.0),
             rect(0.0, -0.5, 10.0, 10.0),
@@ -3667,5 +3824,82 @@ mod tests {
             window_local_point((3400.0, 600.0), 1.0, (1600, 200), 1.0),
             Some((100.0, 100.0))
         );
+    }
+
+    #[test]
+    fn an_unknown_microphone_state_keeps_a_wellness_reminder_a_corner_card() {
+        // The state could not be read: it is not "free", so the reminder must not take the full screen.
+        let settings = Settings::default();
+        assert_eq!(wellness_presentation(&settings, false, true), "corner");
+        assert_eq!(wellness_presentation(&settings, false, false), "full");
+        assert_eq!(wellness_presentation(&settings, true, false), "corner");
+    }
+
+    #[test]
+    fn a_busy_microphone_with_off_hides_only_the_wellness_reminder() {
+        let mut snapshot = Core::new(Settings::default(), 0).snapshot(0, headphone_motion::snapshot());
+        snapshot.mic_busy = true;
+        snapshot.settings.mic_use = "off".into();
+        snapshot.prompt = Some(Prompt {
+            id: "eye".into(),
+            kind: "eye".into(),
+            phase: "ready".into(),
+            remaining_seconds: None,
+            preview: false,
+            record_offer: false,
+            call_app: None,
+            deadline: 0,
+        });
+        assert!(wellness_hidden(&snapshot), "a break prompt is hidden");
+        snapshot.prompt.as_mut().unwrap().kind = "call".into();
+        assert!(!wellness_hidden(&snapshot), "a call offer is never hidden");
+        snapshot.prompt.as_mut().unwrap().kind = "meeting".into();
+        assert!(!wellness_hidden(&snapshot), "a meeting is never hidden");
+        snapshot.mic_busy = false;
+        snapshot.prompt.as_mut().unwrap().kind = "eye".into();
+        assert!(!wellness_hidden(&snapshot), "a free microphone hides nothing");
+    }
+
+    #[test]
+    fn the_microphone_in_use_turns_full_screen_into_the_corner_card() {
+        let mut settings = Settings::default();
+        assert_eq!(
+            presentation(&settings, false),
+            "full",
+            "the default is full screen"
+        );
+        assert_eq!(
+            presentation(&settings, true),
+            "corner",
+            "a busy microphone never covers the screen"
+        );
+        settings.reminder_style = "side".into();
+        assert_eq!(presentation(&settings, false), "side");
+        assert_eq!(presentation(&settings, true), "corner");
+        settings.reminder_style = "corner".into();
+        assert_eq!(presentation(&settings, false), "corner");
+    }
+
+    #[test]
+    fn a_settings_file_from_before_the_style_still_loads_with_the_defaults() {
+        let mut value = serde_json::to_value(Settings::default()).unwrap();
+        let map = value.as_object_mut().unwrap();
+        map.remove("reminderStyle");
+        map.remove("micUse");
+        let loaded: Settings = serde_json::from_value(value).unwrap();
+        assert_eq!(loaded.reminder_style, "full");
+        assert_eq!(loaded.mic_use, "corner");
+    }
+
+    #[test]
+    fn an_unknown_style_or_microphone_choice_is_refused() {
+        let mut settings = Settings::default();
+        settings.reminder_style = "banner".into();
+        assert!(settings.validate().is_err());
+        settings.reminder_style = "full".into();
+        settings.mic_use = "always".into();
+        assert!(settings.validate().is_err());
+        settings.mic_use = "off".into();
+        assert!(settings.validate().is_ok());
     }
 }

@@ -78,7 +78,8 @@ async function addClient(page, name, email) {
   await expect(screen.locator('.ok-inv-status')).toHaveText('Saved');
 }
 
-test('a first run through to an issued, part-paid, repeating invoice, with totals and a preview that follow the typing', async ({ page, request }) => {
+// Linux container gap, not yet diagnosed; the macOS CI job runs this test.
+test('a first run through to an issued, part-paid, repeating invoice, with totals and a preview that follow the typing', { tag: '@linux-gap' }, async ({ page, request }) => {
   test.setTimeout(120_000);
   const root = await tempDir('ui');
   const screen = page.locator('#v-tool');
@@ -211,7 +212,8 @@ test('a first run through to an issued, part-paid, repeating invoice, with total
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 });
 
-test('a change made in another window keeps what was typed here and offers Reload', async ({ page, request }) => {
+// Linux container gap, not yet diagnosed; the macOS CI job runs this test.
+test('a change made in another window keeps what was typed here and offers Reload', { tag: '@linux-gap' }, async ({ page, request }) => {
   test.setTimeout(90_000);
   const root = await tempDir('conflict');
   const screen = page.locator('#v-tool');
@@ -239,7 +241,8 @@ test('a change made in another window keeps what was typed here and offers Reloa
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 });
 
-test('the last workspace reopens, one whose folder is gone offers Locate…, and a backup restores from the first screen', async ({ page, request }) => {
+// Linux container gap, not yet diagnosed; the macOS CI job runs this test.
+test('the last workspace reopens, one whose folder is gone offers Locate…, and a backup restores from the first screen', { tag: '@linux-gap' }, async ({ page, request }) => {
   test.setTimeout(90_000);
   const root = await tempDir('reopen'), destination = await tempDir('restore');
   const backupPath = `${destination}-backup.zip`;
