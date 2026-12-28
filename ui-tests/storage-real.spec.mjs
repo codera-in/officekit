@@ -229,6 +229,29 @@ test('with no earlier check one starts on open; cache folders can be freed early
   expect(hits.some(h => h.path === '/api/storage-scans/scan-1?candidates=safe')).toBe(true);
 });
 
+test('while the check runs, its card is drawn on every poll and the moving bar carries on instead of starting over', async ({ page }) => {
+  let polls = 0;
+  await start(page, { native: { storage_scan_start: scan(null, { state: 'running', progress: 0, safeReady: false, phase: 'caches', checkedAt: null }) },
+    routes: { '/api/storage-scans/scan-1**': () => (++polls, scan(null, { state: 'running', progress: 0, safeReady: false, phase: 'caches', checkedAt: null })) } });
+  await open(page, 'storage_analyzer');
+  const bar = v(page).locator('.wk.ind .wk-bar i');
+  await expect(v(page).locator('.wk-t')).toHaveText('Checking this Mac');
+  const delay = () => bar.evaluate(n => { const d = getComputedStyle(n).animationDelay; return parseFloat(d) * (d.endsWith('ms') ? 1 : 1000); });
+  // A busy CI container polls slowly, so the waits are generous (one run of the whole file timed out at 10 s).
+  await expect.poll(delay, { timeout: 20000 }).toBeLessThan(0);
+  // Where the bar's animation is, read with the page's own clock. Across a redraw it must have moved on by exactly the
+  // time that passed: a restart moves it back, and a delay that runs ahead (CodeRabbit on #129) moves it too far.
+  // currentTime counts from when this card was drawn; the negative delay is how far the work had run by then.
+  const clock = () => bar.evaluate(n => { const a = n.getAnimations()[0], d = getComputedStyle(n).animationDelay, ms = parseFloat(d) * (d.endsWith('ms') ? 1 : 1000);
+    return { now: performance.now(), at: a ? Number(a.currentTime) - ms : NaN }; });
+  const first = await delay(), before = await clock(), seen = polls;
+  await expect.poll(() => polls, { timeout: 20000 }).toBeGreaterThan(seen + 1);
+  await expect.poll(delay, { timeout: 20000 }).toBeLessThan(first - 500);
+  const after = await clock();
+  expect(Number.isFinite(before.at) && Number.isFinite(after.at)).toBe(true);
+  expect(Math.abs((after.at - before.at) - (after.now - before.now))).toBeLessThan(400);
+});
+
 test('Find duplicate files opens on its group: one copy always kept, the keep rule and Keep this change it', async ({ page }) => {
   const set = 'a'.repeat(32);
   const a = cand('duplicates', 'film.mov', 0.3 * GB, { path: `${HOME}/Movies/film.mov`, setId: set, keep: true, createdAt: OLD - 100, unit: 'film.mov' });
