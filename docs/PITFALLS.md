@@ -30,6 +30,22 @@
 - Root cause (retro): implementation. "They always agree" was met by sending one flag, but each side still rounded on its own, and the tests used round numbers (25 → 77) where the two rules agree.
 - Prevention: when two surfaces must show the same value, test the boundary where their languages differ (negative halves for rounding) on both sides with the same cases, and put the decision in a pure function with a test of every arm.
 - Test: `tests/home-weather.test.mjs` and `tests/macos-launcher-logic-tests.swift` (−0.5, 0.5, −0.4, −22.5 in °F); `app_settings::tests::follow_macos_takes_the_chosen_unit_and_otherwise_the_region_default`; `launcher_widgets_tests::the_panel_and_home_carry_the_same_temperature_unit`.
+### P-291 — Tests that accepted a wrong answer: a later rule, a bar running ahead, an older frame's callback
+- Date: 2026-12-29 · Feature: weather-bar-storage-progress (PR #129) · Caught in: review (CodeRabbit, after the board signed off)
+- Missed by: se-senior-engineer and the review board · Caught by: CodeRabbit (three minor threads on #129)
+- What happened: the Reduce motion test searched all CSS after the block, so a matching rule later in the file passed it. The Storage test asked only that the delay had grown, so a bar that ran twice as fast passed. The no-fade step let an earlier change's frames restore the fade during a newer change; no test overlapped two changes.
+- Root cause (retro): tests. Each checked that the right value appeared, not that it was the only value that could pass: no bound on where the match came from, no comparison with the elapsed time, no overlapping calls.
+- Prevention: a source pin is cut to its own block; a motion test compares the animation's position with the clock (`Animation.currentTime` against `performance.now()`); a delayed callback that undoes a state change is tied to the change that scheduled it (a turn counter) and tested with two changes overlapping.
+- Test: `tests/work-card-motion.test.mjs` (Reduce motion block only), `ui-tests/storage-real.spec.mjs:232` (position against the clock, within 400 ms), `tests/home-weather.test.mjs` "when the tint changes…" (two overlapping changes; red on the code before the turn counter).
+- Linear: none.
+
+### P-290 — The working card's bar started over on every redraw (recurred)
+- Date: 2026-12-29 · Feature: weather-bar-storage-progress (PR #129) · Caught in: production (owner: "the progress is always getting restarted … I think that is recurring again")
+- Missed by: se-senior-engineer (earlier fix) · Caught by: owner; round-1 review then found the reduced-motion copy (se-ux-reviewer UX-1, MAJOR)
+- What happened: Clean up storage › Checking this Mac redraws its whole page, card included, on every status poll. The CSS animations of the moving bar and the ring had no delay, so each new card began them at the left. The earlier fix (`startTime=0` in `ui/look/work.js`) only covered the card `wkSync` keeps, not pages that draw a new one. The first fix here missed the Reduce motion rule, whose `animation` shorthand reset the delay again.
+- Root cause (retro): implementation. `work.js` already set `--wk-at` (the elapsed time) on every card, but no CSS rule used it, and the fix was checked on one caller and one motion setting.
+- Prevention: every animation on the working card (and any shorthand that overrides it, including under `prefers-reduced-motion`) starts at `var(--wk-at,0ms)`, so a redraw carries on whoever draws the card.
+- Test: `tests/work-card-motion.test.mjs` (all three animations; red with any delay removed), `ui-tests/storage-real.spec.mjs` "while the check runs, its card is drawn on every poll and the moving bar carries on instead of starting over" (red on the old CSS: delay `0s`).
 - Linear: none (owner-reported, no ticket).
 
 ### P-289 — The CI re-run helper could re-run a superseded run, and its test only read the text
@@ -186,6 +202,10 @@
   hidden-ancestor check left every test green. Fixed by moving the overlay to
   `src-tauri/macos-capture-bar-working.swift`, compiled into the capture-bar test binary, with an
   injected counting spinner; all three mutations seen red.
+- Recurred: 2026-12-29 · weather-bar-storage-progress (PR #129) · se-qa QA-1 (MAJOR): the Home
+  title-bar tint was tested by running `homeBarTint` on a stand-in window and reading `look.css` as
+  text; a rule tinting every page stayed green. Fixed with `ui-tests/home-weather-bar.spec.mjs`,
+  which reads the computed colours of the real bar on Home, on Files and with no reading.
 
 ### P-003 — Overlay text laid out at one card size only
 - Date: 2026-12-11 · Feature: capture-bar-working-spinner · Caught in: review round 1

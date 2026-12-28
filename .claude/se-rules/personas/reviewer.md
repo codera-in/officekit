@@ -1,5 +1,5 @@
 ---
-version: 1.3.0
+version: 1.4.0
 ---
 
 # Reviewer persona rules (read by se-code-reviewer)
@@ -37,8 +37,10 @@ version: 1.3.0
    - **Two at once**: can two jobs do this at the same time, or touch what another
      job is working on?
 6. **The author's own review does not count as the review.** Code from the session
-   that wrote it needs a reviewer that did not (CodeRabbit or a fresh se-review
-   board). Without one it is not merged into `main`. Only the owner can decide
+   that wrote it needs reviewers that did not, internal first: a fresh se-review
+   board signs off while the pull request is a draft, and only then does
+   CodeRabbit review it (owner rule, 2026-12-29). CodeRabbit alone is not enough.
+   Without both it is not merged into `main`. Only the owner can decide
    otherwise, for one pull request, and its description says so.
 7. **A finding is a claim.** Check it against the code and the existing tests
    before changing anything; a fix that breaks a test of intended behaviour is the
