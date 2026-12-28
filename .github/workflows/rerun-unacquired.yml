@@ -1,0 +1,48 @@
+name: Re-run jobs GitHub gave no runner
+
+# GitHub's hosted macOS arm64 pool runs short at times: a job then waits about 15 minutes and is cancelled with
+# "The job was not acquired by Runner of type hosted even after multiple attempts" (runs 52272114781,
+# 52325204089, 52343248107, December 2026). Nothing in the code failed, but no run passed, so `record` never
+# ran and the signed Mac build repeated every test. This re-runs the failed jobs of such a run, at most twice.
+# It runs no code from the pull request: it only reads the run's annotations and asks GitHub to re-run it.
+# A run cancelled by a newer push has no such annotation and is left alone.
+on:
+  workflow_run:
+    workflows: ['OfficeKit tests']
+    types: [completed]
+
+permissions:
+  actions: write
+  checks: read
+
+jobs:
+  rerun:
+    name: Re-run jobs that never got a runner
+    if: >-
+      github.event.workflow_run.run_attempt < 3 &&
+      (github.event.workflow_run.conclusion == 'failure' || github.event.workflow_run.conclusion == 'cancelled')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      RUN_ID: ${{ github.event.workflow_run.id }}
+      ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+
+    steps:
+      - name: Find jobs that were never acquired and re-run them
+        run: |
+          jobs=$(gh api "repos/$REPO/actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs?per_page=100" \
+            --jq '.jobs[] | select(.conclusion == "cancelled" or .conclusion == "failure") | select((.runner_name // "") == "") | .id')
+          unacquired=0
+          for job in $jobs; do
+            if gh api "repos/$REPO/check-runs/$job/annotations" --jq '.[].message' | grep -q 'was not acquired by Runner'; then
+              unacquired=$((unacquired + 1))
+            fi
+          done
+          if [ "$unacquired" -eq 0 ]; then
+            echo "No job of run $RUN_ID went without a runner; nothing to re-run."
+            exit 0
+          fi
+          echo "$unacquired job(s) of run $RUN_ID never got a runner; re-running its failed jobs (attempt $ATTEMPT)."
+          gh run rerun "$RUN_ID" --repo "$REPO" --failed
