@@ -88,6 +88,24 @@ test('with a reading, the Home title bar takes the banner colour and ink; withou
   assert.doesNotThrow(() => homeBarTint({ state: 'ready', celsius: 1, sky: 'cloud.fill' }), 'no window, nothing to tint');
 });
 
+test('when the tint changes the bar skips its fade for two frames, so it changes with the banner; a redraw with the same tint keeps the fade', () => {
+  const frames = [];
+  globalThis.requestAnimationFrame = fn => frames.push(fn);
+  const bar = { style: { transition: '' } };
+  win = { ...fakeWin(), querySelector: sel => (sel === '.tbar' ? bar : null) };
+  try {
+    const sunny = { state: 'ready', celsius: 31, sky: 'sun.max.fill' };
+    homeBarTint(sunny);
+    assert.equal(bar.style.transition, 'none', 'the reading arrived: no fade');
+    frames.shift()(); assert.equal(bar.style.transition, 'none', 'still off after one frame');
+    frames.shift()(); assert.equal(bar.style.transition, '', 'the fade is back after two');
+    homeBarTint(sunny);
+    assert.equal(frames.length, 0, 'same tint again: nothing changed, the fade stays');
+    homeBarTint(null);
+    assert.equal(bar.style.transition, 'none', 'the reading went: no fade');
+  } finally { delete globalThis.requestAnimationFrame; win = null; }
+});
+
 test('the bar tint is drawn with Home, off for the locked Home, and only on the Home view; the selected tab keeps its ink', () => {
   assert.match(source, /homeBarTint\(free\?null:st\.homeWx\);/);
   const css = readFileSync(join(here, '..', 'ui', 'look', 'look.css'), 'utf8');
