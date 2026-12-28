@@ -123,6 +123,19 @@ test('meeting-note bookmarks preserve edited Markdown but never require transcri
   assert.equal(store.read().state.savedResults.length, 1);
 });
 
+test('notes keep how their title was made, and an unknown title source is refused', () => {
+  for (const titleSource of ['calendar', 'generated', 'date']) {
+    const { store } = makeStore();
+    const saved = store.saveResultSnapshot({ kind: 'meeting-notes', toolId: 'dictate_stt', title: 'Design review', inputs: { titleSource }, result: { markdown: 'Notes' } });
+    assert.equal(saved.ok, true, `titleSource ${titleSource} is saved`);
+    assert.equal(store.read().state.savedResults[0].inputs.titleSource, titleSource);
+  }
+  for (const inputs of [{ titleSource: 'other' }, { titleSource: 7 }, { titleSource: 'calendar', transcript: 'x' }]) {
+    const { store } = makeStore();
+    assert.equal(store.saveResultSnapshot({ kind: 'meeting-notes', toolId: 'dictate_stt', title: 'Design review', inputs, result: { markdown: 'Notes' } }).code, 'invalid-snapshot', JSON.stringify(inputs));
+  }
+});
+
 test('a coached meeting saves with its coach note, and any other input is still refused', () => {
   const { store } = makeStore();
   const save = inputs => store.saveResultSnapshot({

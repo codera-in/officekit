@@ -636,7 +636,8 @@
           if (!Object.hasOwn(snapshot, 'kind')) return true;
           return snapshot.kind === 'meeting-notes' && snapshot.toolId === 'dictate_stt' &&
               snapshot.inputs && typeof snapshot.inputs === 'object' && !Array.isArray(snapshot.inputs) &&
-              Object.keys(snapshot.inputs).every(key => key === 'coachSessionId' && typeof snapshot.inputs[key] === 'string' && UUID.test(snapshot.inputs[key])) &&
+              Object.keys(snapshot.inputs).every(key => (key === 'coachSessionId' && typeof snapshot.inputs[key] === 'string' && UUID.test(snapshot.inputs[key])) ||
+                  (key === 'titleSource' && ['calendar', 'generated', 'date'].includes(snapshot.inputs[key]))) &&
               snapshot.result && typeof snapshot.result === 'object' &&
               !Array.isArray(snapshot.result) && Object.keys(snapshot.result).length === 1 &&
               typeof snapshot.result.markdown === 'string' && snapshot.result.markdown.trim().length > 0 &&

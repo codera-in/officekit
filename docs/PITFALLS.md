@@ -46,6 +46,14 @@
   Storage page and keeps its title there. Check UI fixes on the page the desktop app shows, not only the web page.
 - Test: `ui-tests/app-tour.spec.mjs`, `ui-tests/storage-cleaner.spec.mjs`, `tests/app-tour-ui.test.mjs`.
 
+### P-288 — A new saved field was not allowed by the store's validator
+- Date: 2026-12-28 · Feature: Meeting notes titles on #126 · Caught in: CI (ui-suite, 9 Linux and macOS meeting tests)
+- Missed by: se-senior-engineer, unit tests · Caught by: CI UI suite ("Could not save these notes")
+- What happened: the title source was added to the notes' `inputs`, but the local store only accepts `coachSessionId` there. Every meeting save was refused, and the UI showed a save error.
+- Root cause (retro): tests. The Node tests called the saving code without the store's validator, and the UI tests were not run before the fix was pushed.
+- Prevention: a field added to a saved record is added to the store's validator in the same change, and the store's test covers both its accepted values and a refused one.
+- Test: `tests/local-records.test.mjs` ("notes keep how their title was made, and an unknown title source is refused")
+
 ### P-285 — A regular reading waited on the main thread
 - Date: 2026-12-23 · Feature: menu-bar stats · Caught in: performance check of the installed v1.0.195
 - Missed by: se-senior-engineer, since the first public release · Caught by: `sample` on the running app
