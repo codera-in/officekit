@@ -155,7 +155,9 @@ function notesSaver(store, markdown = '## Notes') {
   };
   const title = audio.split('\n').filter(l => l.startsWith('  const meetingTitle='));
   assert.equal(title.length, 1, 'one meetingTitle in ui/wire/audio.js');
-  vm.runInNewContext(`${title[0]}\n${body}; globalThis.saveMeetingNotes = saveMeetingNotes;`, context);
+  // meetingTitle reads the title rules from ui/data/meeting-titles.js, which the application loads first.
+  const titles = fs.readFileSync(path.join(root, 'ui/data/meeting-titles.js'), 'utf8');
+  vm.runInNewContext(`${titles}\n${title[0]}\n${body}; globalThis.saveMeetingNotes = saveMeetingNotes;`, context);
   return context;
 }
 const NOT_SAVED = 'meeting · Could not save these notes. Your edited notes are unchanged. · bad';

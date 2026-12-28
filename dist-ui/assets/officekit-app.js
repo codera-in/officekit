@@ -423,6 +423,8 @@
   const colorAt = k => PALETTE[k % PALETTE.length];
   const num = (v, lo = 0, hi = Infinity) => (typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi ? v : null);
   const text = v => (typeof v === 'string' && v.trim() ? v : null);
+  // A battery level from 0 to 100, or null when the device reports none.
+  const level = v => (Number.isInteger(v) && v >= 0 && v <= 100 ? v : null);
   const round = (v, places) => (v == null ? null : Math.round(v * 10 ** places) / 10 ** places);
   const gib = v => round(num(v) == null ? null : v / GIB, 1);
   // The old System overview's rule (assets/officekit-system-overview.js, cpuTemperature): the mean of matching sensors.
@@ -459,7 +461,9 @@
       temp: { cpu: meanTemp(sensors, /tdie|cpu/i), gpu: meanTemp(sensors, /gpu/i), ssd: meanTemp(sensors, /nand|ssd/i), batt: meanTemp(sensors, /batt/i) },
       gpu: num(m.gpu && m.gpu.utilization_percent, 0, 100),
       uptime: Number.isInteger(m.uptime_seconds) && m.uptime_seconds >= 0 ? m.uptime_seconds : null,
-      bt: (Array.isArray(m.bluetooth) ? m.bluetooth : []).filter(x => x && text(x.name) && Number.isInteger(x.percent) && x.percent >= 0 && x.percent <= 100).map(x => [x.name, x.percent]),
+      // Every connected device: [name, battery or null when macOS reports none, [[part, percent]] for AirPods-style parts].
+      bt: (Array.isArray(m.bluetooth) ? m.bluetooth : []).filter(x => x && text(x.name)).slice(0, 12).map(x => [x.name, level(x.percent),
+        [['Left', x.left], ['Right', x.right], ['Case', x.case]].filter(([, v]) => level(v) != null).map(([label, v]) => [label, level(v)])]),
       procs: apps.filter(a => a && text(a.name) && Number.isInteger(a.pid) && num(a.memory_bytes) != null)
         .sort((x, y) => y.memory_bytes - x.memory_bytes).map((a, k) => [a.name, round(a.memory_bytes / GIB, 2), colorAt(k), a.pid, a.is_killable === true]),
       model: text(i.model_name),
@@ -3737,6 +3741,37 @@ function officekitDiffPieces(text, spans) {
   }
 })(window);
 
+// The title of a meeting's notes. Pure: the app and tests/meeting-titles.test.mjs run this same code.
+// A title is one of three kinds, kept with the notes as titleSource: 'calendar' (the calendar event's name),
+// 'generated' (the summary's title, with the meeting's date) or 'date' (the meeting's date alone).
+const OfficeKitMeetingTitles = (() => {
+  // The meeting's own day, so notes made again later keep it. Today when the meeting has no usable date.
+  const dateOf = r => {
+    const d = new Date(r && r.when);
+    return Number.isNaN(d.getTime()) ? new Date() : d;
+  };
+  const dateLabel = r => dateOf(r).toLocaleDateString();
+  const defaultTitle = r => `Meeting notes · ${dateLabel(r)}`;
+  // The title the notes already carry, or the calendar event's name, or the date alone.
+  const initial = (r, calendarTitle) => {
+    if (r.title) return { title: r.title, titleSource: r.titleSource || 'date' };
+    return calendarTitle
+      ? { title: calendarTitle, titleSource: 'calendar' }
+      : { title: defaultTitle(r), titleSource: 'date' };
+  };
+  // Notes made, or made again. A calendar title keeps its name, whether it was chosen now or saved with the notes
+  // (the event may no longer be selected). Otherwise the summary's title with the meeting's date; without a summary
+  // title, the date alone, so an earlier generated title is not left behind.
+  const regenerated = (r, summaryTitle, calendarTitle) => {
+    if (r.titleSource === 'calendar' && r.title) return { title: r.title, titleSource: 'calendar' };
+    if (calendarTitle) return r.title ? { title: r.title, titleSource: r.titleSource || 'date' } : { title: calendarTitle, titleSource: 'calendar' };
+    return summaryTitle
+      ? { title: `${summaryTitle} · ${dateLabel(r)}`, titleSource: 'generated' }
+      : { title: defaultTitle(r), titleSource: 'date' };
+  };
+  return Object.freeze({ dateOf, dateLabel, defaultTitle, initial, regenerated });
+})();
+
 const OfficeKitMenuFeed=(()=>{
 // The looks chosen in Settings › Menu bar go in as the drawers leave for the shell (ui/wire/menubar.js sets the hooks).
 const hooks={refresh:()=>{},look:drawers=>drawers,stats:()=>{},read:()=>{}};
@@ -4229,8 +4264,11 @@ function officekitBuildDrawers(data, applications, { groupApplications = false }
   ];
   const sensorsBar = cpuTemperature !== null ? `${Math.round(cpuTemperature)}°` : fans.length ? `${Math.round(fans[0].rpm)} RPM` : watts(power?.system) || '—';
 
-  const devices = (Array.isArray(data.bluetooth) ? data.bluetooth : []).filter(device => device && typeof device.name === 'string' && Number.isFinite(device.percent));
-  const lowest = devices.length ? Math.min(...devices.map(device => device.percent)) : null;
+  // Every connected device is kept. The lowest level counts the overall figure and the left and right levels, never the case.
+  const devices = (Array.isArray(data.bluetooth) ? data.bluetooth : []).filter(device => device && typeof device.name === 'string');
+  const deviceLevels = device => [device.percent, device.left, device.right].filter(level => Number.isFinite(level));
+  const knownLevels = devices.flatMap(deviceLevels);
+  const lowest = knownLevels.length ? Math.min(...knownLevels) : null;
 
   const network = data.network || null;
   const networkScale = 12.5 * 1024 * 1024;
@@ -4324,9 +4362,13 @@ function officekitBuildDrawers(data, applications, { groupApplications = false }
         head: { text: whole(battery.percent), ...(moods[battery.mood] ? { aside: moods[battery.mood] } : {}) },
         ...(finite(battery.health_percent) ? { meters: [{ label: 'Health', value: whole(battery.health_percent), percent: battery.health_percent, tone: 'blue' }] } : {}),
         rings: batteryRings, details: batteryDetails, historyTitle: 'Charge history', history: series('battery'), battery: true }] : []),
-      ...(devices.length ? [{ id: 'bluetooth', bar: `BT ${lowest}%`, heading: 'Bluetooth', big: '', sub: 'Connected devices', settings: 'bluetooth',
+      ...(devices.length ? [{ id: 'bluetooth', bar: lowest === null ? 'BT' : `BT ${lowest}%`, heading: 'Bluetooth', big: '', sub: 'Connected devices', settings: 'bluetooth',
         head: { aside: 'Connected devices' },
-        details: devices.slice(0, 8).map(device => ({ label: device.name, value: `${device.percent}%`, tone: device.percent <= 20 ? 'red' : device.percent <= 40 ? 'orange' : 'teal' })) }] : []),
+        details: devices.slice(0, 8).map(device => {
+          const levels = deviceLevels(device);
+          const low = levels.length ? Math.min(...levels) : null;
+          return { label: device.name, value: low === null ? 'Connected' : `${low}%`, tone: low === null ? 'teal' : low <= 20 ? 'red' : low <= 40 ? 'orange' : 'teal' };
+        }) }] : []),
     ],
   };
 }
@@ -36834,7 +36876,9 @@ function paintDash(){
   set('d-gpu',has(M.gpu)?Math.round(M.gpu)+'%':NA);
   set('d-model',esc(M.model||'')); set('d-chip',esc([M.chip,has(M.memGB)?M.memGB+' GB':''].filter(Boolean).join(' · ')));
   show('bt',MB_BT.length>0); set('d-bt',`${MB_BT.length} devices`);
-  set('d-bts',(()=>{ const low=MB_BT.filter(d=>d[1]<=20); return low.length?`<span class="f-low">${esc(low[0][0])} at ${low[0][1]}%</span>`:'All charged'; })());
+  // A device is low when its overall level or any component level (not the case) is at 20% or below. With no level known at all, say so.
+  set('d-bts',(()=>{ const low=MB_BT.map(d=>({name:d[0],v:Math.min(...[d[1],...(d[2]||[]).filter(([l])=>l!=='Case').map(([,x])=>x)].filter(x=>x!=null))})).filter(x=>Number.isFinite(x.v)&&x.v<=20);
+    return low.length?`<span class="f-low">${esc(low[0].name)} at ${low[0].v}%</span>`:(mbBtLow()!=null?'All charged':'Connected'); })());
   if('free' in M.disk) paintDisk(set);
   const procs=[...M.procs].sort((a,b)=>b[1]-a[1]).slice(0,4);
   set('d-procs',procs.map(p=>`<div class="prow"><span class="ap" style="background:${p[2]}"></span><b>${esc(p[0])}</b><span class="v">${p[1].toFixed(2)} GB</span>${p[4]===false?'<span class="row-act"></span>':`<button class="row-act" data-paid="quit" data-app="${esc(p[0])}"${p[3]?` data-pid="${p[3]}"`:''}>Quit</button>`}</div>`).join(''));
@@ -42202,6 +42246,8 @@ const MB_TONE={blue:'oklch(62% .15 250)',teal:'oklch(68% .11 195)',green:'oklch(
 const MB_COLOURS=['blue','teal','green','yellow','orange','red','pink','violet'];
 const MB_COUNT={Safari:7,Xcode:3,Slack:4};
 const MB_BT=[['AirPods Pro',64],['Magic Mouse',18],['Magic Keyboard',72]];
+// The lowest battery among the connected devices that report one, or null when none does (MB_BT rows may have null).
+const mbBtLow=()=>{ const known=MB_BT.flatMap(b=>[b[1],...(b[2]||[]).filter(([l])=>l!=='Case').map(([,v])=>v)]).filter(v=>v!=null); return known.length?Math.min(...known):null; };
 const BATT={max:5687,design:6249,cycles:212,temp:30.4,watts:6.8,mA:-548,volts:12.41};
 /* macOS's own figure first (Maximum Capacity in System Settings), so the tile and the panel agree. */
 const battHealth=()=>M.battHealth!=null?M.battHealth:BATT.max!=null&&BATT.design!=null?Math.round(BATT.max/BATT.design*100):null;
@@ -42228,7 +42274,7 @@ function mbBarItems(){
   if(!host){ ['#mb-cpu','#mb-ram'].forEach(s=>$(s)&&$(s).remove()); host=document.createElement('span'); host.id='mb-stats'; r.insertBefore(host,$('#mb-ok')); }
   const open=$('#drawer').classList.contains('on')?drawerKind:null;
   const bar={cpu:['cpu','CPU '+mbPct(M.cpu)],gpu:['gpu','GPU '+mbPct(M.gpu)],sensors:['temp',M.temp.cpu+'°'],ram:['mem','RAM '+mbPct(M.memUsed/M.memTot*100)],
-    ssd:['disk','SSD '+Math.round(mbDiskUsed()/M.disk.tot*100)+'%'],net:['net','↑'+mbCompact(M.up)+' ↓'+mbCompact(M.down)],battery:['batt','Battery '+M.batt+'%'],bluetooth:['wifi','BT '+Math.min(...MB_BT.map(b=>b[1]))+'%']};
+    ssd:['disk','SSD '+Math.round(mbDiskUsed()/M.disk.tot*100)+'%'],net:['net','↑'+mbCompact(M.up)+' ↓'+mbCompact(M.down)],battery:['batt','Battery '+M.batt+'%'],bluetooth:['wifi',mbBtLow()==null?'BT':'BT '+mbBtLow()+'%']};
   const cur=MB.deskOS?MB.desks.find(d=>d.cur):{n:'Desktops',fs:true};
   // Past four items the icons go, so a full set still fits beside the app's own menus.
   host.classList.toggle('dense',MB_STATS.filter(([k])=>MB.on[k]).length+(MB.qs.desk?1:0)>4);
@@ -42338,7 +42384,7 @@ function mbModel(kind){
   if(kind==='battery') return {h:'Battery',head:{v:M.batt+'%',buddy:1,aside:`${Math.floor(M.battMin/60)} h ${M.battMin%60} min left`},
     custom:battView(),settings:'Battery',rowsTitle:'Using the most energy',rows:battEnergy()};
   if(kind==='bluetooth') return {h:'Bluetooth',head:{v:'',aside:'Connected devices'},settings:'Bluetooth',
-    details:MB_BT.map(([n,p])=>[n,p+'%',p<=20?'red':p<=40?'orange':'teal'])};
+    details:MB_BT.map(([n,p,parts])=>parts&&parts.length?[n,parts.map(([l,v])=>`${l} ${v}%`).join(' · '),'']:[n,p==null?'Connected':p+'%',p==null?'':p<=20?'red':p<=40?'orange':'teal'])};
   return null;
 }
 function mbMeter([l,v,p,tone,tint]){ return `<div class="mb-meter"><span class="l">${l}</span><span class="v"${tint?` style="color:${MB_TONE[tone]}"`:''}>${esc(v)}</span><i><b style="width:${Math.max(0,Math.min(100,p))}%;background:${MB_TONE[tone]||'var(--ink-3)'}"></b></i></div>`; }
@@ -44569,7 +44615,8 @@ Object.assign(SET,{
   general:{t:'General',g:'OfficeKit',cards:[
     ['Startup',[['tg','Open at login','So shortcuts and the menu-bar items are always ready',true],['tg','Restart after a crash','If OfficeKit closes unexpectedly, open it again. Quitting normally does not restart it.',false]]],
     ['Appearance',[['seg','Theme','Also in the ? menu',[['Light','data-ht="light"'],['Dark','data-ht="dark"'],['Follow macOS','data-ht="auto"']],'theme'],
-      ['glass','Glass','How see-through this window and the small windows that float over your apps are. If macOS is set to reduce transparency, they stay solid.',0]]],
+      ['glass','Glass','How see-through this window and the small windows that float over your apps are. If macOS is set to reduce transparency, they stay solid.',0],
+      ['seg','Home background','Weather tints the Home opening with the forecast and shows the temperature beside its heading. It needs a city in the Weather widget. Off keeps the Home one colour.',[['Off','data-sv="off"'],['Weather','data-sv="weather"']],'homeweather']]],
     ['Finder',[['tg','Open in OfficeKit','Adds it to Finder’s right-click menu, under Quick Actions and Services',false]]],
     ['License',[['lic']]],
     ['Setup',[['setup']]]]},
@@ -44696,6 +44743,8 @@ Object.assign(SET,{
     ['When not to remind me',[['tg','Quiet hours',`From ${isel('Quiet hours start',HALF,clock12,1320)} to ${isel('Quiet hours end',HALF,clock12,480)}`,true],
       ['fixed','When I’m away','Reminders wait until you use the keyboard or pointer again, and start over after the Mac sleeps','Always']]],
     ['Companion',[['corner','Where it appears','Bottom-right corner of the screen',3],
+      ['rstyle','Reminder style','Full screen covers the display; side panel and corner card leave it usable',0],
+      ['micuse','While the microphone is in use','A call, meeting or recording: a full screen would cover it',0],
       ['tg','Reduce motion','A still image instead of animation · also on when macOS Reduce motion is on',false]]]]}
 });
 
@@ -44915,8 +44964,42 @@ function homeSell(){
     <div class="play" id="play"><div class="ps">${S.map(([n,,a,b],i)=>`<div class="sc" data-sc="${i}"${i===on?'':' hidden'}><div class="ly">${a}<p class="tag">Before (sample)</p></div><div class="ly aft">${b}<p class="tag">After</p></div></div>`).join('')}</div><div class="cut" aria-hidden="true"><span>${ico('chevl')}${ico('chev')}</span><em>Drag to compare</em></div><input type="range" min="0" max="100" value="100" step="0.1" aria-label="Before and after"></div></div></section>`;
 }
 const homeFree=()=>`<section class="nl-give"><h2>Free, ready now<a class="link" data-nav="tools">More free tools</a></h2><div>${NL.free.filter(id=>BYID[id]&&isFree(BYID[id])).map(id=>`<button class="tl" data-tool="${id}">${nlArt(id)}<b>${esc(callOf(BYID[id]))}</b></button>`).join('')}</div></section>`;
-const homeHub=first=>`<section class="nl-hub"><div class="nl-wrap"><div class="nl-ask"><h1>${first?'You’re in. What’s first?':'What do you want to do?'}</h1><button data-ok-pal>${ico('search')}<span>Try “make smaller”, “loan” or “days between”</span><kbd>⌘K</kbd></button></div>
-  <div class="nl-put" id="tray">${fan('sign','photo','chart')}<div><h2>Drop a file anywhere</h2><p>PDFs, photos, recordings, spreadsheets</p><button class="btn" data-act="choose">Choose files…</button></div></div></div></section>`;
+/* Weather for the Home opening (approved mock weather-hero-background, 2026-12-26). The tone comes from the
+   Weather widget's SF Symbol name, so the mapping is the widget's own sky(): a fog, a moon or star, rain or snow,
+   a sun, and cloud otherwise. */
+/* Settings › General › Home background. Off unless the person picked Weather. */
+function homeWeatherOn(){ try{ return localStorage.getItem('officekit.home.weather')==='on'; }catch(_){ return false; } }
+const HOME_WX={sun:{bg:'oklch(84% .17 95)',ink:'#17171b'},cloud:{bg:'oklch(76% .11 230)',ink:'#17171b'},rain:{bg:'oklch(44% .03 250)',ink:'#fff'},night:{bg:'oklch(30% .08 277)',ink:'#fff'},fog:{bg:'oklch(84% .01 250)',ink:'#17171b'}};
+/* The words shown beside the temperature come from the symbol itself, so snow is not called rain and partly cloudy is not called clear. */
+function homeWeatherLabel(sky){
+  const s=String(sky||'');
+  if(s.includes('fog'))return 'Fog';
+  if(s.includes('bolt'))return 'Thunder';
+  if(s.includes('sleet'))return 'Sleet';
+  if(s.includes('snow'))return 'Snow';
+  if(s.includes('drizzle'))return 'Light rain';
+  if(s.includes('rain'))return 'Rain';
+  if(s.includes('stars'))return 'Clear';
+  if(s.includes('moon')||s.includes('cloud.sun'))return 'Partly cloudy';
+  if(s.includes('sun.max'))return 'Sunny';
+  return 'Cloudy';
+}
+function homeWeatherTone(sky){
+  const s=String(sky||'');
+  if(s.includes('fog'))return 'fog';
+  if(/moon|stars/.test(s))return 'night';
+  if(/rain|drizzle|sleet|snow|bolt/.test(s))return 'rain';
+  if(s.includes('sun.max'))return 'sun';
+  return 'cloud';
+}
+const HOME_WX_GLYPH={sun:'<circle cx="8" cy="8" r="3"/><path d="M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.3 3.3l1.1 1.1M11.6 11.6l1.1 1.1M3.3 12.7l1.1-1.1M11.6 4.4l1.1-1.1"/>',cloud:'<path d="M4.5 12h7a2.5 2.5 0 0 0 0-5 3.5 3.5 0 0 0-6.7 1A2 2 0 0 0 4.5 12z"/>',rain:'<path d="M4.5 10h7a2.5 2.5 0 0 0 0-5 3.5 3.5 0 0 0-6.7 1A2 2 0 0 0 4.5 10z"/><path d="M5 12.5l-.5 2M8 12.5l-.5 2M11 12.5l-.5 2"/>',fog:'<path d="M3 6h10M3 9h10M3 12h10"/>',night:'<path d="M11 3a5 5 0 1 0 2 9 4 4 0 0 1-2-9z"/>'};
+function homeWeatherHTML(wx){
+  if(!wx||wx.state!=='ready'||!Number.isFinite(wx.celsius))return {cls:'',style:'',line:''};
+  const tone=homeWeatherTone(wx.sky), t=HOME_WX[tone], temp=Math.round(wx.celsius), label=homeWeatherLabel(wx.sky);
+  return {cls:' wx',style:` style="--wx:${t.bg};--wx-ink:${t.ink}"`,line:`<p class="nl-wx" aria-label="${label}, ${temp} degrees"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${HOME_WX_GLYPH[tone]}</svg>${temp}° ${label}</p>`};
+}
+const homeHub=(first,wx)=>{ const w=homeWeatherHTML(wx); return `<section class="nl-hub${w.cls}"${w.style}><div class="nl-wrap"><div class="nl-ask">${w.line}<h1>${first?'You’re in. What’s first?':'What do you want to do?'}</h1><button data-ok-pal>${ico('search')}<span>Try “make smaller”, “loan” or “days between”</span><kbd>⌘K</kbd></button></div>
+  <div class="nl-put" id="tray">${fan('sign','photo','chart')}<div><h2>Drop a file anywhere</h2><p>PDFs, photos, recordings, spreadsheets</p><button class="btn" data-act="choose">Choose files…</button></div></div></div></section>`; };
 const homeBegin=()=>`<section class="nl-begin"><h2>Three things to set up, when you like</h2><div>${[['shield','Allow what you’ll use','Microphone for speech, Screen Recording for screenshots. Skip any of them.','Look at permissions','permissions'],['keyboard','Pick your shortcuts','Open the launcher, clipboard history and window layouts from any app.','Choose shortcuts','launcher'],['mic','Download a speech model','Once. After that, speech to text works offline.','Choose a model','dictation']].map(([i,a,b,c,s])=>`<div>${ico(i)}<b>${a}</b><p>${b}</p><a class="link acc" data-act="gotoset" data-s="${s}">${c}</a></div>`).join('')}</div></section>`;
 function homeLow(first){
   const pick=homePick(), favs=st.favs.filter(id=>BYID[id]), sug=HOME_SUGGEST.filter(id=>BYID[id]);
@@ -44924,9 +45007,30 @@ function homeLow(first){
     ${favs.length?`<section class="nl-favs"><h2>Favorites<a class="link" data-nav-fav>All ${favs.length>6?favs.length+' ':''}favorites</a></h2><div>${favs.slice(0,6).map(id=>nlRow(id)).join('')}</div></section>`
     :sug.length?`<section class="nl-favs sug"><h2>Star a few, and they stay here</h2><div>${sug.map(id=>nlRow(id,true)).join('')}</div></section>`:''}</div>`;
 }
+/* Asks the app for the Weather widget's last reading: at most once a minute, and again every 5 s while it is still
+   waiting for its first card (12 tries at most, so a Mac without a forecast stops asking). */
+function homeWeatherFetch(){
+  const invoke=window.__TAURI__&&window.__TAURI__.core&&window.__TAURI__.core.invoke;
+  if(!homeWeatherOn()){ st.homeWx=null; return; }
+  if(!invoke||st.homeWxBusy||Date.now()-(st.homeWxAt||0)<60000)return;
+  st.homeWxBusy=1; st.homeWxAt=Date.now();
+  Promise.resolve().then(()=>invoke('home_weather',{})).then(w=>{
+    st.homeWxBusy=0;
+    const before=JSON.stringify(st.homeWx||null);
+    st.homeWx=w||null;
+    if(w&&w.state==='waiting'&&(st.homeWxTries=(st.homeWxTries||0)+1)<12){ st.homeWxAt=0; setTimeout(homeWeatherFetch,5000); }
+    // Only Home is redrawn: renderStart clears the Files and tool pages, so a reading that arrives elsewhere is only stored.
+    if(JSON.stringify(st.homeWx)!==before&&st.view==='start')renderStart();
+  }).catch(()=>{ st.homeWxBusy=0; });
+}
+/* Coming back to Home from another page asks for the reading again, and drops the one kept from before: a city
+   changed in the meantime must not show its old temperature and tint for the rest of the minute. Until the new
+   reading arrives, the hero is drawn without the tint. */
+const show_wx=show; show=function(view){ const from=st.view; show_wx(view); if(view==='start'&&from!==view){ st.homeWxAt=0; st.homeWx=null; } };
 function renderStart(){
   const v=$('#v-start'), free=!unlocked()&&st.lic!=='checking', first=st.homeNew=!!st.homeNew||homeNew();
-  const top=free?homeSell():homeHub(first), low=`${free?homeFree():homeTiles()+homeLow(first)}${macDash()}`;
+  if(!free)homeWeatherFetch();
+  const top=free?homeSell():homeHub(first,st.homeWx), low=`${free?homeFree():homeTiles()+homeLow(first)}${macDash()}`;
   /* The opening stays as it is while only the lists under it change, so the sample keeps its place under the hand. */
   let a=$('.nl-top',v), b=$('.nl-body',v);
   if(!a){ v.innerHTML='<div class="nl-top"></div><div class="nl-body"></div>'; [a,b]=v.children; }
@@ -46758,12 +46862,12 @@ MB.w=MB.w||mbwFresh();
 MB.wOpen=MB.wOpen||null;
 const MBW_H={};
 function mbwVal(k){
-  const ram=M.memUsed/M.memTot*100, bt=Math.min(...MB_BT.map(b=>b[1]));
+  const ram=M.memUsed/M.memTot*100, bt=mbBtLow()??0;
   return {cpu:M.cpu,gpu:M.gpu,sensors:M.temp.cpu,ram,ssd:mbDiskUsed()/M.disk.tot*100,net:Math.min(100,(M.down+M.up)/24),battery:M.batt,bluetooth:bt}[k];
 }
 function mbwText(k){
   return {cpu:mbPct(M.cpu),gpu:mbPct(M.gpu),sensors:M.temp.cpu+'°',ram:mbPct(M.memUsed/M.memTot*100),ssd:(mbDiskUsed()/M.disk.tot*100).toFixed(1)+'%',
-    net:'↑'+mbCompact(M.up)+' ↓'+mbCompact(M.down),battery:M.batt+'%',bluetooth:Math.min(...MB_BT.map(b=>b[1]))+'%'}[k];
+    net:'↑'+mbCompact(M.up)+' ↓'+mbCompact(M.down),battery:M.batt+'%',bluetooth:mbBtLow()==null?'Connected':mbBtLow()+'%'}[k];
 }
 function mbwTone(k,w,v){
   if(w.color==='accent') return 'var(--mbw-accent)';
@@ -46927,8 +47031,8 @@ function factBody(k){
       <p class="fp-why">${ico('info')}<span>Normal for light work. Past about 95 °C, macOS slows the chip down to cool it.</span></p>`; }
   if(k==='up') return `<dl class="fp-kv">${[['Started',M.since],['Running for',M.uptime!=null?fmtUp(M.uptime):null],['macOS',M.os],['Last update',M.lastUpdate]].filter(x=>x[1]).map(([t,d])=>`<dt>${t}</dt><dd>${esc(d)}</dd>`).join('')}</dl>
       <p class="fp-why">${ico('info')}<span>Restarting about once a week clears memory and finishes installing updates.</span></p>`;
-  if(k==='bt') return `<div class="fp-list">${MB_BT.map(([n,p])=>{ const d=BT_DEV[n]||{ic:'bt'};
-      return `<div class="fp-dev"><span class="fp-ic">${ico(d.ic)}</span><div class="fp-dn"><b>${esc(n)}</b><span>${d.parts?d.parts.map(([l,v])=>`${l} ${v}%`).join(' · '):p<=20?'<span class="f-low">Charge soon</span>':'Connected'}</span></div>${fBar(p,fTone(p))}<b class="fp-pc">${p}%</b></div>`; }).join('')}</div>
+  if(k==='bt') return `<div class="fp-list">${MB_BT.map(([n,p,parts])=>{ const d=BT_DEV[n]||{ic:'bt'}; const shown=parts&&parts.length?parts:null;
+      return `<div class="fp-dev"><span class="fp-ic">${ico(d.ic)}</span><div class="fp-dn"><b>${esc(n)}</b><span>${shown?shown.map(([l,v])=>`${l} ${v}%`).join(' · '):p==null?'Connected':p<=20?'<span class="f-low">Charge soon</span>':'Connected'}</span></div>${p==null?'':fBar(p,fTone(p))}<b class="fp-pc">${p==null?'':p+'%'}</b></div>`; }).join('')}</div>
       <p class="fp-why">${ico('info')}<span>Connected now. Battery levels come from each device.</span></p>`;
   /* The apps using the most memory, with Quit; paintDash fills and refreshes the list while the panel is open. */
   if(k==='apps') return `<div class="plist fp-procs" id="d-procs"></div>
@@ -54848,7 +54952,8 @@ if(OfficeKitData.source==='real'){
     catch(e){ A.hist.msg=e.message; A.hist.tone='bad'; return false; }
   }
   const savedMeetings=()=>{ try{ const l=REC&&REC.read(); return l&&l.ok?l.state.savedResults.filter(x=>x.kind==='meeting-notes'):[]; }catch(_){ return []; } };
-  const meetingTitle=()=>A.calendar&&A.calendar.title?A.calendar.title:`Meeting notes · ${new Date().toLocaleDateString()}`;
+  // The calendar event's name, or the meeting's own date (today only when the meeting has no date).
+  const meetingTitle=r=>A.calendar&&A.calendar.title?A.calendar.title:OfficeKitMeetingTitles.defaultTitle(r||{});
   // Only the Markdown is kept (never the transcript as a field, or audio); an edit replaces the earlier copy in one write.
   // Another meeting that happens to have the same notes keeps its own copy. A coached meeting keeps its coach note's id.
   function saveMeetingNotes(r){
@@ -54857,15 +54962,17 @@ if(OfficeKitData.source==='real'){
     const bad=code=>{ recFail(code); say('meeting','Could not save these notes. Your edited notes are unchanged.','bad'); return null; };
     const loaded=REC.read(); if(!loaded||!loaded.ok) return bad(loaded&&loaded.code||'storage-unavailable');
     const list=loaded.state.savedResults, coach=r.coachSessionId||'', fresh=!['history','saved'].includes(r.from);
-    const same=list.find(x=>x.kind==='meeting-notes'&&x.result&&x.result.markdown===markdown&&(r.snapshotId?x.id===r.snapshotId:!fresh)&&(!coach||(x.inputs&&x.inputs.coachSessionId)===coach)); if(same) return same.id;
-    const old=list.find(x=>x.id===r.snapshotId), title=(r.title||meetingTitle()).trim().slice(0,120);
-    const saved=REC.saveResultSnapshot({kind:'meeting-notes',toolId:'dictate_stt',title,createdAt:old&&old.createdAt||new Date().toISOString(),inputs:coach?{coachSessionId:coach}:{},result:{markdown},replaceId:r.snapshotId||undefined});
+    const title=(r.title||meetingTitle(r)).trim().slice(0,120);
+    // Unchanged only when the Markdown and the title both match: a new title on the same notes is still saved.
+    const same=list.find(x=>x.kind==='meeting-notes'&&x.result&&x.result.markdown===markdown&&(x.title||'')===title&&(r.snapshotId?x.id===r.snapshotId:!fresh)&&(!coach||(x.inputs&&x.inputs.coachSessionId)===coach)); if(same) return same.id;
+    const old=list.find(x=>x.id===r.snapshotId);
+    const saved=REC.saveResultSnapshot({kind:'meeting-notes',toolId:'dictate_stt',title,createdAt:old&&old.createdAt||new Date().toISOString(),inputs:{...(coach?{coachSessionId:coach}:{}),...(r.titleSource?{titleSource:r.titleSource}:{})},result:{markdown},replaceId:r.snapshotId||undefined});
     return saved.ok?saved.snapshot.id:bad(saved.code);
   }
   // The notes were made or edited. Once they are saved, what the person wrote is in them, so its draft and any audio kept for it go.
   function notesReady(){
     const r=A.meeting.result; if(!r) return; const id=saveMeetingNotes(r); if(!id) return;
-    r.snapshotId=id; r.title=r.title||meetingTitle();
+    r.snapshotId=id; Object.assign(r, OfficeKitMeetingTitles.initial(r, A.calendar&&A.calendar.title));
     if(r.draftAt){ if(A.held&&A.held.at===r.draftAt){ if(A.held.release) A.held.release(); A.held=null; } AU.writeDraft(r.draftAt,''); r.draftAt=null; }
   }
 
@@ -54959,7 +55066,7 @@ if(OfficeKitData.source==='real'){
     const lost='The transcript could not be saved to History. Copy or download it now.';
     if(owner==='voice'){ V.result={text,translation,historyId,seconds,from:'record',tab:'transcript',failed,canRetry};
       if(saved) say('voice',translation?'The transcript and its English translation are ready and saved on this Mac.':'The transcript is ready and saved on this Mac.'); else say('voice',lost,'bad'); paint(); return; }
-    showMeeting({transcript:text,historyId,seconds,from:d.recovered?'recovered':'record',title:d.title,own,draftAt:own?d.at:null,failed,canRetry});
+    showMeeting({transcript:text,historyId,seconds,from:d.recovered?'recovered':'record',title:d.title,when:d.when,own,draftAt:own?d.at:null,failed,canRetry});
     if(saved) say('meeting',text?'The meeting transcript is saved on this Mac. Making the notes…':'Making the notes from what you wrote…'); else say('meeting',lost,'bad');
     makeNotes();
   }
@@ -55055,7 +55162,8 @@ if(OfficeKitData.source==='real'){
       const p=await f('dictation_meeting_finish_interrupted',{id:item.id});
       RUNS.end(run,'done'); A.work=null; A.interrupted=A.interrupted.filter(x=>x.id!==item.id);
       const draft=view==='meeting'?AU.draftOf(item):null;
-      finished(p,{owner:view,seconds:item.seconds,own:draft?draft.text:'',at:draft?draft.at:null,recovered:true,title:view==='meeting'?`Meeting notes · ${new Date(item.startedAt*1000).toLocaleDateString()}`:''});
+      // A recovered meeting is dated by when it was recorded, not by when it was recovered.
+      finished(p,{owner:view,seconds:item.seconds,own:draft?draft.text:'',at:draft?draft.at:null,recovered:true,when:new Date(item.startedAt*1000).toISOString(),title:view==='meeting'?`Meeting notes · ${new Date(item.startedAt*1000).toLocaleDateString()}`:''});
     }catch(e){ const m=errText(e,'The recording could not be transcribed. It is still saved.'), stop=m===STOPPED; A.work=null;
       RUNS.end(run,stop?'cancelled':'failed',{error:stop?'':'The recording could not be transcribed.'});
       if(stop) say(view,'Stopped. What is already done is kept, so you can go on later.'); else V.recErr=m; paint(); }
@@ -55078,12 +55186,12 @@ if(OfficeKitData.source==='real'){
     let coach=null; if(d.from==='record'&&A.pendingCoach&&Date.now()-A.pendingCoach.at<600000) coach=A.pendingCoach.id; if(d.from==='record') A.pendingCoach=null;
     const old=d.notes?SP.split(d.notes).transcript:''; // saved notes carry their transcript
     A.meeting.result={transcript:d.transcript||old,notes:d.notes||'',notesState:d.notes?'ready':'idle',stale:false,historyId:d.historyId||null,snapshotId:d.snapshotId||null,seconds:d.seconds||0,from:d.from,
-      own:d.own||(d.notes?SP.ownNotes(d.notes):''),draftAt:d.draftAt||null,failed:d.failed||0,canRetry:d.canRetry!==false,hasTranscript:!!(d.transcript||old),coachSessionId:d.coachSessionId||coach,title:d.title||'',when:d.when||new Date().toISOString(),tab:'notes'};
+      own:d.own||(d.notes?SP.ownNotes(d.notes):''),draftAt:d.draftAt||null,failed:d.failed||0,canRetry:d.canRetry!==false,hasTranscript:!!(d.transcript||old),coachSessionId:d.coachSessionId||coach,title:d.title||'',titleSource:d.titleSource||'',when:d.when||new Date().toISOString(),tab:'notes'};
   }
   // OfficeKit closed before these notes were saved: opening the transcript goes on with them.
   function resumeNotes(entry){
     const draft=AU.readDrafts().find(x=>x.history&&x.history===entry.id); if(!draft) return false;
-    showMeeting({transcript:entry.text,historyId:entry.id,from:'recovered',own:draft.text,draftAt:draft.at,title:`Meeting notes · ${new Date(draft.at).toLocaleDateString()}`});
+    showMeeting({transcript:entry.text,historyId:entry.id,from:'recovered',own:draft.text,draftAt:draft.at,when:draft.at,title:`Meeting notes · ${new Date(draft.at).toLocaleDateString()}`});
     A.meeting.msg=''; openToolNav('meeting_notes'); makeNotes(); return true;
   }
   const makingOpts=()=>{ const M=A.meeting.making||{}; return {key:'meeting_notes',title:'Making the notes…',step:M.parts?'Reading the meeting on this Mac':'On this Mac',pct:M.parts?M.done/M.parts*100:null,count:M.parts?`${M.done} of ${M.parts} parts`:''}; };
@@ -55115,6 +55223,8 @@ if(OfficeKitData.source==='real'){
       // 1.0.190 processMeetingNotes opened "This operation didn't finish" for every notes failure but a licence refusal.
       if(!(res&&res.status===403)&&st.view==='tool'&&st.tool&&st.tool.id==='meeting_notes'&&window.OfficeKitOpError) window.OfficeKitOpError(why);
       return; }
+    // A calendar event keeps its own name; otherwise the notes are named from their summary, with the date.
+    Object.assign(r, OfficeKitMeetingTitles.regenerated(r, summary&&summary.title, A.calendar&&A.calendar.title));
     r.notes=md; r.stale=false; r.notesState='ready'; if(A.meeting.tone!=='bad') say('meeting','Meeting notes are ready. Review or edit them before sharing.'); notesReady(); card.notesSaved(md); paint();
   }
 
@@ -55424,7 +55534,7 @@ if(OfficeKitData.source==='real'){
       let body='';
       if(making){
         const M=V.making||{};
-        body=`<div class="au-work">${workCard(makingOpts())}${M.skip&&M.parts?'<a class="link" data-audmn="basic">Use simple notes now</a>':''}</div>${r.transcript?`<div class="rcard"><div class="rbody au-res"><h2 class="nt-h">${esc(r.title||meetingTitle())}</h2>${msgLine(V)}<div class="au-talk">${SP.isConversation(r.transcript)?convo(r.transcript,false):`<p>${esc(r.transcript)}</p>`}</div></div></div>`:''}`;
+        body=`<div class="au-work">${workCard(makingOpts())}${M.skip&&M.parts?'<a class="link" data-audmn="basic">Use simple notes now</a>':''}</div>${r.transcript?`<div class="rcard"><div class="rbody au-res"><h2 class="nt-h">${esc(r.title||meetingTitle(r))}</h2>${msgLine(V)}<div class="au-talk">${SP.isConversation(r.transcript)?convo(r.transcript,false):`<p>${esc(r.transcript)}</p>`}</div></div></div>`:''}`;
       } else if(r){
         const coaching=coachingOf(r), tabs=[['notes','Notes'],...(r.hasTranscript?[['transcript','Transcript']]:[]),...(coaching?[['coaching','Coaching']]:[])];
         const rt=tabs.some(x=>x[0]===r.tab)?r.tab:'notes', d=new Date(r.when);
@@ -55436,7 +55546,7 @@ if(OfficeKitData.source==='real'){
           pane=`${numsHTML(coaching,null,null)}${fixes.length?`<h3 class="co-sub">Say it better</h3>${fixesHTML(fixes)}`:'<p class="muted">Nothing to correct in this meeting.</p>'}
             <p class="faint pg-fine">Private to you. Not part of the notes, Copy notes or the notes’ download. <a class="link" data-audmn="allcoaching">See all coaching</a></p>`; }
         r.shown=rt;
-        body=`<div class="rcard rise">${resTabs(tabs,rt)}<div class="rbody au-res"><h2 class="nt-h">${esc(r.title||meetingTitle())}</h2>
+        body=`<div class="rcard rise">${resTabs(tabs,rt)}<div class="rbody au-res"><h2 class="nt-h">${esc(r.title||meetingTitle(r))}</h2>
           <p class="pg-meta">${Number.isNaN(d.getTime())?'':`${esc(d.toLocaleDateString(undefined,{weekday:'long',day:'numeric',month:'long'}))} · `}${r.seconds>0?`${AU.durationText(r.seconds)} · `:''}${rt==='transcript'?`<span data-audwords>${words(r.transcript)} words</span> · `:''}<span data-ausaved>${r.snapshotId?'Saved to Saved meetings':'Not saved yet'}</span>${lostNote(r)} · <a class="link" data-audmn="again">Record another</a> · <a class="link red" data-audmn="del">Delete</a></p>
           ${msgLine(V)}${pane}</div></div>`;
       } else if(panel==='record'){
@@ -55480,7 +55590,7 @@ if(OfficeKitData.source==='real'){
       if((el=q('[data-ntat]'))){ V.result.tab='transcript'; V.msg=''; draw(); const at=$(`.cv-l[data-at="${el.dataset.ntat}"]`,v); if(at){ at.scrollIntoView({block:'center'}); at.classList.add('here'); } return; }
       if((el=q('[data-ntadd]'))){ const r=V.result, i=+el.dataset.ntadd, none=el.dataset.none!==undefined; r.notes=SP.addLine(r.notes,i,el.dataset.kind); if(none) r.notes=SP.dropLine(r.notes,i); redoNotes(r); const p=$(`[data-nt="${none?i:i+1}"]`,v); if(p) p.focus(); else redoNew(r,none?i:i+1,el.dataset.kind); return; }
       if((el=q('[data-audmopen]'))){ const m=savedMeetings().find(x=>x.id===el.dataset.audmopen); if(!m) return;
-        showMeeting({notes:typeof (m.result&&m.result.markdown)==='string'?m.result.markdown:'',snapshotId:m.id,from:'saved',title:m.title,when:m.createdAt||m.savedAt,coachSessionId:m.inputs&&typeof m.inputs.coachSessionId==='string'?m.inputs.coachSessionId:null});
+        showMeeting({notes:typeof (m.result&&m.result.markdown)==='string'?m.result.markdown:'',snapshotId:m.id,from:'saved',title:m.title,titleSource:m.inputs&&typeof m.inputs.titleSource==='string'?m.inputs.titleSource:'',when:m.createdAt||m.savedAt,coachSessionId:m.inputs&&typeof m.inputs.coachSessionId==='string'?m.inputs.coachSessionId:null});
         V.msg=''; draw(); return; }
       if((el=q('[data-audmn]'))){ const k=el.dataset.audmn;
         if(k==='start') paidOr(t,'Meeting Notes',()=>toggle('meeting'))();
@@ -56414,6 +56524,8 @@ if(OfficeKitData.source==='real'){
       const [k,l]=r, locked=!unlocked();
       if(k==='tg'&&l==='Open at login') return locked?unread(r,LOCKED_LINE):ds()?R.tg(r,ds().openAtLogin,'desk.openAtLogin'):'';
       if(k==='tg'&&l==='Restart after a crash') return locked?unread(r,LOCKED_LINE):SR.crash===null||SR.crash===undefined?'':R.tg(r,SR.crash,'gen.crash',SR.crashErr?`<span class="ps-warn">${esc(SR.crashErr)}</span>`:undefined);
+      // Off by default: the Home opening stays one colour until the person picks Weather (officekit.home.weather).
+      if(k==='seg'&&l==='Home background') return R.seg(r,[['off','Off'],['weather','Weather']],homeWeatherOn()?1:0,'gen.home_weather');
       if(k==='seg'&&l==='Theme'){ const pref=themePref(); return srow0(['seg',l,r[2],THEMES.map(([v,n])=>[n,`data-ht="${v==='system'?'auto':v}"`]),Math.max(0,THEMES.findIndex(t=>t[0]===pref))]); }
       // Glass shows only where the shell keeps a level (macOS), as in 1.0.190.
       // The window itself may not be at the saved level (macOS reducing transparency, or no glass): the row says so.
@@ -56473,7 +56585,9 @@ if(OfficeKitData.source==='real'){
     row(r){
       const [k,l]=r, S=EG.settings(), N=EG.state().next, m=S.meetings||EG.C.defaults().meetings;
       // Until this Mac's reminders are read nothing is claimed (and a locked Mac reads none: every command is paid).
-      if(!N) return k==='status'?`<div class="srow pnow"><span class="pdot"></span><span class="t"><b>${unlocked()?EG.status().text:'Reminders are read once OfficeKit is activated.'}</b></span></div>`:['tg','motion','calstat','corner'].includes(k)?'':undefined;
+      if(!N) return k==='status'?`<div class="srow pnow"><span class="pdot"></span><span class="t"><b>${unlocked()?EG.status().text:'Reminders are read once OfficeKit is activated.'}</b></span></div>`:['tg','motion','calstat','corner','rstyle','micuse'].includes(k)?'':undefined;
+      if(k==='rstyle') return R.seg(r,[['full','Full screen'],['side','Side panel'],['corner','Corner card']],Math.max(0,['full','side','corner'].indexOf(S.reminderStyle)),'erg.style');
+      if(k==='micuse') return R.seg(r,[['corner','Corner card'],['off','Off']],S.micUse==='off'?1:0,'erg.mic');
       if(k==='status'){ const info=EG.status();
         return `<div class="srow pnow"><span class="pdot" data-tone="${info.on&&!info.away?'ok':'off'}"></span><span class="t"><b role="status" aria-live="polite">${esc(info.text)}</b></span>${info.paused?'<a class="link acc" data-sk="erg.resume">Resume</a>':info.on?'<select aria-label="Pause reminders" data-sk="erg.pause"><option value="">Pause ▾</option><option value="hour">For 1 hour</option><option value="tomorrow">Until tomorrow</option><option value="off">Until I turn it back on</option></select>':''}<a class="link acc" data-sk="erg.try">Try one now</a></div>`; }
       if(k==='tg'&&l==='Rest your eyes') return R.tg(r,S.eyes.enabled,'erg.sw.eyes',`Every ${egSel('eyes','Eye rest interval')} look away for ${egSel('eyesDur','Eye rest duration')}`);
@@ -56503,6 +56617,8 @@ if(OfficeKitData.source==='real'){
     if(key==='erg.offer'){ E.save(s=>{ s.meetings.offerRecording=!s.meetings.offerRecording; }); return; }
     if(key==='erg.reduce'){ E.save(s=>{ s.reducedMotion=!s.reducedMotion; }); return; }
     if(key==='erg.corner'){ E.save(s=>{ s.corner=el.dataset.v; }); return; }
+    if(key==='erg.style'){ E.save(s=>{ s.reminderStyle=el.dataset.sv; }); return; }
+    if(key==='erg.mic'){ E.save(s=>{ s.micUse=el.dataset.sv; }); return; }
     if(key==='erg.resume'){ E.resume(); return; }
     if(key==='erg.try'){ E.call('ergonomics_preview',{kind:E.tryKind()},'Showing a sample reminder.'); return; }
   }
@@ -56592,6 +56708,7 @@ if(OfficeKitData.source==='real'){
     if(key==='desk.openAtLogin'){ saveDesk(sec,{openAtLogin:!(ds()&&ds().openAtLogin)}); return; }
     if(key==='gen.finder'){ try{ await f('finder_open_in_set',{enabled:!SR.finder}); say(sec,''); }catch(e){ say(sec,errText(e,'That change could not be saved.'),true); } SR.finder=await call('finder_open_in_status'); redraw(sec); return; }
     if(key==='gen.crash'){ SR.crashErr=''; try{ await f('crash_restart_set',{enabled:!SR.crash}); }catch(e){ SR.crashErr=errText(e,'Could not change this. Nothing was changed.'); } SR.crash=await call('crash_restart_status'); redraw(sec); return; }
+    if(key==='gen.home_weather'){ try{ localStorage.setItem('officekit.home.weather',el.dataset.sv==='weather'?'on':'off'); }catch(_){} redraw(sec); return; }
     if(key==='gen.glass'){ const v=el.dataset.sv; if(!SR.saved||SR.saved.glass===v) return; const saved=await SU.saveSettings({glass:v});
       if(saved&&typeof saved==='object'){ SR.saved=saved; say(sec,''); await OfficeKitWindowGlass.refresh(); } else say(sec,'Glass could not be changed. Try again.',true); redraw(sec); return; }
     if(key==='desk.filters.reset'){ saveDesk(sec,{launcherFilters:{}}); return; }

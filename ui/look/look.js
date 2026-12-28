@@ -104,6 +104,10 @@ function homeWeatherFetch(){
     if(JSON.stringify(st.homeWx)!==before&&st.view==='start')renderStart();
   }).catch(()=>{ st.homeWxBusy=0; });
 }
+/* Coming back to Home from another page asks for the reading again, and drops the one kept from before: a city
+   changed in the meantime must not show its old temperature and tint for the rest of the minute. Until the new
+   reading arrives, the hero is drawn without the tint. */
+const show_wx=show; show=function(view){ const from=st.view; show_wx(view); if(view==='start'&&from!==view){ st.homeWxAt=0; st.homeWx=null; } };
 function renderStart(){
   const v=$('#v-start'), free=!unlocked()&&st.lic!=='checking', first=st.homeNew=!!st.homeNew||homeNew();
   if(!free)homeWeatherFetch();

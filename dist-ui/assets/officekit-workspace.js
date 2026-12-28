@@ -480,8 +480,11 @@ function officekitBuildDrawers(data, applications, { groupApplications = false }
   ];
   const sensorsBar = cpuTemperature !== null ? `${Math.round(cpuTemperature)}°` : fans.length ? `${Math.round(fans[0].rpm)} RPM` : watts(power?.system) || '—';
 
-  const devices = (Array.isArray(data.bluetooth) ? data.bluetooth : []).filter(device => device && typeof device.name === 'string' && Number.isFinite(device.percent));
-  const lowest = devices.length ? Math.min(...devices.map(device => device.percent)) : null;
+  // Every connected device is kept. The lowest level counts the overall figure and the left and right levels, never the case.
+  const devices = (Array.isArray(data.bluetooth) ? data.bluetooth : []).filter(device => device && typeof device.name === 'string');
+  const deviceLevels = device => [device.percent, device.left, device.right].filter(level => Number.isFinite(level));
+  const knownLevels = devices.flatMap(deviceLevels);
+  const lowest = knownLevels.length ? Math.min(...knownLevels) : null;
 
   const network = data.network || null;
   const networkScale = 12.5 * 1024 * 1024;
@@ -575,9 +578,13 @@ function officekitBuildDrawers(data, applications, { groupApplications = false }
         head: { text: whole(battery.percent), ...(moods[battery.mood] ? { aside: moods[battery.mood] } : {}) },
         ...(finite(battery.health_percent) ? { meters: [{ label: 'Health', value: whole(battery.health_percent), percent: battery.health_percent, tone: 'blue' }] } : {}),
         rings: batteryRings, details: batteryDetails, historyTitle: 'Charge history', history: series('battery'), battery: true }] : []),
-      ...(devices.length ? [{ id: 'bluetooth', bar: `BT ${lowest}%`, heading: 'Bluetooth', big: '', sub: 'Connected devices', settings: 'bluetooth',
+      ...(devices.length ? [{ id: 'bluetooth', bar: lowest === null ? 'BT' : `BT ${lowest}%`, heading: 'Bluetooth', big: '', sub: 'Connected devices', settings: 'bluetooth',
         head: { aside: 'Connected devices' },
-        details: devices.slice(0, 8).map(device => ({ label: device.name, value: `${device.percent}%`, tone: device.percent <= 20 ? 'red' : device.percent <= 40 ? 'orange' : 'teal' })) }] : []),
+        details: devices.slice(0, 8).map(device => {
+          const levels = deviceLevels(device);
+          const low = levels.length ? Math.min(...levels) : null;
+          return { label: device.name, value: low === null ? 'Connected' : `${low}%`, tone: low === null ? 'teal' : low <= 20 ? 'red' : low <= 40 ? 'orange' : 'teal' };
+        }) }] : []),
     ],
   };
 }

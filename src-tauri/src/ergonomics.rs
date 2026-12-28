@@ -114,6 +114,28 @@ pub fn presentation(settings: &Settings, mic_busy: bool) -> &'static str {
 
 /// Set by the reminder loop each second: whether any app other than OfficeKit holds the microphone.
 pub static MIC_BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Set by the reminder loop each second when the microphone state cannot be read. Unknown is not busy: "Off"
+/// does not hide reminders on a guess, but a break reminder stays a corner card, never the full screen.
+pub static MIC_UNKNOWN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The style of a wellness reminder, given the microphone state. An unknown state takes the corner card.
+pub fn wellness_presentation(settings: &Settings, mic_busy: bool, mic_unknown: bool) -> &'static str {
+    if mic_unknown {
+        "corner"
+    } else {
+        presentation(settings, mic_busy)
+    }
+}
+
+/// A wellness reminder that `view` hides because the microphone is busy and "Off" is chosen. It is not on
+/// screen, so it must not hold back a call or meeting prompt.
+fn wellness_hidden(s: &Snapshot) -> bool {
+    s.mic_busy
+        && s.settings.mic_use == "off"
+        && s.prompt
+            .as_ref()
+            .is_some_and(|prompt| !matches!(prompt.kind.as_str(), "meeting" | "call"))
+}
 impl Default for Settings {
     fn default() -> Self {
         let r = |interval_minutes, duration_seconds| ReminderSettings {
@@ -960,7 +982,8 @@ pub struct HitRect {
     width: f64,
     height: f64,
 }
-const MAX_HIT_AREAS: usize = 8;
+/// Enough tiles for a full-screen reminder on a large display: a 2000 px tile per side (see assets/ergonomics-hit-tiles.js).
+const MAX_HIT_AREAS: usize = 16;
 const MAX_HIT_SIDE: f64 = 2000.0;
 pub fn validate_hit_areas(rects: &[HitRect]) -> Result<(), String> {
     if rects.len() > MAX_HIT_AREAS {
@@ -1150,11 +1173,7 @@ pub(crate) fn show_card<R: TauriRuntime>(
 fn view<R: TauriRuntime>(app: &AppHandle<R>, s: &Snapshot) -> Result<(), String> {
     // "Off" while the microphone is in use hides the break reminders for that time. Meeting and call prompts
     // are not breaks, so they still show (the call recording offer must not be lost).
-    let quiet = s.mic_busy
-        && s.settings.mic_use == "off"
-        && s.prompt
-            .as_ref()
-            .is_some_and(|prompt| !matches!(prompt.kind.as_str(), "meeting" | "call"));
+    let quiet = wellness_hidden(s);
     if s.prompt.is_some()
         && !quiet
         && app
@@ -1334,6 +1353,11 @@ fn show_without_activation<R: TauriRuntime>(
             let address = pointer as usize;
             let shown = guard_appkit(move || unsafe {
                 let ns_window = &*(address as *const objc2_app_kit::NSWindow);
+                // Ask AppKit for a non-activating panel style, so a click on a reminder button does not
+                // raise OfficeKit's main window. The class stays NSWindow (see above); the style bit is
+                // set on every show, which is harmless once it is already there.
+                let style = ns_window.styleMask() | objc2_app_kit::NSWindowStyleMask::NonactivatingPanel;
+                ns_window.setStyleMask(style);
                 ns_window.orderFrontRegardless();
             });
             if let Err(reason) = shown {
@@ -1450,8 +1474,13 @@ pub fn next_break<R: TauriRuntime>(app: &AppHandle<R>) -> crate::launcher_widget
 }
 fn with_calendar(snapshot: Snapshot, calendar: &CalendarCore, wall: u64, minute: u16) -> Snapshot {
     let mic_busy = MIC_BUSY.load(Ordering::Relaxed);
-    let mut snapshot = with_prompts(snapshot, calendar, wall, minute);
-    snapshot.mic_busy = mic_busy;
+    let mic_unknown = MIC_UNKNOWN.load(Ordering::Relaxed);
+    // The prompt rules need to know whether the microphone is busy, so it is set before they run.
+    let mut snapshot = Snapshot {
+        mic_busy,
+        ..snapshot
+    };
+    snapshot = with_prompts(snapshot, calendar, wall, minute);
     // Only the break reminders take the full screen or the side panel. A meeting or call prompt stays a corner card,
     // because it is about something happening now and is not a break.
     let wellness = !matches!(
@@ -1459,7 +1488,7 @@ fn with_calendar(snapshot: Snapshot, calendar: &CalendarCore, wall: u64, minute:
         Some("meeting") | Some("call")
     );
     snapshot.presentation = if wellness {
-        presentation(&snapshot.settings, mic_busy)
+        wellness_presentation(&snapshot.settings, mic_busy, mic_unknown)
     } else {
         "corner"
     };
@@ -1475,6 +1504,7 @@ fn with_prompts(
     let state = calendar.snapshot(&snapshot.settings.meetings, wall);
     let reminders_on = snapshot.paused_remaining_seconds.is_none()
         && !snapshot.settings.quiet_hours.contains(minute);
+    let hidden_wellness = wellness_hidden(&snapshot);
     if reminders_on || state.preview {
         if let Some(event) = state.selected_event.as_ref().filter(|event| {
             let left = event.start.saturating_sub(wall);
@@ -1483,7 +1513,8 @@ fn with_prompts(
             state.preview
                 || left <= MEETING_VISIBLE_SECONDS
                     && (left <= MEETING_FULL_SECONDS
-                        || snapshot.prompt.as_ref().is_none_or(|p| p.phase == "teaser"))
+                        || snapshot.prompt.as_ref().is_none_or(|p| p.phase == "teaser")
+                        || hidden_wellness)
         }) {
             snapshot.prompt = Some(Prompt {
                 id: event.id.clone(),
@@ -1513,7 +1544,7 @@ fn with_prompts(
         && snapshot
             .prompt
             .as_ref()
-            .is_none_or(|p| p.phase == "teaser" && p.kind != "meeting")
+            .is_none_or(|p| (p.phase == "teaser" || hidden_wellness) && p.kind != "meeting")
     {
         if let Some(offer) = calendar.call_offer(wall) {
             snapshot.prompt = Some(Prompt {
@@ -1650,7 +1681,16 @@ fn start_with_profile_and_path<R: TauriRuntime>(
                 };
                 // Any app but OfficeKit holding the microphone keeps the full-screen reminder off. This reads bundle ids
                 // only, and the rule needs it even when the record offer is off; no audio is opened.
-                MIC_BUSY.store(call_detect::microphone_in_use(), Ordering::Relaxed);
+                match call_detect::microphone_in_use() {
+                    Some(busy) => {
+                        MIC_UNKNOWN.store(false, Ordering::Relaxed);
+                        MIC_BUSY.store(busy, Ordering::Relaxed);
+                    }
+                    None => {
+                        MIC_UNKNOWN.store(true, Ordering::Relaxed);
+                        MIC_BUSY.store(false, Ordering::Relaxed);
+                    }
+                }
                 let recording = offer_calls && recording_active(&app);
                 // Coach me ends with the call whether or not the record offer is on, so it reads the
                 // call itself rather than the offer-gated value above.
@@ -2219,6 +2259,11 @@ mod tests {
             "the reminder must stay tao's NSWindow"
         );
         assert!(source.contains("orderFrontRegardless"));
+        // A click on the reminder must not activate OfficeKit: the window carries the non-activating style bit.
+        assert!(
+            source.contains("NSWindowStyleMask::NonactivatingPanel"),
+            "the reminder window must be a non-activating panel style"
+        );
     }
     #[test]
     fn appkit_work_on_the_reminder_path_reports_an_exception_instead_of_aborting() {
@@ -3699,8 +3744,8 @@ mod tests {
         assert!(validate_hit_areas(&[]).is_ok());
         assert!(validate_hit_areas(&[rect(0.0, 0.0, 300.0, 460.0)]).is_ok());
         assert!(validate_hit_areas(&[rect(16.0, 20.0, 2000.0, 1.0)]).is_ok());
-        assert!(validate_hit_areas(&vec![rect(0.0, 0.0, 1.0, 1.0); 8]).is_ok());
-        assert!(validate_hit_areas(&vec![rect(0.0, 0.0, 1.0, 1.0); 9]).is_err());
+        assert!(validate_hit_areas(&vec![rect(0.0, 0.0, 1.0, 1.0); 16]).is_ok());
+        assert!(validate_hit_areas(&vec![rect(0.0, 0.0, 1.0, 1.0); 17]).is_err());
         for bad in [
             rect(-1.0, 0.0, 10.0, 10.0),
             rect(0.0, -0.5, 10.0, 10.0),
@@ -3779,6 +3824,40 @@ mod tests {
             window_local_point((3400.0, 600.0), 1.0, (1600, 200), 1.0),
             Some((100.0, 100.0))
         );
+    }
+
+    #[test]
+    fn an_unknown_microphone_state_keeps_a_wellness_reminder_a_corner_card() {
+        // The state could not be read: it is not "free", so the reminder must not take the full screen.
+        let settings = Settings::default();
+        assert_eq!(wellness_presentation(&settings, false, true), "corner");
+        assert_eq!(wellness_presentation(&settings, false, false), "full");
+        assert_eq!(wellness_presentation(&settings, true, false), "corner");
+    }
+
+    #[test]
+    fn a_busy_microphone_with_off_hides_only_the_wellness_reminder() {
+        let mut snapshot = Core::new(Settings::default(), 0).snapshot(0, headphone_motion::snapshot());
+        snapshot.mic_busy = true;
+        snapshot.settings.mic_use = "off".into();
+        snapshot.prompt = Some(Prompt {
+            id: "eye".into(),
+            kind: "eye".into(),
+            phase: "ready".into(),
+            remaining_seconds: None,
+            preview: false,
+            record_offer: false,
+            call_app: None,
+            deadline: 0,
+        });
+        assert!(wellness_hidden(&snapshot), "a break prompt is hidden");
+        snapshot.prompt.as_mut().unwrap().kind = "call".into();
+        assert!(!wellness_hidden(&snapshot), "a call offer is never hidden");
+        snapshot.prompt.as_mut().unwrap().kind = "meeting".into();
+        assert!(!wellness_hidden(&snapshot), "a meeting is never hidden");
+        snapshot.mic_busy = false;
+        snapshot.prompt.as_mut().unwrap().kind = "eye".into();
+        assert!(!wellness_hidden(&snapshot), "a free microphone hides nothing");
     }
 
     #[test]

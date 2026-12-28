@@ -146,7 +146,7 @@
     try {
       // Full screen: the dim takes every click, so the whole window is one area (the card's buttons are inside it).
       const rects = root.dataset.style === 'full'
-        ? [{x:0, y:0, width:global.innerWidth, height:global.innerHeight}]
+        ? global.OfficeKitHitTiles.fullScreen(global.innerWidth, global.innerHeight)
         : [root.querySelector('.ergonomics-bubble'), el('close'), el('character')]
         .filter(node => node && !node.hidden)
         .map(node => node.getBoundingClientRect())

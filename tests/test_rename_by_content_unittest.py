@@ -464,6 +464,29 @@ def test_the_scan_takes_files_in_name_order_whatever_order_the_folder_lists_them
     assert [item.name for item in scan.items] == ['a8f3e2c1.txt', 'holiday packing.txt', 'lease.txt']
 
 
+def test_equal_suggestions_are_reserved_in_name_order_even_when_a_later_file_finishes_first(tmp_path):
+    # b.txt's lane finishes first and suggests "Notes" before a.txt's lane does. The name order decides, not the lane.
+    from types import SimpleNamespace
+    items = [SimpleNamespace(id=index, name=name, path=str(tmp_path / name)) for index, name in enumerate(['a.txt', 'b.txt'])]
+    scan = suggest_module.RenameScan(items, open_file=None, stopped=lambda: False, list_folder=lambda folder: [])
+    scan._suggest(items[1], 'Notes', 'ai', False)
+    scan._suggest(items[0], 'Notes', 'ai', False)
+    with scan.lock:
+        scan._settle_names()
+    names = {row['oldName']: row['newName'] for row in scan.rows}
+    assert names == {'a.txt': 'Notes.txt', 'b.txt': 'Notes 2.txt'}
+
+
+def test_a_suggestion_does_not_take_a_name_already_in_the_folder(tmp_path):
+    from types import SimpleNamespace
+    items = [SimpleNamespace(id=0, name='a.txt', path=str(tmp_path / 'a.txt'))]
+    scan = suggest_module.RenameScan(items, open_file=None, stopped=lambda: False, list_folder=lambda folder: ['Notes.txt'])
+    scan._suggest(items[0], 'Notes', 'ai', False)
+    with scan.lock:
+        scan._settle_names()
+    assert scan.rows[0]['newName'] == 'Notes 2.txt'
+
+
 def test_subfolders_can_be_left_out(tmp_path, fake_model):
     fill(tmp_path)
     ref, jobs = store(tmp_path)

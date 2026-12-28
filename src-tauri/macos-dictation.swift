@@ -2649,20 +2649,22 @@ public func officekitDictationSampleCount() -> UInt64 {
 
 /// Writes the bundle ids of the apps that are capturing microphone input right now, one per line.
 /// It reads CoreAudio's process list only: no audio is opened and nothing is recorded.
-/// Returns the byte count written, or 0 when none is capturing or the system cannot say (before macOS 14.4).
+/// Returns the byte count written, 0 when none is capturing, or -1 when the state is unknown: the system cannot
+/// say (before macOS 14.4) or a CoreAudio read failed. Callers must not read -1 as "nothing is capturing".
 @_cdecl("officekit_call_input_bundles")
 public func officekitCallInputBundles(_ buffer: UnsafeMutablePointer<CChar>?, _ capacity: Int32) -> Int32 {
-    guard let buffer, capacity > 1 else { return 0 }
-    guard #available(macOS 14.4, *) else { return 0 }
+    guard let buffer, capacity > 1 else { return -1 }
+    guard #available(macOS 14.4, *) else { return -1 }
     let system = AudioObjectID(kAudioObjectSystemObject)
     var listAddress = AudioObjectPropertyAddress(
         mSelector: kAudioHardwarePropertyProcessObjectList,
         mScope: kAudioObjectPropertyScopeGlobal,
         mElement: kAudioObjectPropertyElementMain)
     var size: UInt32 = 0
-    guard AudioObjectGetPropertyDataSize(system, &listAddress, 0, nil, &size) == noErr, size > 0 else { return 0 }
+    guard AudioObjectGetPropertyDataSize(system, &listAddress, 0, nil, &size) == noErr else { return -1 }
+    guard size > 0 else { return 0 }
     var processes = [AudioObjectID](repeating: 0, count: Int(size) / MemoryLayout<AudioObjectID>.size)
-    guard AudioObjectGetPropertyData(system, &listAddress, 0, nil, &size, &processes) == noErr else { return 0 }
+    guard AudioObjectGetPropertyData(system, &listAddress, 0, nil, &size, &processes) == noErr else { return -1 }
     var bundles: [String] = []
     for process in processes {
         var runningAddress = AudioObjectPropertyAddress(

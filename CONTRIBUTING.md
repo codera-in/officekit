@@ -58,11 +58,11 @@ You do not need a licence or any backend. Run `OFFICEKIT_DEV_UNLOCK=1 npm run de
 The Playwright UI suite runs in a Linux container, so you do not need a Mac or a local WebKit setup:
 
 ```sh
-docker compose -f docker-compose.ui-tests.yml run --rm ui-tests
+docker compose -f docker-compose.ui-tests.yml run --build --rm ui-tests
 ```
 
 It builds the UI, checks WebKit, and runs every spec, the same as the UI job in CI. Failure screenshots and traces
-land in `.test-artifacts/ui`. Run one shard with `... run --rm ui-tests sh -c "npm run build:ui && npx playwright test --shard=1/5"`.
+land in `.test-artifacts/ui`. Run one shard with `... run --build --rm ui-tests sh -c "npm run build:ui && node scripts/ui-browser-preflight.mjs && npx playwright test --grep-invert '@mac|@linux-gap' --shard=1/5"`.
 The container is Linux, so it skips two kinds of test. Checks tagged `@mac` need the system keyboard setting, system
 fonts, Apple Vision or Safari's engine. Checks tagged `@linux-gap` fail in the container for reasons not yet diagnosed
 (time zone, licence page errors, invoice timing, layout). Both still run in the macOS CI job. The container command

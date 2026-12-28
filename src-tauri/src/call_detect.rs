@@ -69,21 +69,27 @@ pub fn current_call() -> Option<Option<&'static str>> {
 
 /// Whether any app other than OfficeKit holds the microphone right now. Unlike `current_call`, every app counts:
 /// a call, a meeting, a recording or a voice memo. Only identifiers are read; no audio is opened.
+/// `None` when the state is unknown (an older macOS, a failed read, or a platform without the check), which is
+/// not the same as "free": the caller must not treat it as a free microphone.
 #[cfg(all(target_os = "macos", not(test)))]
-pub fn microphone_in_use() -> bool {
+pub fn microphone_in_use() -> Option<bool> {
     let mut buffer = vec![0_u8; 4096];
     let written =
         unsafe { officekit_call_input_bundles(buffer.as_mut_ptr().cast(), buffer.len() as i32) };
-    let Ok(written) = usize::try_from(written) else {
-        return false;
-    };
-    let written = written.min(buffer.len() - 1);
-    std::str::from_utf8(&buffer[..written]).is_ok_and(any_other_app)
+    microphone_state(written, &buffer)
 }
 
 #[cfg(any(not(target_os = "macos"), test))]
-pub fn microphone_in_use() -> bool {
-    false
+pub fn microphone_in_use() -> Option<bool> {
+    None
+}
+
+/// Reads the native answer: a negative count is unknown, zero is "nothing is capturing", and a positive count
+/// is the bundle ids written to `bytes`. Pure, so the three cases are tested on every platform.
+#[cfg(any(target_os = "macos", test))]
+fn microphone_state(written: i32, bytes: &[u8]) -> Option<bool> {
+    let written = usize::try_from(written).ok()?.min(bytes.len().saturating_sub(1));
+    std::str::from_utf8(&bytes[..written]).ok().map(any_other_app)
 }
 
 /// `bundles` is one bundle id per line. True when one of them is an app other than OfficeKit.
@@ -97,7 +103,23 @@ fn any_other_app(bundles: &str) -> bool {
 
 #[cfg(test)]
 mod microphone_tests {
-    use super::any_other_app;
+    use super::{any_other_app, microphone_state};
+
+    #[test]
+    fn a_failed_native_read_is_unknown_not_a_free_microphone() {
+        // -1 is the native "cannot say" answer: it must stay unknown, never read as "nothing is capturing".
+        assert_eq!(microphone_state(-1, b""), None);
+        assert_eq!(microphone_state(-1, b"us.zoom.xos\n"), None);
+    }
+
+    #[test]
+    fn zero_means_nothing_is_capturing_and_a_count_names_the_apps() {
+        assert_eq!(microphone_state(0, b""), Some(false));
+        let zoom = b"us.zoom.xos\n";
+        assert_eq!(microphone_state(zoom.len() as i32, zoom), Some(true));
+        let own = b"app.officekit.desktop\n";
+        assert_eq!(microphone_state(own.len() as i32, own), Some(false));
+    }
 
     #[test]
     fn any_app_but_officekit_counts_as_the_microphone_in_use() {

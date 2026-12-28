@@ -1,0 +1,211 @@
+# Pitfalls
+
+> Retro log for this repo. When a reviewer catches something the implementer missed,
+> the implementer appends an **Active** entry here — including *why* it was missed, not
+> just what it was. Skills read the Active section as extra rules before implementing.
+>
+> Lifecycle: **Active** → **Retired** (no longer applicable — code/feature removed,
+> assumption changed) or **Completed** (addressed by a durable change — a `.claude/se-rules/`
+> rule, a hook, a test, a template). Move the whole entry; never delete history.
+
+## Active
+
+<!-- template — copy for each new pitfall; IDs are sequential and never reused.
+     An entry WITHOUT a regression test is incomplete — the test is what makes the
+     lesson permanent. Caught-in can be: review round, dev, or production.
+### P-001 — <short title>
+- Date: YYYY-MM-DD · Feature: <feature-slug> · Caught in: <review round N | dev | production>
+- Missed by: se-senior-engineer · Caught by: <se-qa (QA-3, MAJOR) | user | Sentry>
+- What happened: <the defect / omission>
+- Root cause (retro): <why it was missed, and WHICH PHASE let it through — planning, design, implementation, or review>
+- Prevention: <the rule/check/habit that would have caught it; promoting this into .claude/se-rules/, a hook, or the test suite moves the entry to Completed>
+- Test: <path/to/regression.test — fails before the fix, passes after; REQUIRED>
+- Linear: <issue id — ticket updated with root cause + prevention>
+-->
+
+### P-287 — Green CI and our own tests passed 14 defects that CodeRabbit then found in PR #126
+- Date: 2026-12-27 · Feature: reminders, weather, Bluetooth, meeting notes, rename (PR #126) · Caught in: review round after push (CodeRabbit), after CI had passed
+- Missed by: implementation and our own review of the PR (CI passed) · Caught by: CodeRabbit
+- What happened: 14 real defects, two of them Major. A reminder covered the screen with a hit area the native check rejects (2560 px wide). A call offer waited behind a break prompt the screen was not showing ("Off" while the mic was busy). An unknown microphone state (macOS older than 14.4, or a failed read) was treated as free, so a full-screen break could cover a call. A Home reading from the last city was shown for a minute after the city changed. An expired forecast hour was shown. A regenerated meeting title took today's date, not the meeting's, and dropped a calendar title when the event was no longer selected. Unknown battery drew the empty battery face. Two "regression" tests only read the source text.
+- Root cause (retro): planning and review. For each new state (mic busy/unknown, city, forecast hour, battery level, title source) we tested the normal case. We did not list the unknown value, the context changing while the page was open, or a late answer. Two tests matched strings in the source, so they passed on the wording, not on what the app does. CI passed because it only exercised the cases above. Our review did not check the diff against a list of states, so nothing asked for the unknown, changed-context and late-answer cases.
+- Prevention: for every new state variable, write down (in the LLD or the PR) its unknown value, what happens when the context changes while the page is open (city, calendar, device, date), and what happens when a late answer arrives. Each one gets a test that drives the behaviour. A test that only matches text in a source file does not count as a regression test; extract the logic into a file the test can run (ui/data/meeting-titles.js, assets/ergonomics-hit-tiles.js). Native "cannot say" answers are a separate code (-1), never the same as "none" (0).
+- Test: `src-tauri/src/call_detect.rs` (`a_failed_native_read_is_unknown_not_a_free_microphone`, `zero_means_nothing_is_capturing_and_a_count_names_the_apps`), `src-tauri/src/ergonomics.rs` (`an_unknown_microphone_state_keeps_a_wellness_reminder_a_corner_card`, `a_busy_microphone_with_off_hides_only_the_wellness_reminder`), `src-tauri/src/launcher_widgets_tests.rs` (`a_forecast_hour_that_has_ended_is_waiting_not_shown`), `tests/ergonomics-hit-tiles.test.mjs`, `tests/meeting-titles.test.mjs`, `tests/test_rename_by_content_unittest.py` (`equal_suggestions_are_reserved_in_name_order…`). Still open at the time of writing: the Bluetooth battery items (need an approved mock) and the two text-only tests in `tests/review-fixes-126.test.mjs` (need a DOM harness).
+- Linear: none (PR #126 review)
+
+### P-286 — The tour test only read the text, so a covered card passed
+- Date: 2026-12-23 · Feature: app tour · Caught in: the owner's first start of v1.1.0
+- Missed by: se-frontend · Caught by: the owner
+- What happened: on step 5 the settings panel covered the tour card, the app behind it was nearly black, and on
+  three steps the outline was in the wrong place. A test also failed on `main` because it assumed version 1.0.
+- Root cause (retro): implementation and review. The target was raised above the whole tour, which only works for
+  small targets. The full-window layer had `role="dialog"`, and dialogs later got a solid fill. The outline followed
+  the window's scrolling, but the app scrolls inside. The test checked the words on each step, not what is visible.
+- Prevention: a test for something drawn over the page asks what is on top (`elementFromPoint`) and where it sits.
+  `role="dialog"` goes on the visible box, never on a full-window layer. Tests take the version from the app.
+- Second miss (v1.1.1, found in the installed app): step 6 had no outline, because the desktop app replaces the
+  Storage page and keeps its title there. Check UI fixes on the page the desktop app shows, not only the web page.
+- Test: `ui-tests/app-tour.spec.mjs`, `ui-tests/storage-cleaner.spec.mjs`, `tests/app-tour-ui.test.mjs`.
+
+### P-285 — A regular reading waited on the main thread
+- Date: 2026-12-23 · Feature: menu-bar stats · Caught in: performance check of the installed v1.0.195
+- Missed by: se-senior-engineer, since the first public release · Caught by: `sample` on the running app
+- What happened: with menu-bar stats on, the window froze for about 0.15 seconds every 5 seconds.
+- Root cause (retro): implementation. `system_hardware_metrics` was a plain `#[tauri::command]`, which runs on the
+  main thread, and slept when its last sample was over 5 seconds old. It is read every 5 seconds, so the sample was
+  nearly always just too old. The test for #107 looked only for commands that wait for Python.
+- Review catch (CodeRabbit, #108): the first fix kept samples longer but still timed them with the clock people can
+  set, so a correction changed the watts. Time between two readings uses a monotonic clock.
+- Prevention: a command that waits for anything is `#[tauri::command(async)]`. A limit on how old a saved value may
+  be is well above the interval it is read at.
+- Test: `tests/native-command-threads.test.mjs`, `tests/macos-hardware-tests.swift`.
+
+### P-280 — A state that is only passed through was treated as an end state
+- Date: 2026-12-23 · Feature: on-demand-sidecar · Caught in: review after merge (#105)
+- Missed by: se-senior-engineer · Caught by: CodeRabbit
+- What happened: a licence change that failed while Python was stopping was reported as delivered, although Python
+  can refuse to stop. A finished media job had no expiry for a moment, so the new background check could delete its
+  copies.
+- Root cause (retro): implementation. Each path was tested before and after the change of state, never in between.
+- Prevention: for every new background reader or retry, list the states a record passes through and test one read in
+  each; set the fields that belong together under one lock.
+- Test: `a_licence_change_reaches_a_running_python_and_waits_for_the_start_otherwise` (Rust),
+  `tests/test_media_jobs_unittest.py::test_a_job_that_just_finished_is_not_out_of_date`
+
+### P-281 — A failure was ignored and reported as success
+- Date: 2026-12-23 · Feature: on-demand-sidecar · Caught in: review after merge (#105)
+- Missed by: se-senior-engineer · Caught by: CodeRabbit
+- What happened: a rename that could not be rolled back counted as put right; a journal entry that could not be
+  deleted was forgotten, so the next start would have undone a finished rename; Python counted as stopped although
+  ending it had failed.
+  The first fix repeated it (#107): the record of a half-finished repair could be cleared away, and a settled folder
+  was tried again with the others. The second fix (still #107) let two jobs repair one rename at the same time, work in
+  folders of another job, and use an undo twice.
+- Root cause (retro): implementation. The code asked whether the step had run, not whether it had worked.
+- Prevention: after a second finding in the same code, list its states and callers and simplify it, instead of adding
+  another exception. For every ignored error, write down what the next start or the next caller finds, and test that.
+- Test: `tests/test_rename_journal_unittest.py::test_files_a_failed_repair_left_behind_are_not_renamed_and_are_tried_again`,
+  `::test_a_rename_whose_record_cannot_be_cleared_is_taken_back`,
+  `::test_a_rename_that_is_only_partly_taken_back_keeps_its_record`,
+  `::test_a_settled_folder_is_not_touched_when_another_one_is_tried_again`,
+  `::test_a_repair_stays_in_the_folders_of_the_rename_that_asks_for_it`,
+  `::test_two_jobs_do_not_repair_the_same_rename_at_once`,
+  `::test_an_undo_works_once_also_when_its_record_cannot_be_deleted`,
+  `it_counts_as_stopped_only_once_the_process_is_gone` (Rust)
+
+### P-282 — A file, port or process was trusted because of where it is
+- Date: 2026-12-23 · Feature: on-demand-sidecar · Caught in: review after merge (#105)
+- Missed by: se-senior-engineer · Caught by: CodeRabbit
+- What happened: tokens were sent to whatever held Python's port during a start; recovery and undo could take a file
+  that another program had put in the same place.
+  The first fix repeated it (#107): an undo accepted a file by size and time alone, and a licence change was sent
+  again after a stop that nobody had answered.
+- Root cause (retro): design. The check and the use were two steps, and only the first one was looked at.
+- Prevention: prove who it is before a secret is sent; compare the identity again after a move, and put back what is
+  not ours.
+- Test: `a_licence_change_reaches_a_running_python_and_waits_for_the_start_otherwise` (Rust),
+  `tests/test_rename_journal_unittest.py::test_a_file_replaced_while_it_is_put_back_is_left_where_it_was`,
+  `::test_an_undo_leaves_out_a_file_that_was_replaced_as_it_was_renamed`,
+  `::test_an_undo_moves_nothing_on_a_drive_with_another_number_and_is_kept`,
+  `a_missed_licence_change_is_given_only_to_a_python_that_proves_itself_again` (Rust)
+
+### P-283 — Something that always ran became optional, and its users were not checked
+- Date: 2026-12-23 · Feature: on-demand-sidecar · Caught in: review after merge (#105)
+- Missed by: se-senior-engineer · Caught by: CodeRabbit
+- What happened: requests kept deadlines of 15 to 30 s although Python may need 60 s to start; the invoice page kept
+  a folder the new process did not know; the editor kept an expired PDF; saved file ids did not match after a drive
+  was connected again.
+  Making the deadlines longer (#107) would have frozen the window, because one command waited on the main thread.
+- Root cause (retro): planning. The plan listed what Python holds, not who relies on it being there.
+- Prevention: when a lifetime changes, list every caller and every saved id, and test each one after a restart.
+- Test: `tests/invoices-ui.test.mjs` ("a folder the helper forgot…"), `tests/helper-start.test.mjs` ("an open PDF is
+  reported as closed…"), `tests/test_rename_journal_unittest.py::test_an_undo_works_after_its_drive_came_back_under_another_number`.
+  `tests/native-command-threads.test.mjs`. The deadlines have no test.
+
+### P-284 — The author's own review was the only one
+- Date: 2026-12-23 · Feature: on-demand-sidecar · Caught in: review after merge (#105)
+- Missed by: se-senior-engineer · Caught by: CodeRabbit
+- What happened: #102 and #103 were merged after a review by the session that wrote them. It found four bugs; an
+  independent one then found 11 major ones.
+- Root cause (retro): review. Code, tests and review shared the same assumptions.
+- Prevention: rules 5, 6 and 8 in `.claude/se-rules/personas/reviewer.md`.
+- Test: none possible; it is a step of the workflow.
+
+### P-279 — A refused start-up read taken as "the user turned it off"
+- Date: 2026-12-22 · Feature: clipboard history · Caught in: production
+- Missed by: se-senior-engineer · Caught by: user ("anything i copy from paradev terminal is not added to history")
+- What happened: the clipboard worker read its settings before the licence reached the Python API, got a 403, treated it as capture off, and never asked again. No copy was recorded until a restart or a settings change.
+- Root cause (retro): design. Two start-up threads had no agreed order, "any HTTP answer" counted as ready, and a failed read fell back to the same value as a user's "off".
+- Prevention: a failed or refused read is its own state, never a settings value; whatever a worker was refused for must tell it when that changes. Core features should not depend on Python (HLD on-demand-sidecar 1.1.0).
+- Test: `global_clipboard::tests::capture_settings_refused_before_the_licence_arrives_are_read_again_after_it`
+
+### P-002 — New native behaviour tested only through pure helpers (again)
+- Date: 2026-12-10 · Feature: dictation-mic-ready-cue, screenshot-mask-pii · Caught in: review round 1
+- Missed by: se-senior-engineer · Caught by: se-qa (QA-1, QA-2, QA-3, QA-4, MAJOR)
+- What happened: the warm press opening ready, the warm-hold change applying at once, and the
+  120 ms tick guard in the audio tap were each tested only through a pure Swift helper. Deleting the
+  line that wires each into `OfficeKitAudioCapture` left every test green. Masked HEIC conversion,
+  the one capture-bar path with its own code, was missing from the MP-3 action loop.
+- Root cause (retro): implementation. P-001's lesson ("drive the state holder, not only its
+  helpers") was in the Completed section, so it was not read as an active rule; the agent brief
+  asked for "tests" without asking for a mutation proof on the wiring line.
+- Prevention: for native state behaviour, the test calls the same entry point production calls
+  (a seam on the state holder, not a parallel helper), and every new branch of a shared runner
+  (here: the HEIC path) is in the cross-action test loop. Agent briefs for native work ask for one
+  mutation proof per new behaviour.
+- Test: `tests/macos-dictation-hotkey-state.swift` (warm start, warm-hold change, tap decision — each
+  seen red under the qa.md mutations), `src-tauri/src/capture_bar/runtime.rs` (MP-3 loop with
+  `convert:heic`).
+- Linear: none (owner-reported work, no ticket).
+- Recurred: 2026-12-11 · capture-bar-working-spinner · se-qa QA-1 (BLOCKER): the working-overlay
+  spinner's start/stop wiring had no test; deleting `startAnimation`, the re-render guard or the
+  hidden-ancestor check left every test green. Fixed by moving the overlay to
+  `src-tauri/macos-capture-bar-working.swift`, compiled into the capture-bar test binary, with an
+  injected counting spinner; all three mutations seen red.
+
+### P-003 — Overlay text laid out at one card size only
+- Date: 2026-12-11 · Feature: capture-bar-working-spinner · Caught in: review round 1
+- Missed by: se-senior-engineer · Caught by: se-code-reviewer (CR-1, MAJOR), se-qa (QA-2, MAJOR)
+- What happened: putting a 16 pt spinner beside "Masking personal details…" (162 pt) truncated the
+  text on stacked older cards, which are 176 pt wide; it was checked only on the newest card and the
+  hover card.
+- Root cause (retro): implementation. The capture bar has three overlay sizes (`previewSize`,
+  `olderSize`, the 280 × 150 hover preview) and the change was reasoned about at one.
+- Prevention: any text placed on a capture-bar card is laid out by a pure function and tested at
+  every card size with every text it can show (fitting width kept, no overlap, inside the box).
+- Test: `tests/macos-capture-bar-logic-tests.swift` `workingOverlayLayout()` (failed at 160 < 162 on
+  the older card before the stacked layout used the full width).
+- Linear: none (owner-reported work, no ticket).
+
+## Retired
+
+## Completed
+
+### P-001 — Dictation said "Listening…" before the microphone was on
+- Date: 2026-12-10 · Feature: dictation-overlay · Caught in: production (owner use)
+- Missed by: se-senior-engineer · Caught by: user
+- What happened: the held-key overlay showed "Listening…" at key-down, before `AVAudioEngine`
+  started (0.2–2 s, longer on Bluetooth). The first words went into a microphone that was not
+  on yet. A dead or muted input was only reported after key release (#46), so the person had
+  to say the whole sentence first.
+- Root cause (retro): design. The overlay state followed the *request* to capture, not the
+  *evidence* of audio. `engine.start()` succeeding was treated as "recording". The #46 fix
+  detected silence at stop time but never asked when the user could have known earlier.
+- Prevention: a UI state that promises the device is working ("Listening", "Connected",
+  "Recording") is shown only after the device has proven it (first non-zero sample), with a
+  named timeout that reports failure while the user can still act.
+- Test: `tests/macos-dictation-hotkey-state.swift` (begin → "Getting mic ready…", first sound →
+  "Listening — speak now" (texts as of 2026-12-10; originally "Starting microphone…" / "Listening…"), never over a transcript or failure; run by
+  `scripts/run-macos-dictation-hotkey-tests.mjs`; seen red when `begin()` was reverted to
+  "Listening…"), `src-tauri/src/lib.rs`
+  (`a_silent_held_key_capture_ends_now_and_the_later_release_does_nothing`,
+  `a_live_ended_or_foreign_capture_is_left_alone`, `a_silent_menu_bar_capture_ends_like_the_held_key`),
+  `src-tauri/src/dictation.rs` (`mic_start_tests`).
+- Review catch (round 1, QA-1/QA-2 MAJOR): the first version only tested pure helpers; the code
+  that shows the text and abandons the capture had no test, so the original bug could return green.
+  Lesson: a regression test for a UI-state bug must drive the state holder, not only its helpers.
+- Linear: CR-391
+- Review catch (PR #126, CodeRabbit, 2026-12-26): a weather reading that arrived while Files was open re-rendered
+  Home and blanked Files; a reading was kept after the city changed; two devices with one name shared one battery
+  level; a meeting title with one unsupported word was saved; a cancel during the title step still returned success;
+  the native menu-bar feed dropped devices with no overall level. Lesson: a late background result must check the
+  page it is for before drawing, and matches must use an identity (city place, device identity), not a display name.

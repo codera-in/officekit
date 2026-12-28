@@ -54,7 +54,8 @@ class RenameScan:
         # Files are taken in name order, not in the order the folder lists them: two files with the same text
         # get the plain suggested name for the first and a number for the second, and that choice must not depend
         # on the filesystem (macOS and Linux list folders differently).
-        self.items = sorted(items, key=lambda item: item.name.casefold())
+        # The original name breaks ties between names that differ only in case, so the order never depends on the filesystem.
+        self.items = sorted(items, key=lambda item: (item.name.casefold(), item.name))
         self.open_file = open_file
         self.stopped = stopped
         self.progress = progress
@@ -74,7 +75,9 @@ class RenameScan:
         self.found = 0
         self.over_limit = 0
         self.sealed = False
-        self.taken = {}
+        # The folders' names as they were listed, and each suggestion's stem, so the final names can be given in order.
+        self.listed = {}
+        self.stems = {}
         self.pictures = queue.Queue()
         self.descriptions = queue.Queue()
 
@@ -107,12 +110,14 @@ class RenameScan:
             if len(self.rows) >= MAX_SUGGESTIONS:
                 self.over_limit += 1
                 return None
-            if folder not in self.taken:
+            if folder not in self.listed:
                 try:
-                    self.taken[folder] = {name.casefold() for name in self.list_folder(folder)}
+                    self.listed[folder] = {name.casefold() for name in self.list_folder(folder)}
                 except OSError:
-                    self.taken[folder] = set()
-            row = {'id': item.id, 'oldName': item.name, 'newName': unique_name(stem, extension, self.taken[folder]),
+                    self.listed[folder] = set()
+            # Provisional while lanes are still running; _settle_names gives the final name in file-name order.
+            self.stems[item.id] = (stem, extension)
+            row = {'id': item.id, 'oldName': item.name, 'newName': f'{stem}{extension}',
                    'group': 'random' if random and basis != 'date' else 'mismatch', 'basis': basis}
             self.rows.append(row)
             self.by_id[item.id] = item
@@ -235,9 +240,22 @@ class RenameScan:
                     self.descriptions.put(None)
                     waited += .1
             with self.lock:
+                self._settle_names()
                 self.sealed = True
             self.namer.close()
         return self.result()
+
+    def _settle_names(self):
+        """Gives each suggestion its final name, in the files' name order, once every lane has finished. A lane that
+        finishes first must not decide which file keeps the plain name. The caller holds the lock."""
+        order = {item.id: index for index, item in enumerate(self.items)}
+        taken = {}
+        for row in sorted(self.rows, key=lambda row: order[row['id']]):
+            folder = os.path.dirname(self.by_id[row['id']].path)
+            if folder not in taken:
+                taken[folder] = set(self.listed.get(folder, ()))
+            stem, extension = self.stems[row['id']]
+            row['newName'] = unique_name(stem, extension, taken[folder])
 
     def live(self):
         with self.lock:

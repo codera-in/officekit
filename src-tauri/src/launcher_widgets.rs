@@ -531,7 +531,7 @@ pub fn weather_card(city: Option<&City>, hours: Option<&[(u64, f64, String)]>) -
         return value;
     };
     let mut value = match hours.and_then(|hours| hours.first()) {
-        Some((_, degrees, code)) => {
+        Some((at, degrees, code)) => {
             let mut value = card(
                 "weather",
                 "",
@@ -539,6 +539,8 @@ pub fn weather_card(city: Option<&City>, hours: Option<&[(u64, f64, String)]>) -
                 "",
             );
             value["celsius"] = json!(degrees);
+            // The card's forecast hour ends here; after it the reading waits for a fresh card.
+            value["valid_until"] = json!(at + 3600);
             value["zone"] = json!(city.zone);
             value["hours"] = json!(hours
                 .into_iter()
@@ -560,13 +562,15 @@ pub fn weather_card(city: Option<&City>, hours: Option<&[(u64, f64, String)]>) -
     value
 }
 
-/// The Home's reading for the chosen city: the last card, but only when it was read for that same place.
-/// Anything else (no card, another city, no temperature yet) is "waiting".
-pub fn home_reading(card: &Value, city: &City) -> Value {
+/// The Home's reading for the chosen city: the last card, but only when it was read for that same place and its
+/// forecast hour has not ended. Anything else (no card, another city, an expired hour, no temperature yet) is
+/// "waiting", which makes Home ask again.
+pub fn home_reading(card: &Value, city: &City, now: u64) -> Value {
     let same_place = card["latitude"].as_f64() == Some(city.latitude)
         && card["longitude"].as_f64() == Some(city.longitude);
+    let current = card["valid_until"].as_u64().is_some_and(|until| now < until);
     match (card["celsius"].as_f64(), card["sky"].as_str()) {
-        (Some(celsius), Some(sky)) if same_place => {
+        (Some(celsius), Some(sky)) if same_place && current => {
             json!({"state": "ready", "celsius": celsius, "sky": sky})
         }
         _ => json!({"state": "waiting"}),
@@ -580,7 +584,7 @@ pub fn home_weather_for(app: &tauri::AppHandle, city: Option<City>) -> Value {
     let Some(city) = city else {
         return json!({"state": "off"});
     };
-    let answer = home_reading(&last("weather"), &city);
+    let answer = home_reading(&last("weather"), &city, now());
     refresh(app, vec!["weather".to_string()], Some(city));
     answer
 }
