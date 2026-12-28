@@ -77,8 +77,8 @@ const HOME_WX_GLYPH={sun:'<circle cx="8" cy="8" r="3"/><path d="M8 1.5v1.6M8 12.
 function homeWeatherHTML(wx){
   if(!wx||wx.state!=='ready'||!Number.isFinite(wx.celsius))return {cls:'',style:'',line:''};
   // The unit comes with the reading (Settings › General › Temperature), so Home shows what the widget shows.
-  // Halves round away from zero, as the widget's Swift `rounded()` does, so −0.5 °C is −1° on both.
-  const deg=wx.fahrenheit===true?wx.celsius*9/5+32:wx.celsius, temp=Math.sign(deg)*Math.round(Math.abs(deg))||0;
+  // Halves round away from zero, as the widget's Swift `rounded()` does, so −0.5 °C is −1° on both. A −0 prints as "0".
+  const deg=wx.fahrenheit===true?wx.celsius*9/5+32:wx.celsius, temp=Math.sign(deg)*Math.round(Math.abs(deg));
   const tone=homeWeatherTone(wx.sky), t=HOME_WX[tone], label=homeWeatherLabel(wx.sky);
   return {cls:' wx',style:` style="--wx:${t.bg};--wx-ink:${t.ink}"`,line:`<p class="nl-wx" aria-label="${label}, ${temp} degrees"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${HOME_WX_GLYPH[tone]}</svg>${temp}° ${label}</p>`};
 }
