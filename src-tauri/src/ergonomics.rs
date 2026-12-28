@@ -119,7 +119,11 @@ pub static MIC_BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBo
 pub static MIC_UNKNOWN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// The style of a wellness reminder, given the microphone state. An unknown state takes the corner card.
-pub fn wellness_presentation(settings: &Settings, mic_busy: bool, mic_unknown: bool) -> &'static str {
+pub fn wellness_presentation(
+    settings: &Settings,
+    mic_busy: bool,
+    mic_unknown: bool,
+) -> &'static str {
     if mic_unknown {
         "corner"
     } else {
@@ -1356,7 +1360,8 @@ fn show_without_activation<R: TauriRuntime>(
                 // Ask AppKit for a non-activating panel style, so a click on a reminder button does not
                 // raise OfficeKit's main window. The class stays NSWindow (see above); the style bit is
                 // set on every show, which is harmless once it is already there.
-                let style = ns_window.styleMask() | objc2_app_kit::NSWindowStyleMask::NonactivatingPanel;
+                let style =
+                    ns_window.styleMask() | objc2_app_kit::NSWindowStyleMask::NonactivatingPanel;
                 ns_window.setStyleMask(style);
                 ns_window.orderFrontRegardless();
             });
@@ -3837,7 +3842,8 @@ mod tests {
 
     #[test]
     fn a_busy_microphone_with_off_hides_only_the_wellness_reminder() {
-        let mut snapshot = Core::new(Settings::default(), 0).snapshot(0, headphone_motion::snapshot());
+        let mut snapshot =
+            Core::new(Settings::default(), 0).snapshot(0, headphone_motion::snapshot());
         snapshot.mic_busy = true;
         snapshot.settings.mic_use = "off".into();
         snapshot.prompt = Some(Prompt {
@@ -3857,7 +3863,10 @@ mod tests {
         assert!(!wellness_hidden(&snapshot), "a meeting is never hidden");
         snapshot.mic_busy = false;
         snapshot.prompt.as_mut().unwrap().kind = "eye".into();
-        assert!(!wellness_hidden(&snapshot), "a free microphone hides nothing");
+        assert!(
+            !wellness_hidden(&snapshot),
+            "a free microphone hides nothing"
+        );
     }
 
     #[test]

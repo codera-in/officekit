@@ -568,7 +568,9 @@ pub fn weather_card(city: Option<&City>, hours: Option<&[(u64, f64, String)]>) -
 pub fn home_reading(card: &Value, city: &City, now: u64) -> Value {
     let same_place = card["latitude"].as_f64() == Some(city.latitude)
         && card["longitude"].as_f64() == Some(city.longitude);
-    let current = card["valid_until"].as_u64().is_some_and(|until| now < until);
+    let current = card["valid_until"]
+        .as_u64()
+        .is_some_and(|until| now < until);
     match (card["celsius"].as_f64(), card["sky"].as_str()) {
         (Some(celsius), Some(sky)) if same_place && current => {
             json!({"state": "ready", "celsius": celsius, "sky": sky})
