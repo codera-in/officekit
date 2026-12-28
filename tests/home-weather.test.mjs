@@ -60,6 +60,13 @@ test('the reading comes with the unit Settings › Temperature gives the widget,
   assert.match(homeWeatherHTML({ state: 'ready', celsius: 25, sky: 'cloud.moon.fill', fahrenheit: false }).line, />25° Partly cloudy</);
   assert.match(homeWeatherHTML({ state: 'ready', celsius: -40, sky: 'cloud.snow.fill', fahrenheit: true }).line, />-40° Snow</);
   assert.match(homeWeatherHTML({ state: 'ready', celsius: 21.6, sky: 'sun.max.fill', fahrenheit: true }).line, /aria-label="Sunny, 71 degrees"/);
+  // The same rounding as the widget (Swift `rounded()`: halves away from zero), so the two never differ by one.
+  const shown = (celsius, fahrenheit) => homeWeatherHTML({ state: 'ready', celsius, sky: 'cloud.fill', fahrenheit }).line.match(/>(-?\d+)° Cloudy</)[1];
+  assert.equal(shown(-0.5, false), '-1');
+  assert.equal(shown(0.5, false), '1');
+  assert.equal(shown(-0.4, false), '0', 'no minus zero');
+  assert.equal(shown(-22.5, true), '-9');
+  assert.equal(shown(-12.4, false), '-12');
   for (const odd of [undefined, 'yes', 1]) {
     assert.match(homeWeatherHTML({ state: 'ready', celsius: 25, sky: 'cloud.fill', fahrenheit: odd }).line, />25° Cloudy</, 'only true means Fahrenheit');
   }

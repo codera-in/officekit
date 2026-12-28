@@ -10,7 +10,7 @@ const NATIVE = {
   global_desktop_status: 'fn:(a,w)=>({ available: true, settings: w.__desk, registrationFailures: [] })',
   global_desktop_configure: 'fn:(a,w)=>{ w.__desk = a.settings; return { available: true, settings: a.settings, registrationFailures: [] }; }',
   app_settings_status: 'fn:(a,w)=>w.__app',
-  app_settings_save: 'fn:(a,w)=>{ w.__app = { ...w.__app, ...a.update }; return w.__app; }',
+  app_settings_save: 'fn:(a,w)=>{ if (w.__appRefuse) throw "Could not save settings"; w.__app = { ...w.__app, ...a.update }; return w.__app; }',
   finder_open_in_status: 'fn:(a,w)=>w.__finder', finder_open_in_set: 'fn:(a,w)=>{ w.__finder = a.enabled; return null; }',
   crash_restart_status: false, crash_restart_set: 'fn:()=>{ throw "Could not install the restart helper."; }',
   storage_settings_get: 'fn:(a,w)=>w.__st',
@@ -90,6 +90,14 @@ test('Temperature shows the saved unit, Follow macOS by default, and saves the o
   await p.locator('[data-sk="gen.temperature"][data-sv="celsius"]').click();
   await expect(p.locator('[data-sk="gen.temperature"][aria-pressed="true"]')).toHaveText('°C');
   expect((await calls(page, 'app_settings_save')).at(-1)).toEqual({ update: { temperature: 'celsius' } });
+  // The choice already made sends nothing; a refused save says so and keeps the old choice pressed.
+  const saves = (await calls(page, 'app_settings_save')).length;
+  await p.locator('[data-sk="gen.temperature"][data-sv="celsius"]').click();
+  expect(await calls(page, 'app_settings_save')).toHaveLength(saves);
+  await page.evaluate(() => { window.__appRefuse = true; });
+  await p.locator('[data-sk="gen.temperature"][data-sv="fahrenheit"]').click();
+  await expect(p).toContainText('The temperature unit could not be changed. Try again.');
+  await expect(p.locator('[data-sk="gen.temperature"][aria-pressed="true"]')).toHaveText('°C');
   expect(problems).toEqual([]);
 });
 

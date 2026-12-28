@@ -724,8 +724,8 @@ if(OfficeKitData.source==='real'){
     if(key==='gen.crash'){ SR.crashErr=''; try{ await f('crash_restart_set',{enabled:!SR.crash}); }catch(e){ SR.crashErr=errText(e,'Could not change this. Nothing was changed.'); } SR.crash=await call('crash_restart_status'); redraw(sec); return; }
     if(key==='gen.home_weather'){ try{ localStorage.setItem('officekit.home.weather',el.dataset.sv==='weather'?'on':'off'); }catch(_){} redraw(sec); return; }
     if(key==='gen.temperature'){ const v=el.dataset.sv; if(!SR.saved||SR.saved.temperature===v||!TEMPS.some(([t])=>t===v)) return; const saved=await SU.saveSettings({temperature:v});
-      // Home asks for its reading again, so it shows the new unit when it is next drawn.
-      if(saved&&typeof saved==='object'){ SR.saved=saved; st.homeWxAt=0; say(sec,''); } else say(sec,'The temperature unit could not be changed. Try again.',true); redraw(sec); return; }
+      // Home shows the new unit when it is next opened: coming back to Home always asks for a fresh reading (look.js show()).
+      if(saved&&typeof saved==='object'){ SR.saved=saved; say(sec,''); } else say(sec,'The temperature unit could not be changed. Try again.',true); redraw(sec); return; }
     if(key==='gen.glass'){ const v=el.dataset.sv; if(!SR.saved||SR.saved.glass===v) return; const saved=await SU.saveSettings({glass:v});
       if(saved&&typeof saved==='object'){ SR.saved=saved; say(sec,''); await OfficeKitWindowGlass.refresh(); } else say(sec,'Glass could not be changed. Try again.',true); redraw(sec); return; }
     if(key==='desk.filters.reset'){ saveDesk(sec,{launcherFilters:{}}); return; }

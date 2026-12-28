@@ -68,18 +68,30 @@ fn lenient_temperature<'de, D: serde::Deserializer<'de>>(
     Ok(serde_json::from_value(value).unwrap_or_default())
 }
 
-/// The temperature unit macOS uses: the Temperature choice in Language & Region when it was made, otherwise the
-/// region's measurement system (Fahrenheit where it is not metric, as in the United States).
+/// Regions whose default temperature unit is Fahrenheit, from CLDR's unit preferences, which macOS follows when no
+/// Temperature was chosen in Language & Region. Not "not metric": Liberia and Myanmar are not metric but use Celsius.
+const FAHRENHEIT_REGIONS: [&str; 6] = ["US", "BS", "BZ", "KY", "PR", "PW"];
+
+/// Follow macOS: the Temperature chosen in Language & Region, otherwise the region's default.
+pub fn follows_fahrenheit(chosen: Option<&str>, region: Option<&str>) -> bool {
+    match chosen {
+        Some("Fahrenheit") => true,
+        Some("Celsius") => false,
+        _ => region.is_some_and(|code| FAHRENHEIT_REGIONS.contains(&code)),
+    }
+}
+
 #[cfg(target_os = "macos")]
 pub fn system_fahrenheit() -> bool {
     use objc2_foundation::{ns_string, NSLocale, NSUserDefaults};
-    let chosen =
-        NSUserDefaults::standardUserDefaults().stringForKey(ns_string!("AppleTemperatureUnit"));
-    match chosen.map(|unit| unit.to_string()) {
-        Some(unit) if unit == "Fahrenheit" => true,
-        Some(unit) if unit == "Celsius" => false,
-        _ => !NSLocale::currentLocale().usesMetricSystem(),
-    }
+    let chosen = NSUserDefaults::standardUserDefaults()
+        .stringForKey(ns_string!("AppleTemperatureUnit"))
+        .map(|unit| unit.to_string());
+    // The auto-updating locale, so a region changed while the app runs is used at once.
+    let region = NSLocale::autoupdatingCurrentLocale()
+        .countryCode()
+        .map(|code| code.to_string());
+    follows_fahrenheit(chosen.as_deref(), region.as_deref())
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -88,7 +100,7 @@ pub fn system_fahrenheit() -> bool {
 }
 
 /// Whether the Weather widget and Home show Fahrenheit now, from the saved choice.
-pub fn fahrenheit(app: &tauri::AppHandle) -> bool {
+pub fn fahrenheit<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> bool {
     read(&app.state::<AppSettingsRuntime>())
         .temperature
         .fahrenheit(system_fahrenheit)
@@ -438,6 +450,42 @@ mod tests {
             .unwrap();
         assert!(settings.temperature.fahrenheit(|| false));
         let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn the_unit_the_widget_and_home_are_given_is_the_saved_choice() {
+        let app = tauri::test::mock_app();
+        app.manage(AppSettingsRuntime::default());
+        let runtime = app.state::<AppSettingsRuntime>();
+        let unit = |unit| AppSettingsUpdate {
+            temperature: Some(unit),
+            ..AppSettingsUpdate::default()
+        };
+        save_update(&runtime, unit(TemperatureUnit::Fahrenheit)).unwrap();
+        assert!(fahrenheit(app.handle()));
+        save_update(&runtime, unit(TemperatureUnit::Celsius)).unwrap();
+        assert!(!fahrenheit(app.handle()));
+        save_update(&runtime, unit(TemperatureUnit::Auto)).unwrap();
+        assert_eq!(fahrenheit(app.handle()), system_fahrenheit());
+    }
+
+    #[test]
+    fn follow_macos_takes_the_chosen_unit_and_otherwise_the_region_default() {
+        assert!(follows_fahrenheit(Some("Fahrenheit"), Some("GB")));
+        assert!(!follows_fahrenheit(Some("Celsius"), Some("US")));
+        for fahrenheit in ["US", "BS", "BZ", "KY", "PR", "PW"] {
+            assert!(follows_fahrenheit(None, Some(fahrenheit)), "{fahrenheit}");
+        }
+        // Not metric, yet Celsius: the rule is the region's temperature default, not its measurement system.
+        for celsius in ["LR", "MM", "GB", "IN", "DE", "CA", "AU"] {
+            assert!(!follows_fahrenheit(None, Some(celsius)), "{celsius}");
+        }
+        assert!(!follows_fahrenheit(None, None));
+        assert!(
+            !follows_fahrenheit(Some("Kelvin"), Some("GB")),
+            "an odd stored value falls back to the region"
+        );
+        assert!(follows_fahrenheit(Some("Kelvin"), Some("US")));
     }
 
     #[test]

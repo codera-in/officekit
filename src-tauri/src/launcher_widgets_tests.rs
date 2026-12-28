@@ -342,9 +342,29 @@ fn home_reading_carries_the_temperature_and_the_symbol() {
 }
 
 #[test]
-fn the_panel_carries_the_temperature_unit_it_was_given() {
+fn the_panel_and_home_carry_the_same_temperature_unit() {
     let chosen = Chosen::default();
-    assert_eq!(panel(&chosen, true)["fahrenheit"], json!(true));
-    assert_eq!(panel(&chosen, false)["fahrenheit"], json!(false));
+    let berkeley = city();
+    let entry = json!({"time": "2026-12-24T11:00:00Z", "data": {"instant": {"details": {"air_temperature": 25.0}}, "next_1_hours": {"summary": {"symbol_code": "clearsky_day"}}}});
+    let hours = forecast_hours(
+        &json!({"properties": {"timeseries": [entry]}}),
+        1_798_111_800 - 3_600,
+    );
+    let card = weather_card(Some(&berkeley), Some(&hours));
+    for fahrenheit in [true, false] {
+        assert_eq!(panel(&chosen, fahrenheit)["fahrenheit"], json!(fahrenheit));
+        let ready = home_answer(&card, &berkeley, 1_798_111_800 - 3_600, fahrenheit);
+        assert_eq!(ready["state"], "ready");
+        assert_eq!(
+            ready["fahrenheit"],
+            panel(&chosen, fahrenheit)["fahrenheit"],
+            "Home and the widget agree"
+        );
+        assert_eq!(
+            home_answer(&json!(null), &berkeley, 0, fahrenheit)["fahrenheit"],
+            json!(fahrenheit),
+            "waiting too"
+        );
+    }
     assert_eq!(panel(&chosen, false)["shown"], json!(["mac", "next"]));
 }

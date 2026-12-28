@@ -125,6 +125,7 @@ func launcherLogicTests(_ require: (Bool, String) -> Void) {
     require(launcherWidgets(from: ["cards": []])!.fahrenheit == nil && launcherWidgets(from: ["cards": [], "fahrenheit": "yes"])!.fahrenheit == nil, "No unit, or not a yes/no: this Mac's own")
     require(launcherDegreesText(25, fahrenheit: true) == "77°" && launcherDegreesText(25, fahrenheit: false) == "25°", "25 °C is 77 °F")
     require(launcherDegreesText(-40, fahrenheit: true) == "-40°" && launcherDegreesText(-12.4, fahrenheit: false) == "-12°" && launcherDegreesText(21.6, fahrenheit: true) == "71°", "Rounded, minus sign kept")
+    require(launcherDegreesText(-0.5, fahrenheit: false) == "-1°" && launcherDegreesText(0.5, fahrenheit: false) == "1°" && launcherDegreesText(-0.4, fahrenheit: false) == "0°" && launcherDegreesText(-22.5, fahrenheit: true) == "-9°", "Halves away from zero, the same as Home (tests/home-weather.test.mjs)")
     let two = launcherCardPlaces(count: 2, width: 720, picking: false), nine = launcherCardPlaces(count: 9, width: 720, picking: true)
     require(two[0].minX == 14 && two[1].maxX == 706 && two[0].width == two[1].width, "Two fill the width")
     require(nine[3].minX == nine[0].minX && nine[8].maxX <= 706 && nine[8].maxY < launcherCardsHeight(count: 9, picking: true), "Three rows of three fit")

@@ -586,10 +586,20 @@ pub fn home_weather_for(app: &tauri::AppHandle, city: Option<City>) -> Value {
     let Some(city) = city else {
         return json!({"state": "off"});
     };
-    let mut answer = home_reading(&last("weather"), &city, now());
+    let answer = home_answer(
+        &last("weather"),
+        &city,
+        now(),
+        crate::app_settings::fahrenheit(app),
+    );
     refresh(app, vec!["weather".to_string()], Some(city));
-    // The same unit the widget shows, so Home and the widget agree.
-    answer["fahrenheit"] = json!(crate::app_settings::fahrenheit(app));
+    answer
+}
+
+/// Home's reading with the unit the widget is given (`panel`), so Home and the widget agree.
+pub fn home_answer(card: &Value, city: &City, now: u64, fahrenheit: bool) -> Value {
+    let mut answer = home_reading(card, city, now);
+    answer["fahrenheit"] = json!(fahrenheit);
     answer
 }
 
