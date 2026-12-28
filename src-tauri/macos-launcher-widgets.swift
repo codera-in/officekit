@@ -217,11 +217,9 @@ final class LauncherWidgets: NSView {
     }
 }
 
-/// In the unit this Mac uses, without the letter.
+/// In the unit chosen in Settings (Follow macOS: the unit this Mac uses), without the letter.
 func launcherDegrees(_ celsius: Double) -> String {
-    let unit = UnitTemperature(forLocale: .current)
-    let value = Measurement(value: celsius, unit: UnitTemperature.celsius).converted(to: unit == .fahrenheit ? .fahrenheit : .celsius).value
-    return "\(Int(value.rounded()))°"
+    launcherDegreesText(celsius, fahrenheit: launcherFahrenheit ?? (UnitTemperature(forLocale: .current) == .fahrenheit))
 }
 
 /// "4 PM" or "16:00", by this Mac's clock setting and the city's own time.

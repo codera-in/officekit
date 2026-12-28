@@ -55,6 +55,16 @@ test('a below-zero reading keeps its minus sign', () => {
   assert.match(out.line, /aria-label="Snow, -12 degrees"/);
 });
 
+test('the reading comes with the unit Settings › Temperature gives the widget, and Home shows the same', () => {
+  assert.match(homeWeatherHTML({ state: 'ready', celsius: 25, sky: 'cloud.moon.fill', fahrenheit: true }).line, />77° Partly cloudy</);
+  assert.match(homeWeatherHTML({ state: 'ready', celsius: 25, sky: 'cloud.moon.fill', fahrenheit: false }).line, />25° Partly cloudy</);
+  assert.match(homeWeatherHTML({ state: 'ready', celsius: -40, sky: 'cloud.snow.fill', fahrenheit: true }).line, />-40° Snow</);
+  assert.match(homeWeatherHTML({ state: 'ready', celsius: 21.6, sky: 'sun.max.fill', fahrenheit: true }).line, /aria-label="Sunny, 71 degrees"/);
+  for (const odd of [undefined, 'yes', 1]) {
+    assert.match(homeWeatherHTML({ state: 'ready', celsius: 25, sky: 'cloud.fill', fahrenheit: odd }).line, />25° Cloudy</, 'only true means Fahrenheit');
+  }
+});
+
 test('no card, waiting, or a bad number shows no weather and keeps the plain hero', () => {
   for (const wx of [null, undefined, { state: 'off' }, { state: 'waiting' }, { state: 'ready', celsius: NaN, sky: 'sun.max.fill' }]) {
     assert.deepEqual(homeWeatherHTML(wx), { cls: '', style: '', line: '' });

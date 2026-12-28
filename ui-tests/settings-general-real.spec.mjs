@@ -73,6 +73,26 @@ test('Theme is remembered as 1.0.190 kept it, and the ? menu shows the choice', 
   await expect(page.locator('#helptheme [data-ht="light"]')).toHaveAttribute('aria-pressed', 'true');
 });
 
+// Settings › General › Temperature (review/temperature-unit, approved 2026-12-29): °C, °F or Follow macOS, saved by the
+// shell, which gives the Weather widget and Home the same unit.
+test('Temperature shows the saved unit, Follow macOS by default, and saves the one picked', async ({ page }) => {
+  const problems = await start(page);
+  await page.evaluate(() => { window.__app = { ...window.__app, temperature: 'auto' }; });
+  await openSettings(page, 'general');
+  const p = pane(page), unit = p.locator('[data-sk="gen.temperature"]');
+  await expect(unit).toHaveText(['°C', '°F', 'Follow macOS']);
+  await expect(p.locator('[data-sk="gen.temperature"][aria-pressed="true"]')).toHaveText('Follow macOS');
+  await expect(p).toContainText('How the Weather widget and Home show the temperature.');
+  expect(await buttonCount(page)).toBeLessThanOrEqual(3);
+  await p.locator('[data-sk="gen.temperature"][data-sv="fahrenheit"]').click();
+  await expect(p.locator('[data-sk="gen.temperature"][aria-pressed="true"]')).toHaveText('°F');
+  expect((await calls(page, 'app_settings_save')).at(-1)).toEqual({ update: { temperature: 'fahrenheit' } });
+  await p.locator('[data-sk="gen.temperature"][data-sv="celsius"]').click();
+  await expect(p.locator('[data-sk="gen.temperature"][aria-pressed="true"]')).toHaveText('°C');
+  expect((await calls(page, 'app_settings_save')).at(-1)).toEqual({ update: { temperature: 'celsius' } });
+  expect(problems).toEqual([]);
+});
+
 test('a locked Mac reads no General setting and the free list matches the notice', async ({ page }) => {
   await start(page, { lic: 'locked' });
   await openSettings(page, 'general');

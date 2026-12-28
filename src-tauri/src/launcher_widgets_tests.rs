@@ -340,3 +340,11 @@ fn home_reading_carries_the_temperature_and_the_symbol() {
     assert_eq!(reading["celsius"], json!(-12.0));
     assert_eq!(reading["sky"], json!("cloud.snow.fill"));
 }
+
+#[test]
+fn the_panel_carries_the_temperature_unit_it_was_given() {
+    let chosen = Chosen::default();
+    assert_eq!(panel(&chosen, true)["fahrenheit"], json!(true));
+    assert_eq!(panel(&chosen, false)["fahrenheit"], json!(false));
+    assert_eq!(panel(&chosen, false)["shown"], json!(["mac", "next"]));
+}

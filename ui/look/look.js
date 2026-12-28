@@ -76,7 +76,8 @@ function homeWeatherTone(sky){
 const HOME_WX_GLYPH={sun:'<circle cx="8" cy="8" r="3"/><path d="M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.3 3.3l1.1 1.1M11.6 11.6l1.1 1.1M3.3 12.7l1.1-1.1M11.6 4.4l1.1-1.1"/>',cloud:'<path d="M4.5 12h7a2.5 2.5 0 0 0 0-5 3.5 3.5 0 0 0-6.7 1A2 2 0 0 0 4.5 12z"/>',rain:'<path d="M4.5 10h7a2.5 2.5 0 0 0 0-5 3.5 3.5 0 0 0-6.7 1A2 2 0 0 0 4.5 10z"/><path d="M5 12.5l-.5 2M8 12.5l-.5 2M11 12.5l-.5 2"/>',fog:'<path d="M3 6h10M3 9h10M3 12h10"/>',night:'<path d="M11 3a5 5 0 1 0 2 9 4 4 0 0 1-2-9z"/>'};
 function homeWeatherHTML(wx){
   if(!wx||wx.state!=='ready'||!Number.isFinite(wx.celsius))return {cls:'',style:'',line:''};
-  const tone=homeWeatherTone(wx.sky), t=HOME_WX[tone], temp=Math.round(wx.celsius), label=homeWeatherLabel(wx.sky);
+  // The unit comes with the reading (Settings › General › Temperature), so Home shows what the widget shows.
+  const tone=homeWeatherTone(wx.sky), t=HOME_WX[tone], temp=Math.round(wx.fahrenheit===true?wx.celsius*9/5+32:wx.celsius), label=homeWeatherLabel(wx.sky);
   return {cls:' wx',style:` style="--wx:${t.bg};--wx-ink:${t.ink}"`,line:`<p class="nl-wx" aria-label="${label}, ${temp} degrees"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${HOME_WX_GLYPH[tone]}</svg>${temp}° ${label}</p>`};
 }
 const homeHub=(first,wx)=>{ const w=homeWeatherHTML(wx); return `<section class="nl-hub${w.cls}"${w.style}><div class="nl-wrap"><div class="nl-ask">${w.line}<h1>${first?'You’re in. What’s first?':'What do you want to do?'}</h1><button data-ok-pal>${ico('search')}<span>Try “make smaller”, “loan” or “days between”</span><kbd>⌘K</kbd></button></div>

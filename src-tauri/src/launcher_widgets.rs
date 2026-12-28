@@ -586,8 +586,10 @@ pub fn home_weather_for(app: &tauri::AppHandle, city: Option<City>) -> Value {
     let Some(city) = city else {
         return json!({"state": "off"});
     };
-    let answer = home_reading(&last("weather"), &city, now());
+    let mut answer = home_reading(&last("weather"), &city, now());
     refresh(app, vec!["weather".to_string()], Some(city));
+    // The same unit the widget shows, so Home and the widget agree.
+    answer["fahrenheit"] = json!(crate::app_settings::fahrenheit(app));
     answer
 }
 
@@ -808,8 +810,9 @@ pub fn last(id: &str) -> Value {
         .unwrap_or(Value::Null)
 }
 
-/// What the panel opens with: which widgets are shown, and what each last said.
-pub fn panel(chosen: &Chosen) -> Value {
+/// What the panel opens with: which widgets are shown, what each last said, and the temperature unit (Settings ›
+/// General › Temperature, already resolved, so the widget and Home always agree).
+pub fn panel(chosen: &Chosen, fahrenheit: bool) -> Value {
     let cards: Vec<Value> = WIDGETS
         .iter()
         .map(|(id, _)| match last(id) {
@@ -817,7 +820,7 @@ pub fn panel(chosen: &Chosen) -> Value {
             known => known,
         })
         .collect();
-    json!({"shown": chosen.shown, "cards": cards})
+    json!({"shown": chosen.shown, "cards": cards, "fahrenheit": fahrenheit})
 }
 
 /// Reads these widgets, each on its own, and hands every card to the panel as it is ready.

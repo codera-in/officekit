@@ -120,6 +120,11 @@ func launcherLogicTests(_ require: (Bool, String) -> Void) {
     set.toggle("mac"); require(set.shown == ["clip"], "Pressed again, it goes")
     set.take(LauncherCard(id: "clip", title: "Hello")); set.take(LauncherCard(id: "other"))
     require(set.shownCards.map(\.title) == ["Hello"] && set.cards.count == 3, "A reading replaces its own card only")
+    // Temperature unit (Settings › General › Temperature): the app sends it resolved; an older app sends none.
+    require(launcherWidgets(from: ["cards": [], "fahrenheit": true])!.fahrenheit == true && launcherWidgets(from: ["cards": [], "fahrenheit": false])!.fahrenheit == false, "The unit the app chose")
+    require(launcherWidgets(from: ["cards": []])!.fahrenheit == nil && launcherWidgets(from: ["cards": [], "fahrenheit": "yes"])!.fahrenheit == nil, "No unit, or not a yes/no: this Mac's own")
+    require(launcherDegreesText(25, fahrenheit: true) == "77°" && launcherDegreesText(25, fahrenheit: false) == "25°", "25 °C is 77 °F")
+    require(launcherDegreesText(-40, fahrenheit: true) == "-40°" && launcherDegreesText(-12.4, fahrenheit: false) == "-12°" && launcherDegreesText(21.6, fahrenheit: true) == "71°", "Rounded, minus sign kept")
     let two = launcherCardPlaces(count: 2, width: 720, picking: false), nine = launcherCardPlaces(count: 9, width: 720, picking: true)
     require(two[0].minX == 14 && two[1].maxX == 706 && two[0].width == two[1].width, "Two fill the width")
     require(nine[3].minX == nine[0].minX && nine[8].maxX <= 706 && nine[8].maxY < launcherCardsHeight(count: 9, picking: true), "Three rows of three fit")

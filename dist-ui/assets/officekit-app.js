@@ -44627,7 +44627,8 @@ Object.assign(SET,{
     ['Startup',[['tg','Open at login','So shortcuts and the menu-bar items are always ready',true],['tg','Restart after a crash','If OfficeKit closes unexpectedly, open it again. Quitting normally does not restart it.',false]]],
     ['Appearance',[['seg','Theme','Also in the ? menu',[['Light','data-ht="light"'],['Dark','data-ht="dark"'],['Follow macOS','data-ht="auto"']],'theme'],
       ['glass','Glass','How see-through this window and the small windows that float over your apps are. If macOS is set to reduce transparency, they stay solid.',0],
-      ['seg','Home background','Weather tints the Home opening with the forecast and shows the temperature beside its heading. It needs a city in the Weather widget. Off keeps the Home one colour.',[['Off','data-sv="off"'],['Weather','data-sv="weather"']],'homeweather']]],
+      ['seg','Home background','Weather tints the Home opening with the forecast and shows the temperature beside its heading. It needs a city in the Weather widget. Off keeps the Home one colour.',[['Off','data-sv="off"'],['Weather','data-sv="weather"']],'homeweather'],
+      ['seg','Temperature','How the Weather widget and Home show the temperature. Follow macOS uses the unit in System Settings › General › Language & Region.',[['°C','data-sv="celsius"'],['°F','data-sv="fahrenheit"'],['Follow macOS','data-sv="auto"']],'temperature']]],
     ['Finder',[['tg','Open in OfficeKit','Adds it to Finder’s right-click menu, under Quick Actions and Services',false]]],
     ['License',[['lic']]],
     ['Setup',[['setup']]]]},
@@ -45006,7 +45007,8 @@ function homeWeatherTone(sky){
 const HOME_WX_GLYPH={sun:'<circle cx="8" cy="8" r="3"/><path d="M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.3 3.3l1.1 1.1M11.6 11.6l1.1 1.1M3.3 12.7l1.1-1.1M11.6 4.4l1.1-1.1"/>',cloud:'<path d="M4.5 12h7a2.5 2.5 0 0 0 0-5 3.5 3.5 0 0 0-6.7 1A2 2 0 0 0 4.5 12z"/>',rain:'<path d="M4.5 10h7a2.5 2.5 0 0 0 0-5 3.5 3.5 0 0 0-6.7 1A2 2 0 0 0 4.5 10z"/><path d="M5 12.5l-.5 2M8 12.5l-.5 2M11 12.5l-.5 2"/>',fog:'<path d="M3 6h10M3 9h10M3 12h10"/>',night:'<path d="M11 3a5 5 0 1 0 2 9 4 4 0 0 1-2-9z"/>'};
 function homeWeatherHTML(wx){
   if(!wx||wx.state!=='ready'||!Number.isFinite(wx.celsius))return {cls:'',style:'',line:''};
-  const tone=homeWeatherTone(wx.sky), t=HOME_WX[tone], temp=Math.round(wx.celsius), label=homeWeatherLabel(wx.sky);
+  // The unit comes with the reading (Settings › General › Temperature), so Home shows what the widget shows.
+  const tone=homeWeatherTone(wx.sky), t=HOME_WX[tone], temp=Math.round(wx.fahrenheit===true?wx.celsius*9/5+32:wx.celsius), label=homeWeatherLabel(wx.sky);
   return {cls:' wx',style:` style="--wx:${t.bg};--wx-ink:${t.ink}"`,line:`<p class="nl-wx" aria-label="${label}, ${temp} degrees"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${HOME_WX_GLYPH[tone]}</svg>${temp}° ${label}</p>`};
 }
 const homeHub=(first,wx)=>{ const w=homeWeatherHTML(wx); return `<section class="nl-hub${w.cls}"${w.style}><div class="nl-wrap"><div class="nl-ask">${w.line}<h1>${first?'You’re in. What’s first?':'What do you want to do?'}</h1><button data-ok-pal>${ico('search')}<span>Try “make smaller”, “loan” or “days between”</span><kbd>⌘K</kbd></button></div>
@@ -56525,6 +56527,8 @@ if(OfficeKitData.source==='real'){
 
   /* ── General (1.0.190 officekit-general-settings.js): startup, appearance, Finder, license and setup ── */
   const GLASS=['clear','tinted','solid'];
+  // Settings › General › Temperature (review/temperature-unit, approved 2026-12-29): the values app_settings_save takes.
+  const TEMPS=[['celsius','°C'],['fahrenheit','°F'],['auto','Follow macOS']];
   const THEMES=[['light','Light'],['dark','Dark'],['system','Follow macOS']];
   const dateText=iso=>{ const d=new Date(`${iso}T00:00:00`); return Number.isNaN(d.getTime())?'':d.toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'}); };
   // Every General read is a paid command: a Mac that isn't activated sees what each row does, not a value.
@@ -56540,6 +56544,8 @@ if(OfficeKitData.source==='real'){
       if(k==='tg'&&l==='Restart after a crash') return locked?unread(r,LOCKED_LINE):SR.crash===null||SR.crash===undefined?'':R.tg(r,SR.crash,'gen.crash',SR.crashErr?`<span class="ps-warn">${esc(SR.crashErr)}</span>`:undefined);
       // Off by default: the Home opening stays one colour until the person picks Weather (officekit.home.weather).
       if(k==='seg'&&l==='Home background') return R.seg(r,[['off','Off'],['weather','Weather']],homeWeatherOn()?1:0,'gen.home_weather');
+      // Saved by the shell, which also gives the Weather widget its unit, so the widget and Home always agree.
+      if(k==='seg'&&l==='Temperature'){ const u=TEMPS.findIndex(([v])=>v===(SR.saved&&SR.saved.temperature)); return u<0?'':R.seg(r,TEMPS,u,'gen.temperature'); }
       if(k==='seg'&&l==='Theme'){ const pref=themePref(); return srow0(['seg',l,r[2],THEMES.map(([v,n])=>[n,`data-ht="${v==='system'?'auto':v}"`]),Math.max(0,THEMES.findIndex(t=>t[0]===pref))]); }
       // Glass shows only where the shell keeps a level (macOS), as in 1.0.190.
       // The window itself may not be at the saved level (macOS reducing transparency, or no glass): the row says so.
@@ -56723,6 +56729,9 @@ if(OfficeKitData.source==='real'){
     if(key==='gen.finder'){ try{ await f('finder_open_in_set',{enabled:!SR.finder}); say(sec,''); }catch(e){ say(sec,errText(e,'That change could not be saved.'),true); } SR.finder=await call('finder_open_in_status'); redraw(sec); return; }
     if(key==='gen.crash'){ SR.crashErr=''; try{ await f('crash_restart_set',{enabled:!SR.crash}); }catch(e){ SR.crashErr=errText(e,'Could not change this. Nothing was changed.'); } SR.crash=await call('crash_restart_status'); redraw(sec); return; }
     if(key==='gen.home_weather'){ try{ localStorage.setItem('officekit.home.weather',el.dataset.sv==='weather'?'on':'off'); }catch(_){} redraw(sec); return; }
+    if(key==='gen.temperature'){ const v=el.dataset.sv; if(!SR.saved||SR.saved.temperature===v||!TEMPS.some(([t])=>t===v)) return; const saved=await SU.saveSettings({temperature:v});
+      // Home asks for its reading again, so it shows the new unit when it is next drawn.
+      if(saved&&typeof saved==='object'){ SR.saved=saved; st.homeWxAt=0; say(sec,''); } else say(sec,'The temperature unit could not be changed. Try again.',true); redraw(sec); return; }
     if(key==='gen.glass'){ const v=el.dataset.sv; if(!SR.saved||SR.saved.glass===v) return; const saved=await SU.saveSettings({glass:v});
       if(saved&&typeof saved==='object'){ SR.saved=saved; say(sec,''); await OfficeKitWindowGlass.refresh(); } else say(sec,'Glass could not be changed. Try again.',true); redraw(sec); return; }
     if(key==='desk.filters.reset'){ saveDesk(sec,{launcherFilters:{}}); return; }
