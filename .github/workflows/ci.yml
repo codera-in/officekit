@@ -76,12 +76,18 @@ jobs:
             echo "Docs only, skipping the test jobs."
           fi
 
+  # The one macOS job: the unit suites, then the UI specs that need macOS. GitHub's hosted macOS pools (arm64
+  # and Intel) run short at times and drop a job that waits about 15 minutes for a machine ("not acquired by
+  # Runner of type hosted"). Until 2026-12-28 a run asked for 6 macOS machines (this job and 5 UI shards), and
+  # no run got them all (runs 52228623469, 52272114781, 52325204089), so `record` never ran and the signed build
+  # repeated every test. A separate macOS UI job was dropped too, on arm64 and on Intel (run 52350393214), so
+  # everything that needs macOS runs here. rerun-unacquired.yml re-runs a run whose job got no machine.
   verify:
     name: Verify on GitHub-hosted macOS
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: macos-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     env:
       PYTHONUTF8: '1'
 
@@ -132,50 +138,8 @@ jobs:
       - name: Run the FluidAudio bridge Swift tests
         run: swift test --package-path src-tauri/vendor/fluidaudio-rs
 
-  ui-suite:
-    needs: changes
-    if: needs.changes.outputs.code == 'true'
-    # The whole Playwright suite. Before this job only locked-app ran in CI, so the other specs went stale
-    # unnoticed (257 of 1006 failing on main in November 2026). One run takes about 97 minutes, so it is
-    # split into 5 shards that run in parallel (the free plan's macOS concurrency). It includes locked-app: a
-    # locked first launch must show the activation flow and nothing else (v1.0.108 shipped with an error dialog).
-    name: UI tests (shard ${{ matrix.shard }} of 5)
-    runs-on: macos-latest
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3, 4, 5]
-    env:
-      PYTHONUTF8: '1'
-
-    steps:
-      - name: Check out source
-        uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v7
-        with:
-          node-version: '24'
-          cache: npm
-
-      - name: Set up Python
-        uses: actions/setup-python@v7
-        with:
-          python-version: '3.14'
-          cache: pip
-          cache-dependency-path: |
-            requirements.txt
-            requirements-build.txt
-
-      - name: Install pinned Python dependencies
-        run: python -m pip install -r requirements.txt -r requirements-build.txt
-
-      - name: Install locked Node dependencies
-        run: npm ci
-
+      # Only the specs that need macOS: tag @mac (Apple Vision, the real font) and @linux-gap (what the Linux
+      # container cannot run yet). The rest of the suite runs in ui-suite-linux.
       - name: Install the browser the UI tests use
         run: npx playwright install webkit
 
@@ -184,21 +148,21 @@ jobs:
       - name: Turn on full keyboard navigation for WebKit
         run: defaults write -g AppleKeyboardUIMode -int 2
 
-      - name: Run UI test shard
-        run: npm run build:ui && node scripts/ui-browser-preflight.mjs && npx playwright test --shard=${{ matrix.shard }}/5
+      - name: Run the macOS-only UI tests
+        run: npm run build:ui && node scripts/ui-browser-preflight.mjs && npx playwright test --grep '@mac|@linux-gap'
 
       - name: Keep failure screenshots and traces
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: ui-test-failures-shard-${{ matrix.shard }}
+          name: ui-test-failures-macos
           path: .test-artifacts/ui
           retention-days: 7
           if-no-files-found: ignore
 
-  # The same suite in the Linux container from Dockerfile.ui-tests (see CONTRIBUTING.md), on ubuntu-latest.
-  # It runs beside ui-suite, not instead of it, and is not yet in the `record` job's needs: it is a trial until
-  # its results match the macOS runs. Contributors can run the same container locally.
+  # The rest of the suite in the Linux container from Dockerfile.ui-tests (see CONTRIBUTING.md), on ubuntu-latest,
+  # which has the machines for 5 shards. It includes locked-app: a locked first launch must show the activation
+  # flow and nothing else (v1.0.108 shipped with an error dialog). Contributors can run the same container locally.
   ui-suite-linux:
     name: UI tests in the Linux container (shard ${{ matrix.shard }} of 5)
     needs: changes
@@ -232,7 +196,7 @@ jobs:
   # merge result; scripts/tested-tree.mjs looks it up.
   record:
     name: Record the tested code
-    needs: [verify, ui-suite]
+    needs: [verify, ui-suite-linux]
     runs-on: ubuntu-latest
     timeout-minutes: 5
 
