@@ -50,9 +50,11 @@ test('verifyBuiltApp reads Contents/MacOS/officekit and reports a missing binary
 test('CI runs the locked-app UI tests so a first-launch error dialog blocks the merge', () => {
   const ci = fs.readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
   // The Linux container shards run the suite, locked-app included; its @linux-gap tests run in the macOS job.
-  assert.match(ci, /npx playwright test --grep-invert '@mac\|@linux-gap' --shard=\$\{\{ matrix\.shard \}\}\/5/);
+  // The whole commands, so no extra filter can leave a test out of both jobs.
+  assert.match(ci, /npx playwright test --grep-invert '@mac\|@linux-gap' --shard=\$\{\{ matrix\.shard \}\}\/5"$/m);
   assert.match(ci, /shard: \[1, 2, 3, 4, 5\]/);
-  assert.match(ci, /npx playwright test --grep '@mac\|@linux-gap'/);
+  assert.match(ci, /^\s+run: npm run build:ui && node scripts\/ui-browser-preflight\.mjs && npx playwright test --grep '@mac\|@linux-gap'$/m);
+  assert.equal(ci.match(/npx playwright test/g).length, 2, 'two Playwright runs, and only these');
   assert.match(ci, /needs: \[verify, ui-suite-linux\]/);
   assert.doesNotMatch(ci, /locked-app\.spec\.mjs/, 'the shards already run it; a second run only costs time');
   const config = fs.readFileSync(new URL('../playwright.config.mjs', import.meta.url), 'utf8');

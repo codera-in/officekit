@@ -23,6 +23,14 @@
 - Linear: <issue id — ticket updated with root cause + prevention>
 -->
 
+### P-289 — The CI re-run helper could re-run a superseded run, and its test only read the text
+- Date: 2026-12-29 · Feature: CI on one macOS machine (PR #128) · Caught in: review (CodeRabbit)
+- Missed by: author's own tests · Caught by: CodeRabbit (four threads on #128)
+- What happened: the first `rerun-unacquired.yml` re-ran any run with a "not acquired by Runner" job. A run that a newer push had superseded qualified, and re-running it would cancel the newer run in the same concurrency group. A failed annotation lookup read as "nothing to re-run". The test only matched strings in the workflow, so removing the no-match guard still passed, and the command checks allowed an extra filter that would drop the `@linux-gap` tests from both jobs.
+- Root cause (retro): implementation and tests. The logic sat in inline shell that no test ran, and the assertions checked that words were present rather than what the helper does.
+- Prevention: workflow logic with a decision in it goes in a script under `scripts/` with its dependencies passed in, and its test runs it against a fake for each branch (match, no match, superseded, lookup down, attempt limit). Command checks match the whole line.
+- Test: `tests/ci-rerun-unacquired.test.mjs`; the whole-command checks in `tests/verify-built-license-config.test.mjs` and `tests/tested-tree.test.mjs`
+
 ### P-287 — Green CI and our own tests passed 14 defects that CodeRabbit then found in PR #126
 - Date: 2026-12-27 · Feature: reminders, weather, Bluetooth, meeting notes, rename (PR #126) · Caught in: review round after push (CodeRabbit), after CI had passed
 - Missed by: implementation and our own review of the PR (CI passed) · Caught by: CodeRabbit

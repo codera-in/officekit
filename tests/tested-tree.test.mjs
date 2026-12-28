@@ -83,7 +83,7 @@ test('the pipeline records a tree only after every test job, and asks only on a 
   assert.equal(macJobs.length, 1);
   const verify = ci.slice(ci.indexOf('\n  verify:'), ci.indexOf('\n  ui-suite-linux:'));
   assert.doesNotMatch(verify, /matrix:/, 'the macOS job is one machine, not a matrix');
-  assert.match(verify, /--grep '@mac\|@linux-gap'/, 'the UI specs that need macOS run in it');
+  assert.match(verify, /&& npx playwright test --grep '@mac\|@linux-gap'$/m, 'the UI specs that need macOS run in it, unfiltered');
   assert.doesNotMatch(record, /always\(\)|\bif:/, 'a failed or skipped test job leaves no record');
   assert.match(record, /name: tested-tree-\$\{\{ steps\.tree\.outputs\.tree \}\}/);
   assert.match(ci, /if: github\.event_name == 'push'\n\s+env:\n\s+GITHUB_TOKEN: \$\{\{ github\.token \}\}\n\s+run: node scripts\/tested-tree\.mjs/);
