@@ -135,17 +135,14 @@ jobs:
   ui-suite:
     needs: changes
     if: needs.changes.outputs.code == 'true'
-    # The whole Playwright suite. Before this job only locked-app ran in CI, so the other specs went stale
-    # unnoticed (257 of 1006 failing on main in November 2026). One run takes about 97 minutes, so it is
-    # split into 5 shards that run in parallel (the free plan's macOS concurrency). It includes locked-app: a
-    # locked first launch must show the activation flow and nothing else (v1.0.108 shipped with an error dialog).
-    name: UI tests (shard ${{ matrix.shard }} of 5)
+    # Only the specs that need macOS: tag @mac (Apple Vision, the real font) and @linux-gap (what the Linux
+    # container cannot run yet). The rest of the suite runs in ui-suite-linux. Until 2026-12-28 this job ran the
+    # whole suite in 5 macOS shards; with the verify job that asked for 6 macOS machines at once, the account got
+    # about 3, and the shards left queued were cancelled with no runner (runs 52228623469, 52272114781,
+    # 52325204089). So no run passed, `record` never ran, and the signed build repeated every test.
+    name: UI tests on macOS (@mac and @linux-gap)
     runs-on: macos-latest
     timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3, 4, 5]
     env:
       PYTHONUTF8: '1'
 
@@ -184,21 +181,21 @@ jobs:
       - name: Turn on full keyboard navigation for WebKit
         run: defaults write -g AppleKeyboardUIMode -int 2
 
-      - name: Run UI test shard
-        run: npm run build:ui && node scripts/ui-browser-preflight.mjs && npx playwright test --shard=${{ matrix.shard }}/5
+      - name: Run the macOS-only UI tests
+        run: npm run build:ui && node scripts/ui-browser-preflight.mjs && npx playwright test --grep '@mac|@linux-gap'
 
       - name: Keep failure screenshots and traces
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: ui-test-failures-shard-${{ matrix.shard }}
+          name: ui-test-failures-macos
           path: .test-artifacts/ui
           retention-days: 7
           if-no-files-found: ignore
 
-  # The same suite in the Linux container from Dockerfile.ui-tests (see CONTRIBUTING.md), on ubuntu-latest.
-  # It runs beside ui-suite, not instead of it, and is not yet in the `record` job's needs: it is a trial until
-  # its results match the macOS runs. Contributors can run the same container locally.
+  # The rest of the suite in the Linux container from Dockerfile.ui-tests (see CONTRIBUTING.md), on ubuntu-latest,
+  # which has the machines for 5 shards. It includes locked-app: a locked first launch must show the activation
+  # flow and nothing else (v1.0.108 shipped with an error dialog). Contributors can run the same container locally.
   ui-suite-linux:
     name: UI tests in the Linux container (shard ${{ matrix.shard }} of 5)
     needs: changes
@@ -232,7 +229,7 @@ jobs:
   # merge result; scripts/tested-tree.mjs looks it up.
   record:
     name: Record the tested code
-    needs: [verify, ui-suite]
+    needs: [verify, ui-suite, ui-suite-linux]
     runs-on: ubuntu-latest
     timeout-minutes: 5
 

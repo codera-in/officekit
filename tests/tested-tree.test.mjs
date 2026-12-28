@@ -76,7 +76,14 @@ test('an error means the tests run, and the answer reaches the workflow', async 
 test('the pipeline records a tree only after every test job, and asks only on a push', () => {
   const ci = fs.readFileSync(new URL(`../${WORKFLOW}`, import.meta.url), 'utf8');
   const record = ci.slice(ci.indexOf('\n  record:'));
-  assert.match(record, /needs: \[verify, ui-suite\]/);
+  assert.match(record, /needs: \[verify, ui-suite, ui-suite-linux\]/);
+  // At most two macOS machines per run (verify and the macOS-only UI job): the account gets about three, and a
+  // job left queued is cancelled with no runner, so a run that asks for more never passes (2026-12-28).
+  const macJobs = ci.match(/runs-on: macos-latest/g) || [];
+  assert.equal(macJobs.length, 2);
+  const uiMac = ci.slice(ci.indexOf('\n  ui-suite:'), ci.indexOf('\n  ui-suite-linux:'));
+  assert.doesNotMatch(uiMac, /matrix:/, 'the macOS UI job is one machine, not a matrix');
+  assert.match(uiMac, /--grep '@mac\|@linux-gap'/);
   assert.doesNotMatch(record, /always\(\)|\bif:/, 'a failed or skipped test job leaves no record');
   assert.match(record, /name: tested-tree-\$\{\{ steps\.tree\.outputs\.tree \}\}/);
   assert.match(ci, /if: github\.event_name == 'push'\n\s+env:\n\s+GITHUB_TOKEN: \$\{\{ github\.token \}\}\n\s+run: node scripts\/tested-tree\.mjs/);
