@@ -53,7 +53,7 @@ test('CI runs the locked-app UI tests so a first-launch error dialog blocks the 
   assert.match(ci, /npx playwright test --grep-invert '@mac\|@linux-gap' --shard=\$\{\{ matrix\.shard \}\}\/5/);
   assert.match(ci, /shard: \[1, 2, 3, 4, 5\]/);
   assert.match(ci, /npx playwright test --grep '@mac\|@linux-gap'/);
-  assert.match(ci, /needs: \[verify, ui-suite, ui-suite-linux\]/);
+  assert.match(ci, /needs: \[verify, ui-suite-linux\]/);
   assert.doesNotMatch(ci, /locked-app\.spec\.mjs/, 'the shards already run it; a second run only costs time');
   const config = fs.readFileSync(new URL('../playwright.config.mjs', import.meta.url), 'utf8');
   assert.doesNotMatch(config, /testIgnore|grepInvert/, 'no spec is left out of the shards');
