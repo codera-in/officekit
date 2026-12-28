@@ -85,7 +85,11 @@ function homeWeatherHTML(wx){
    review/weather-title-bar). Without a reading, or with Home background off, Home keeps its indigo bar. */
 function homeBarTint(wx){
   const win=$('#win'); if(!win)return;
-  const on=homeWeatherShown(wx), t=on?HOME_WX[homeWeatherTone(wx.sky)]:null;
+  const on=homeWeatherShown(wx), t=on?HOME_WX[homeWeatherTone(wx.sky)]:null, key=t?t.bg:'';
+  // The banner changes colour at once, so when the reading arrives, changes or goes the bar does too (no fade).
+  const bar=win.querySelector&&win.querySelector('.tbar');
+  if(bar&&(win.dataset.wx||'')!==key&&typeof requestAnimationFrame==='function'){ bar.style.transition='none'; requestAnimationFrame(()=>requestAnimationFrame(()=>{ bar.style.transition=''; })); }
+  win.dataset.wx=key;
   win.classList.toggle('wx-on',on);
   if(t){ win.style.setProperty('--wx',t.bg); win.style.setProperty('--wx-ink',t.ink); }
   else { win.style.removeProperty('--wx'); win.style.removeProperty('--wx-ink'); }

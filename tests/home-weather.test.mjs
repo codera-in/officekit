@@ -15,7 +15,7 @@ assert.ok(start > 0 && end > start, 'weather helpers are in look.js');
 const fakeWin = () => {
   const classes = new Set(), props = new Map();
   return {
-    classes, props,
+    classes, props, dataset: {},
     classList: { toggle: (name, on) => (on ? classes.add(name) : classes.delete(name)) },
     style: { setProperty: (k, v) => props.set(k, v), removeProperty: k => props.delete(k) },
   };
@@ -93,5 +93,11 @@ test('the bar tint is drawn with Home, off for the locked Home, and only on the 
   const css = readFileSync(join(here, '..', 'ui', 'look', 'look.css'), 'utf8');
   assert.match(css, /\.win\[data-view=start\]\.wx-on \.tbar\{background:var\(--wx\)/);
   assert.match(css, /\.win\[data-view=start\]\.wx-on \.tbar :is\(\.ni:not\(\[aria-current=page\]\)/);
-  assert.doesNotMatch(css, /\.win(?!\[data-view=start\])[^{]*\.wx-on \.tbar/, 'other pages keep the plain bar');
+  // Every rule that uses the weather tint is scoped to Home, whatever the selector starts with.
+  const tinted = css.replace(/\/\*[\s\S]*?\*\//g, '').split('}').map(r => r.split('{')[0]).filter(sel => sel.includes('.wx-on'));
+  assert.ok(tinted.length >= 4, 'the bar, its ink, the bell dot and the strip behind the hero');
+  const topLevel = sel => { const out = ['']; let depth = 0; for (const ch of sel) { depth += ch === '(' ? 1 : ch === ')' ? -1 : 0; if (ch === ',' && !depth) out.push(''); else out[out.length - 1] += ch; } return out; };
+  for (const sel of tinted) for (const one of topLevel(sel)) assert.match(one, /\[data-view=start\]\.wx-on/, `Home only: ${one.trim()}`);
+  assert.match(css, /\.bars \.win\[data-view=start\]\.wx-on \.scroll\{background:linear-gradient\(var\(--wx\) 0 0\)/, 'the strip behind the hero takes the tint too');
+  assert.match(css, /\.wx-on \.tbar\{[^}]*--cap:color-mix\(in srgb,var\(--wx-ink\) 12%,transparent\)/, 'the fills come from the ink, so they show on dark tones');
 });

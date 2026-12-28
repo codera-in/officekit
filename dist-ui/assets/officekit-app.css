@@ -3458,7 +3458,8 @@ input.serange{width:96px}
 .win[data-view=start] .tabs .ni[aria-current=page],.win[data-view=start] .tabs .ni[aria-current=page] svg{color:#2b24a3}
 .win[data-view=start] #bellbtn .bdot{background:#fff;box-shadow:0 0 0 2px var(--ind)}
 /* With a weather reading, the Home bar takes the banner's colour and ink (--wx and --wx-ink set by homeBarTint) */
-.win[data-view=start].wx-on .tbar{background:var(--wx);--cap:#0000001f}
+/* The fill behind the tabs, search and round buttons is made from the ink, so it shows on dark tones (night, rain) too */
+.win[data-view=start].wx-on .tbar{background:var(--wx);--cap:color-mix(in srgb,var(--wx-ink) 12%,transparent)}
 .win[data-view=start].wx-on .tbar :is(.ni:not([aria-current=page]),.ni:not([aria-current=page]) svg,.search,.tbtn){color:var(--wx-ink)}
 .win[data-view=start].wx-on #bellbtn .bdot{background:var(--wx-ink);box-shadow:0 0 0 2px var(--wx)}
 .bars .win[data-view=start].wx-on .scroll{background:linear-gradient(var(--wx) 0 0) 0 var(--hero-y,0)/100% var(--hero-h,0) no-repeat,var(--bg)}
@@ -4082,7 +4083,7 @@ a.link:active{display:inline-block}
 @keyframes wk-in{from{opacity:0}to{opacity:1}}
 @keyframes wk-move{from{transform:translateX(-100%)}to{transform:translateX(320%)}}
 @keyframes wk-turn{to{transform:rotate(360deg)}}
-@media (prefers-reduced-motion:reduce){.wk{animation-duration:1ms}.wk.ind .r,.wk-spin{animation:none}.wk.ind .wk-bar i,.job.ind .jbar i{width:100%;transform:none;opacity:.4;animation:wk-pulse 2.4s ease-in-out infinite}.wk-m svg path,.rcard>.rhead .ok svg path{animation:none;stroke-dashoffset:0}.wk-bar i,.wk-ic .r{transition:none}}
+@media (prefers-reduced-motion:reduce){.wk{animation-duration:1ms}.wk.ind .r,.wk-spin{animation:none}.wk.ind .wk-bar i,.job.ind .jbar i{width:100%;transform:none;opacity:.4;animation:wk-pulse 2.4s ease-in-out var(--wk-at,0ms) infinite}.wk-m svg path,.rcard>.rhead .ok svg path{animation:none;stroke-dashoffset:0}.wk-bar i,.wk-ic .r{transition:none}}
 @keyframes wk-pulse{50%{opacity:.15}}
 
 /* a wide window: the file and its pages beside the choices (desk.js) */

@@ -237,11 +237,12 @@ test('while the check runs, its card is drawn on every poll and the moving bar c
   const bar = v(page).locator('.wk.ind .wk-bar i');
   await expect(v(page).locator('.wk-t')).toHaveText('Checking this Mac');
   const delay = () => bar.evaluate(n => { const d = getComputedStyle(n).animationDelay; return parseFloat(d) * (d.endsWith('ms') ? 1 : 1000); });
-  const first = await delay();
-  expect(first).toBeLessThan(0);
-  await expect.poll(() => polls, { timeout: 10000 }).toBeGreaterThan(polls + 1);
+  // A busy CI container polls slowly, so the waits are generous (one run of the whole file timed out at 10 s).
+  await expect.poll(delay, { timeout: 20000 }).toBeLessThan(0);
+  const first = await delay(), seen = polls;
+  await expect.poll(() => polls, { timeout: 20000 }).toBeGreaterThan(seen + 1);
   // Redrawn since, and the delay has grown with the time that passed: the bar did not go back to its start.
-  await expect.poll(delay, { timeout: 10000 }).toBeLessThan(first - 500);
+  await expect.poll(delay, { timeout: 20000 }).toBeLessThan(first - 500);
 });
 
 test('Find duplicate files opens on its group: one copy always kept, the keep rule and Keep this change it', async ({ page }) => {

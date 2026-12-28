@@ -13,6 +13,11 @@ test('the moving bar and the ring start at the elapsed time the card carries', (
   assert.match(css, /\.wk\.ind \.r\{[^}]*animation:wk-turn 1\.1s linear var\(--wk-at,0ms\) infinite/);
 });
 
+test('with Reduce motion on, the pulse that replaces the bar keeps going across a redraw too', () => {
+  const reduced = css.slice(css.indexOf('@media (prefers-reduced-motion:reduce){.wk{'));
+  assert.match(reduced, /\.wk\.ind \.wk-bar i[^{]*\{[^}]*animation:wk-pulse 2\.4s ease-in-out var\(--wk-at,0ms\) infinite/);
+});
+
 test('the card sets that time from when the work started, as a negative delay, on every draw', () => {
   assert.match(work, /if\(o\.since\) WK\.at\[o\.key\]=performance\.now\(\)-Math\.max\(0,Date\.now\(\)-o\.since\)/);
   assert.match(work, /style="--wk-at:\$\{-Math\.round\(ms\)\}ms;/);
