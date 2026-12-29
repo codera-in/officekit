@@ -224,7 +224,9 @@
       editor.operations = [];
       editor.lastExport = null;
       deactivate();
+      const moves = editor.historyMoves;
       await root.officekitRenderScreenshotPreview?.();
+      if (editor.original !== file || editor.historyMoves !== moves) return; // undone while it was being drawn
       root.officekitScreenshotStatus?.('Background removed · Undo brings it back');
     } catch (error) {
       if (token === state.token) say(typeof error === 'string' ? error : (error?.message || 'The background could not be removed. Your image is unchanged.'), 6000);
@@ -282,7 +284,7 @@
     }, true);
     document.addEventListener('keydown', event => {
       if (!visible()) return;
-      const editable = root.officekitScreenshotTyping(document.activeElement);
+      const editable = root.officekitScreenshotKeysTaken(document.activeElement);
       if (state.active && event.key === 'Escape' && !editable) { event.preventDefault(); event.stopImmediatePropagation(); deactivate(); return; }
       if (event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey && event.key.toLowerCase() === 'r' && !editable && editorState()?.bitmap) {
         event.preventDefault();

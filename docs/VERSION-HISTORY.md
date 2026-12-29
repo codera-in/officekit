@@ -1,5 +1,9 @@
 # Version history
 
+| 2026-12-29 | API-CONTRACT.md | 1.142.0 → 1.143.0 | Native command `result_copy_image` copies an encoded PNG; the clipboard write permission is gone (P-296). |
+| 2026-12-29 | docs/hld/screenshot-frames-stamps.md | 1.1.1 → 1.2.0 | A frame change is one undo step: the history entry and the restore path. |
+| 2026-12-29 | docs/TOOL-GUIDE.md | 1.199.166 → 1.199.167 | Image copy goes through `result_copy_image`. |
+| 2026-12-29 | docs/FIRST-MAC-RELEASE.md | 1.0.227 → 1.0.228 | Image copy goes through `result_copy_image`. |
 | 2026-12-29 | DESIGN_SYSTEM.md | 1.24.0 → 1.25.0 | Image editor: the shortcuts sheet is centred and readable, Undo and Redo say so, and a frame change is an undo step (owner approval, 2026-12-29, mock `image-editor-shortcuts-sheet`). |
 | 2026-12-29 | docs/PRD.md | 1.0.69 → 1.0.70 | SF-7: a frame change is one undo step (owner decision, 2026-12-29). |
 | 2026-12-29 | docs/ARCHITECTURE.md | 1.2.22 → 1.2.23 | Frame decision: a frame change is one undo step (owner decision, 2026-12-29). |

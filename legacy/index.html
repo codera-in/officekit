@@ -6758,6 +6758,8 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 if (blob.type !== 'image/png') {
                     const bitmap = await createImageBitmap(blob);
                     try {
+                        // The shell refuses this too; here it is refused before the work of making the PNG.
+                        if (bitmap.width * bitmap.height > 16_000_000) throw new Error('The edited image must be 16 million pixels or smaller to copy. Download it instead.');
                         const canvas = document.createElement('canvas');
                         canvas.width = bitmap.width;
                         canvas.height = bitmap.height;
@@ -6975,6 +6977,8 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
         function officekitStepScreenshotHistory(from, to) {
             const state = officekitScreenshot;
             const entry = from.pop();
+            // An edit still being drawn sees that history moved on and keeps its message to itself.
+            state.historyMoves = (state.historyMoves || 0) + 1;
             if (entry?.framed) {
                 to.push({ framed: true, frame: state.frame });
                 officekitRestoreScreenshotFrame(entry.frame);
@@ -7209,15 +7213,21 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 if (officekitScreenshot.undo.length >= 20) officekitScreenshot.undo.shift();
                 officekitScreenshot.undo.push(officekitScreenshot.operations);
                 officekitScreenshot.redo = [];
+                const moves = officekitScreenshot.historyMoves;
+                let applied = false;
+                const overtaken = () => applied && (officekitScreenshot.operations !== next || officekitScreenshot.historyMoves !== moves);
                 try {
                     officekitValidateScreenshotOperations(next, officekitScreenshot.bitmap.width, officekitScreenshot.bitmap.height);
                     officekitScreenshot.operations = next;
+                    applied = true;
                     await officekitRenderScreenshotPreview();
                     if (typeof officekitRefreshScreenshotObjectSelection === 'function') {
                         officekitRefreshScreenshotObjectSelection();
                     }
+                    if (overtaken()) return null;
                     officekitScreenshotStatus(`${officekitScreenshotToolName(operation.type)} added.`);
                 } catch (error) {
+                    if (overtaken()) return null;
                     officekitScreenshot.undo.pop();
                     officekitScreenshotStatus(error?.message || 'That edit could not be applied.');
                 }
@@ -7352,7 +7362,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             officekitBindScreenshotObjects();
             officekitScreenshotSetTool('select');
             document.addEventListener('paste', async event => {
-                if (!officekitScreenshotVisible() || officekitScreenshotTyping(document.activeElement)) return;
+                if (!officekitScreenshotVisible() || officekitScreenshotKeysTaken(document.activeElement)) return;
                 const image = [...(event.clipboardData?.items || [])].find(item => ['image/png', 'image/jpeg'].includes(item.type));
                 if (!image) return;
                 event.preventDefault();
@@ -7361,7 +7371,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             });
             document.addEventListener('keydown', event => {
                 if (!officekitScreenshotVisible() || !(event.metaKey || event.ctrlKey)) return;
-                if (officekitScreenshotTyping(document.activeElement)) return;
+                if (officekitScreenshotKeysTaken(document.activeElement)) return;
                 if (event.key.toLowerCase() === 'z' && event.shiftKey) { event.preventDefault(); officekitRedoScreenshot(); }
                 else if (event.key.toLowerCase() === 'z') { event.preventDefault(); officekitUndoScreenshot(); }
             });

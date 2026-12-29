@@ -305,7 +305,7 @@ if(OfficeKitData.source==='real'&&SPECS.screenshot_editor){
   const empty=()=>here()&&!C.state.bitmap&&!C.busy();
   window.addEventListener('drop',e=>{ if(empty()&&[...(e.dataTransfer&&e.dataTransfer.types||[])].includes('Files')&&!canRun(T())){ stop(e); ask(); } },true);
   document.addEventListener('paste',e=>{
-    if(!here()||canRun(T())||window.officekitScreenshotTyping(document.activeElement)) return;
+    if(!here()||canRun(T())||window.officekitScreenshotKeysTaken(document.activeElement)) return;
     if([...(e.clipboardData&&e.clipboardData.items||[])].some(i=>['image/png','image/jpeg'].includes(i.type))){ stop(e); ask(); }
   },true);
   // Esc first cancels what 1.0.190's handler cancels (the shortcuts sheet, an open menu, a pending crop, a selected mark) and stays; with

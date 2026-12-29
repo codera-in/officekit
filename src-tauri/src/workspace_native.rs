@@ -2931,18 +2931,23 @@ fn png_to_rgba(bytes: &[u8]) -> Result<(Vec<u8>, u32, u32), String> {
     Ok((rgba, width, height))
 }
 
+/// The picture a page sent to copy, or why it is refused.
+fn copied_image(base64_data: &str) -> Result<(Vec<u8>, u32, u32), String> {
+    if base64_data.len() > MAX_SAVE_BYTES.div_ceil(3) * 4 {
+        return Err("The edited image is too large to copy. Download it instead.".into());
+    }
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(base64_data)
+        .map_err(|_| "Result encoding is invalid".to_string())?;
+    png_to_rgba(&bytes)
+}
+
 /// Copies a PNG as an image. The page sends the encoded file, as `result_save` takes it: raw pixels
 /// would cross as JSON, one number at a time, and freeze the window on a phone photo.
 #[tauri::command]
 pub async fn result_copy_image(app: tauri::AppHandle, base64_data: String) -> Result<(), String> {
-    if base64_data.len() > MAX_SAVE_BYTES.div_ceil(3) * 4 {
-        return Err("The edited image is too large to copy. Download it instead.".into());
-    }
     tauri::async_runtime::spawn_blocking(move || {
-        let bytes = base64::engine::general_purpose::STANDARD
-            .decode(base64_data)
-            .map_err(|_| "Result encoding is invalid".to_string())?;
-        let (rgba, width, height) = png_to_rgba(&bytes)?;
+        let (rgba, width, height) = copied_image(&base64_data)?;
         app.clipboard()
             .write_image(&tauri::image::Image::new_owned(rgba, width, height))
             .map_err(|_| "Clipboard access failed. Download the edited image instead.".to_string())
@@ -3595,6 +3600,25 @@ mod tests {
                 "{color:?}"
             );
         }
+    }
+
+    #[test]
+    fn a_copied_image_is_refused_over_the_size_limit_and_when_it_is_not_base64() {
+        let over = "A".repeat(MAX_SAVE_BYTES.div_ceil(3) * 4 + 4);
+        assert!(copied_image(&over)
+            .unwrap_err()
+            .contains("too large to copy"));
+        assert_eq!(
+            copied_image("%%%"),
+            Err("Result encoding is invalid".into())
+        );
+        let png = base64::engine::general_purpose::STANDARD.encode(png_of(
+            png::ColorType::Rgb,
+            1,
+            1,
+            &[1, 2, 3],
+        ));
+        assert_eq!(copied_image(&png), Ok((vec![1, 2, 3, 255], 1, 1)));
     }
 
     #[test]

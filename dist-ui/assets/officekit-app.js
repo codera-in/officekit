@@ -13041,30 +13041,39 @@ function officekitPiiFileType(file) {
             return name;
         }
 
-async function officekitWriteScreenshotClipboardImage(blob, nativeClipboard = window.__TAURI__?.clipboardManager, NativeImage = window.__TAURI__?.image?.Image, webClipboard = navigator.clipboard, ClipboardItemType = typeof ClipboardItem === 'function' ? ClipboardItem : null) {
-            if (typeof nativeClipboard?.writeImage === 'function' && typeof NativeImage?.new === 'function') {
-                const bitmap = await createImageBitmap(blob);
-                try {
-                    if (bitmap.width < 1 || bitmap.height < 1 || bitmap.width * bitmap.height > 16_000_000) {
-                        throw new Error('The edited image must be 16 million pixels or smaller to copy. Download it instead.');
-                    }
-                    const canvas = document.createElement('canvas');
-                    canvas.width = bitmap.width;
-                    canvas.height = bitmap.height;
-                    const context = canvas.getContext('2d');
-                    if (!context) throw new Error('Clipboard image writing is unavailable. Download the edited image instead.');
-                    context.drawImage(bitmap, 0, 0);
-                    const rgba = context.getImageData(0, 0, bitmap.width, bitmap.height).data;
-                    const image = await NativeImage.new(rgba, bitmap.width, bitmap.height);
+async function officekitWriteScreenshotClipboardImage(blob, invoke = window.__TAURI__?.core?.invoke, webClipboard = navigator.clipboard, ClipboardItemType = typeof ClipboardItem === 'function' ? ClipboardItem : null) {
+            if (typeof invoke === 'function') {
+                let png = blob;
+                if (blob.type !== 'image/png') {
+                    const bitmap = await createImageBitmap(blob);
                     try {
-                        await nativeClipboard.writeImage(image);
+                        // The shell refuses this too; here it is refused before the work of making the PNG.
+                        if (bitmap.width * bitmap.height > 16_000_000) throw new Error('The edited image must be 16 million pixels or smaller to copy. Download it instead.');
+                        const canvas = document.createElement('canvas');
+                        canvas.width = bitmap.width;
+                        canvas.height = bitmap.height;
+                        const context = canvas.getContext('2d');
+                        if (!context) throw new Error('Clipboard image writing is unavailable. Download the edited image instead.');
+                        context.drawImage(bitmap, 0, 0);
+                        png = await new Promise((resolve, reject) => canvas.toBlob(
+                            value => value ? resolve(value) : reject(new Error('Clipboard image writing is unavailable. Download the edited image instead.')),
+                            'image/png',
+                        ));
                     } finally {
-                        await image.close?.();
+                        bitmap.close?.();
                     }
-                    return;
-                } finally {
-                    bitmap.close?.();
                 }
+                if (png.size > 64 * 1024 * 1024) throw new Error('The edited image is too large to copy. Download it instead.');
+                const bytes = new Uint8Array(await png.arrayBuffer());
+                const chunks = [];
+                for (let index = 0; index < bytes.length; index += 32768) chunks.push(String.fromCharCode(...bytes.subarray(index, index + 32768)));
+                try {
+                    await invoke('result_copy_image', { base64Data: btoa(chunks.join('')) });
+                } catch (error) {
+                    // The shell refuses with a plain sentence, not an Error.
+                    throw error instanceof Error ? error : new Error(String(error));
+                }
+                return;
             }
             if (!webClipboard?.write || typeof ClipboardItemType !== 'function') {
                 throw new Error('Clipboard image writing is unavailable. Download the edited image instead.');
@@ -26296,30 +26305,41 @@ const document=new Proxy(globalThis.document,{get(doc,key){
             return null;
         }
 
-        async function officekitWriteScreenshotClipboardImage(blob, nativeClipboard = window.__TAURI__?.clipboardManager, NativeImage = window.__TAURI__?.image?.Image, webClipboard = navigator.clipboard, ClipboardItemType = typeof ClipboardItem === 'function' ? ClipboardItem : null) {
-            if (typeof nativeClipboard?.writeImage === 'function' && typeof NativeImage?.new === 'function') {
-                const bitmap = await createImageBitmap(blob);
-                try {
-                    if (bitmap.width < 1 || bitmap.height < 1 || bitmap.width * bitmap.height > 16_000_000) {
-                        throw new Error('The edited image must be 16 million pixels or smaller to copy. Download it instead.');
-                    }
-                    const canvas = document.createElement('canvas');
-                    canvas.width = bitmap.width;
-                    canvas.height = bitmap.height;
-                    const context = canvas.getContext('2d');
-                    if (!context) throw new Error('Clipboard image writing is unavailable. Download the edited image instead.');
-                    context.drawImage(bitmap, 0, 0);
-                    const rgba = context.getImageData(0, 0, bitmap.width, bitmap.height).data;
-                    const image = await NativeImage.new(rgba, bitmap.width, bitmap.height);
+        // Copies an image. The shell decodes the PNG itself (result_copy_image). Raw pixels are never sent to it: they
+        // cross as JSON, one number at a time, and a phone photo (40 million of them) froze the whole window (P-296).
+        async function officekitWriteScreenshotClipboardImage(blob, invoke = window.__TAURI__?.core?.invoke, webClipboard = navigator.clipboard, ClipboardItemType = typeof ClipboardItem === 'function' ? ClipboardItem : null) {
+            if (typeof invoke === 'function') {
+                let png = blob;
+                if (blob.type !== 'image/png') {
+                    const bitmap = await createImageBitmap(blob);
                     try {
-                        await nativeClipboard.writeImage(image);
+                        // The shell refuses this too; here it is refused before the work of making the PNG.
+                        if (bitmap.width * bitmap.height > 16_000_000) throw new Error('The edited image must be 16 million pixels or smaller to copy. Download it instead.');
+                        const canvas = document.createElement('canvas');
+                        canvas.width = bitmap.width;
+                        canvas.height = bitmap.height;
+                        const context = canvas.getContext('2d');
+                        if (!context) throw new Error('Clipboard image writing is unavailable. Download the edited image instead.');
+                        context.drawImage(bitmap, 0, 0);
+                        png = await new Promise((resolve, reject) => canvas.toBlob(
+                            value => value ? resolve(value) : reject(new Error('Clipboard image writing is unavailable. Download the edited image instead.')),
+                            'image/png',
+                        ));
                     } finally {
-                        await image.close?.();
+                        bitmap.close?.();
                     }
-                    return;
-                } finally {
-                    bitmap.close?.();
                 }
+                if (png.size > 64 * 1024 * 1024) throw new Error('The edited image is too large to copy. Download it instead.');
+                const bytes = new Uint8Array(await png.arrayBuffer());
+                const chunks = [];
+                for (let index = 0; index < bytes.length; index += 32768) chunks.push(String.fromCharCode(...bytes.subarray(index, index + 32768)));
+                try {
+                    await invoke('result_copy_image', { base64Data: btoa(chunks.join('')) });
+                } catch (error) {
+                    // The shell refuses with a plain sentence, not an Error.
+                    throw error instanceof Error ? error : new Error(String(error));
+                }
+                return;
             }
             if (!webClipboard?.write || typeof ClipboardItemType !== 'function') {
                 throw new Error('Clipboard image writing is unavailable. Download the edited image instead.');
@@ -26507,10 +26527,18 @@ const document=new Proxy(globalThis.document,{get(doc,key){
         }
 
         // Moves one step between the undo and redo stacks. A step is the mark list as it was, or a snapshot of the
-        // source image too when Remove background replaced it; either way the current state goes onto the other stack.
+        // source image too when Remove background replaced it, or the frame as it was when only the frame changed; in
+        // every case the current state goes onto the other stack. Answers whether only the frame changed.
         function officekitStepScreenshotHistory(from, to) {
             const state = officekitScreenshot;
             const entry = from.pop();
+            // An edit still being drawn sees that history moved on and keeps its message to itself.
+            state.historyMoves = (state.historyMoves || 0) + 1;
+            if (entry?.framed) {
+                to.push({ framed: true, frame: state.frame });
+                officekitRestoreScreenshotFrame(entry.frame);
+                return true;
+            }
             if (entry && !Array.isArray(entry) && entry.snapshot) {
                 to.push({ snapshot: true, original: state.original, bitmap: state.bitmap, operations: state.operations });
                 state.original = entry.original;
@@ -26521,13 +26549,16 @@ const document=new Proxy(globalThis.document,{get(doc,key){
                 to.push(state.operations);
                 state.operations = entry;
             }
+            return false;
         }
 
         function officekitUndoScreenshot() {
             const state = officekitScreenshot;
             if (!state.undo.length) return;
             officekitClearScreenshotCrop?.();
-            officekitStepScreenshotHistory(state.undo, state.redo);
+            officekitScreenshotStatus('Undone.');
+            // A frame step changes no pixel of the image, so nothing is drawn again.
+            if (officekitStepScreenshotHistory(state.undo, state.redo)) return;
             document.getElementById('screenshot-selection').hidden = true;
             officekitRenderScreenshotPreview().catch(() => officekitScreenshotStatus('Could not redraw the preview. Clear the editor and try again.'));
         }
@@ -26536,7 +26567,9 @@ const document=new Proxy(globalThis.document,{get(doc,key){
             const state = officekitScreenshot;
             if (!state.redo.length) return;
             officekitClearScreenshotCrop?.();
-            officekitStepScreenshotHistory(state.redo, state.undo);
+            officekitScreenshotStatus('Redone.');
+            // A frame step changes no pixel of the image, so nothing is drawn again.
+            if (officekitStepScreenshotHistory(state.redo, state.undo)) return;
             document.getElementById('screenshot-selection').hidden = true;
             officekitRenderScreenshotPreview().catch(() => officekitScreenshotStatus('Could not redraw the preview. Clear the editor and try again.'));
         }
@@ -26735,15 +26768,21 @@ const document=new Proxy(globalThis.document,{get(doc,key){
                 if (officekitScreenshot.undo.length >= 20) officekitScreenshot.undo.shift();
                 officekitScreenshot.undo.push(officekitScreenshot.operations);
                 officekitScreenshot.redo = [];
+                const moves = officekitScreenshot.historyMoves;
+                let applied = false;
+                const overtaken = () => applied && (officekitScreenshot.operations !== next || officekitScreenshot.historyMoves !== moves);
                 try {
                     officekitValidateScreenshotOperations(next, officekitScreenshot.bitmap.width, officekitScreenshot.bitmap.height);
                     officekitScreenshot.operations = next;
+                    applied = true;
                     await officekitRenderScreenshotPreview();
                     if (typeof officekitRefreshScreenshotObjectSelection === 'function') {
                         officekitRefreshScreenshotObjectSelection();
                     }
+                    if (overtaken()) return null;
                     officekitScreenshotStatus(`${officekitScreenshotToolName(operation.type)} added.`);
                 } catch (error) {
+                    if (overtaken()) return null;
                     officekitScreenshot.undo.pop();
                     officekitScreenshotStatus(error?.message || 'That edit could not be applied.');
                 }
@@ -26878,9 +26917,7 @@ const document=new Proxy(globalThis.document,{get(doc,key){
             officekitBindScreenshotObjects();
             officekitScreenshotSetTool('select');
             document.addEventListener('paste', async event => {
-                if (!officekitScreenshotVisible()) return;
-                const active = document.activeElement;
-                if (active && ['INPUT', 'TEXTAREA', 'SELECT'].includes(active.tagName)) return;
+                if (!officekitScreenshotVisible() || officekitScreenshotKeysTaken(document.activeElement)) return;
                 const image = [...(event.clipboardData?.items || [])].find(item => ['image/png', 'image/jpeg'].includes(item.type));
                 if (!image) return;
                 event.preventDefault();
@@ -26889,8 +26926,7 @@ const document=new Proxy(globalThis.document,{get(doc,key){
             });
             document.addEventListener('keydown', event => {
                 if (!officekitScreenshotVisible() || !(event.metaKey || event.ctrlKey)) return;
-                const active = document.activeElement;
-                if (active && ['INPUT', 'TEXTAREA', 'SELECT'].includes(active.tagName)) return;
+                if (officekitScreenshotKeysTaken(document.activeElement)) return;
                 if (event.key.toLowerCase() === 'z' && event.shiftKey) { event.preventDefault(); officekitRedoScreenshot(); }
                 else if (event.key.toLowerCase() === 'z') { event.preventDefault(); officekitUndoScreenshot(); }
             });
@@ -27578,7 +27614,8 @@ Object.assign(globalThis,{officekitScreenshotStatus,officekitScreenshotSetTool,o
     renderCropOverlay();
     renderStrip();
     const applied = await commit(next);
-    if (!applied) { state.crop = crop; renderCropOverlay(); renderStrip(); return false; }
+    if (applied === false) { state.crop = crop; renderCropOverlay(); renderStrip(); }
+    if (!applied) return false;
     officekitScreenshotStatus('Crop applied. Undo restores the full image.');
     return true;
   }
@@ -27900,8 +27937,10 @@ Object.assign(globalThis,{officekitScreenshotStatus,officekitScreenshotSetTool,o
     refreshSelection();
   }
 
+  // Answers true when the edit is shown, false when it was refused, and null when it was undone (or another edit came)
+  // while its image was still being drawn: then its message and selection are out of date, and the callers skip them.
   async function commit(next, selectedIndex = -1) {
-    const state = officekitScreenshot;
+    const state = officekitScreenshot, moves = state.historyMoves;
     try {
       if (next.length) officekitValidateScreenshotOperations(next, state.bitmap.width, state.bitmap.height);
       if (new TextEncoder().encode(JSON.stringify(next)).length > 32768) throw new Error('Annotations exceed the 32 KB limit. Remove an annotation or shorten a path.');
@@ -27916,7 +27955,7 @@ Object.assign(globalThis,{officekitScreenshotStatus,officekitScreenshotSetTool,o
       select(selectedIndex);
       await officekitRenderScreenshotPreview();
       refreshSelection();
-      return true;
+      return state.operations === next && state.historyMoves === moves ? true : null;
     } catch (error) {
       officekitScreenshotStatus(error?.message || 'That annotation could not be changed.');
       return false;
@@ -28086,6 +28125,15 @@ Object.assign(globalThis,{officekitScreenshotStatus,officekitScreenshotSetTool,o
     if (restore == null) return;
     state.spaceRestore = null;
     officekitScreenshotSetTool(restore);
+  }
+
+  // Whether the keys belong to something else: the open shortcuts sheet, or a focused control that takes text. Every key
+  // handler of the editor asks this. A slider, checkbox or colour well keeps focus after it is used, and ⌘Z and the tool
+  // letters must still work then.
+  function keysTaken(node) {
+    if (element('screenshot-shortcuts')?.open) return true;
+    if (node?.tagName === 'INPUT') return !['range', 'checkbox', 'radio', 'color'].includes(node.type);
+    return Boolean(node?.isContentEditable || ['TEXTAREA', 'SELECT'].includes(node?.tagName));
   }
 
   function bindObjects() {
@@ -28315,7 +28363,8 @@ Object.assign(globalThis,{officekitScreenshotStatus,officekitScreenshotSetTool,o
         renderStrip();
       } else {
         if (Math.abs(end.x - gesture.start.x) >= 2 || Math.abs(end.y - gesture.start.y) >= 2) {
-          await officekitApplyScreenshotRegion(Math.min(gesture.start.x,end.x),Math.min(gesture.start.y,end.y),Math.max(1,Math.abs(end.x-gesture.start.x)),Math.max(1,Math.abs(end.y-gesture.start.y)));
+          const drawn = await officekitApplyScreenshotRegion(Math.min(gesture.start.x,end.x),Math.min(gesture.start.y,end.y),Math.max(1,Math.abs(end.x-gesture.start.x)),Math.max(1,Math.abs(end.y-gesture.start.y)));
+          if (drawn === null) return; // undone while it was being drawn
           if (SELECT_AFTER.includes(gesture.kind)) {
             officekitScreenshotSetTool('select');
           }
@@ -28457,7 +28506,7 @@ Object.assign(globalThis,{officekitScreenshotStatus,officekitScreenshotSetTool,o
       // While the shortcut sheet is open its own Esc and Close handle the keys.
       if (!officekitScreenshotVisible() || event.defaultPrevented || sheet?.open) return;
       const state = officekitScreenshot, active = document.activeElement;
-      const editable = Boolean(active?.isContentEditable || ['INPUT','TEXTAREA','SELECT'].includes(active?.tagName));
+      const editable = keysTaken(active);
       if (event.metaKey || event.ctrlKey) {
         // ⌘Z and ⇧⌘Z belong to the history listener in index.html; these are the editor's own combinations.
         if (event.altKey) return;
@@ -28475,6 +28524,8 @@ Object.assign(globalThis,{officekitScreenshotStatus,officekitScreenshotSetTool,o
         return;
       }
       if (editable) return;
+      // A focused slider, checkbox or colour well keeps the keys that work it; the editor's other keys still answer.
+      if (active?.tagName === 'INPUT' && (/^(Arrow|Page|Home$|End$|Enter$)/.test(event.key) || event.key === ' ')) return;
       const arrows = {ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]};
       if (event.altKey && !arrows[event.key]) return;
       if (event.key === '?') { event.preventDefault(); openSheet(); return; }
@@ -28573,7 +28624,7 @@ Object.assign(globalThis,{officekitScreenshotStatus,officekitScreenshotSetTool,o
     officekitApplyScreenshotCrop: applyCrop, officekitSetScreenshotPendingCrop: setPendingCrop, officekitScreenshotCurrentImage: currentImage,
     officekitApplyScreenshotCropRatio: applyCropRatio, officekitScreenshotPlaceMark: placeDefaultMark, officekitScreenshotCropRect: dragRect,
     officekitEndScreenshotSpacePan: endSpacePan, officekitScreenshotCropRatioValue: cropRatio,
-    officekitShowScreenshotHint: showTransient });
+    officekitShowScreenshotHint: showTransient, officekitScreenshotKeysTaken: keysTaken });
 })();
 
 // Screenshot editor: Remove background (UI item 7).
@@ -28802,7 +28853,9 @@ Object.assign(globalThis,{officekitScreenshotStatus,officekitScreenshotSetTool,o
       editor.operations = [];
       editor.lastExport = null;
       deactivate();
+      const moves = editor.historyMoves;
       await root.officekitRenderScreenshotPreview?.();
+      if (editor.original !== file || editor.historyMoves !== moves) return; // undone while it was being drawn
       root.officekitScreenshotStatus?.('Background removed · Undo brings it back');
     } catch (error) {
       if (token === state.token) say(typeof error === 'string' ? error : (error?.message || 'The background could not be removed. Your image is unchanged.'), 6000);
@@ -28860,8 +28913,7 @@ Object.assign(globalThis,{officekitScreenshotStatus,officekitScreenshotSetTool,o
     }, true);
     document.addEventListener('keydown', event => {
       if (!visible()) return;
-      const active = document.activeElement;
-      const editable = Boolean(active?.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(active?.tagName));
+      const editable = root.officekitScreenshotKeysTaken(document.activeElement);
       if (state.active && event.key === 'Escape' && !editable) { event.preventDefault(); event.stopImmediatePropagation(); deactivate(); return; }
       if (event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey && event.key.toLowerCase() === 'r' && !editable && editorState()?.bitmap) {
         event.preventDefault();
@@ -28892,7 +28944,7 @@ Object.assign(globalThis,{officekitScreenshotStatus,officekitScreenshotSetTool,o
 // Screenshot editor: Frame (approved mock, 2026-12-12).
 //
 // A gradient backdrop around the whole image, with padding, round corners and a soft shadow. The frame is a
-// setting of the open image, not a mark: the canvas keeps the screenshot's own pixels, so every mark, crop and rotate
+// setting of the open image, not a mark (each change to it is still one undo step, owner decision 2026-12-29): the canvas keeps the screenshot's own pixels, so every mark, crop and rotate
 // keeps its coordinates, and a backdrop element behind the canvas previews the frame. Copy and Save send it to the
 // engine as the last operation ({ type: 'frame', ... }, officekit/engines/engine_screenshot_editor.py).
 // None removes the frame. The last choice is remembered and applied when the Frame tool is opened on the next image.
@@ -28939,7 +28991,8 @@ Object.assign(globalThis,{officekitScreenshotStatus,officekitScreenshotSetTool,o
   function remember(settings) {
     try { root.localStorage?.setItem(STORAGE_KEY, JSON.stringify(settings)); } catch { /* storage refused: not remembered */ }
   }
-  let settings = remembered();
+  // `settings` is what the strip shows (undo and redo change it); `kept` is the last choice the person made.
+  let settings = remembered(), kept = settings;
 
   // Pixel geometry, the same rules as the engine: padding is a share of the longer side; corners are 1x points.
   function padding(share, width, height) { return Math.round(PADDING_SHARE[share] * Math.max(width, height)); }
@@ -29053,26 +29106,51 @@ Object.assign(globalThis,{officekitScreenshotStatus,officekitScreenshotSetTool,o
     place();
   }
 
-  // A frame change is a setting of the image (not an undo step). A saved file made before it is now out of date.
-  function choose(patch) {
-    const editor = editorState();
-    if (!editor?.bitmap) return;
-    settings = clean({ ...settings, ...patch });
-    remember(settings);
-    editor.frame = settings.preset === 'none' ? null : { ...settings };
+  // Puts a frame (or none) on the image. A saved file made before it is now out of date. The image is not drawn again,
+  // so the Undo and Redo buttons, which its render sets, are set here.
+  function put(editor, frame) {
+    editor.frame = frame;
+    const undo = byId('screenshot-undo-button'), redo = byId('screenshot-redo-button');
+    if (undo) undo.disabled = !editor.undo.length;
+    if (redo) redo.disabled = !editor.redo.length;
     editor.lastExport = null;
     if (editor.exportUrl) { URL.revokeObjectURL(editor.exportUrl); editor.exportUrl = null; }
     const download = byId('screenshot-download-link');
     if (download) { download.removeAttribute('href'); download.hidden = true; }
     render();
+  }
+
+  // Each change the person makes to the frame is one undo step; choosing what is already chosen is none.
+  function choose(patch) {
+    const editor = editorState();
+    if (!editor?.bitmap) return;
+    settings = clean({ ...settings, ...patch });
+    kept = settings;
+    remember(settings);
+    const before = editor.frame ?? null, frame = settings.preset === 'none' ? null : { ...settings };
+    if (JSON.stringify(before) !== JSON.stringify(frame)) {
+      if (editor.undo.length >= 20) editor.undo.shift();
+      editor.undo.push({ framed: true, frame: before });
+      editor.redo = [];
+    }
+    put(editor, frame);
     root.officekitShowScreenshotHint?.(editor.frame ? `${PRESETS.find(([id]) => id === editor.frame.preset)[1]} frame` : 'No frame');
   }
 
-  // Opening the Frame tool on an image without a frame applies the remembered one (None leaves it off).
+  // Undo and redo put back the frame as it was, and the strip shows its settings. The remembered choice is left alone.
+  function restore(frame) {
+    const editor = editorState();
+    if (!editor?.bitmap) return;
+    settings = frame ? clean(frame) : { ...settings, preset: 'none' };
+    put(editor, frame ? { ...frame } : null);
+  }
+
+  // Opening the Frame tool on an image without a frame applies the remembered one (None leaves it off). A frame that was
+  // just undone stays off, and Redo can still bring it back.
   function open() {
     const editor = editorState();
     if (!editor?.bitmap) return;
-    if (!editor.frame && settings.preset !== 'none') choose({});
+    if (!editor.frame && kept.preset !== 'none' && !editor.redo.at(-1)?.framed) choose(kept);
     else render();
   }
 
@@ -29080,6 +29158,7 @@ Object.assign(globalThis,{officekitScreenshotStatus,officekitScreenshotSetTool,o
   function reset() {
     const editor = editorState();
     if (editor) editor.frame = null;
+    settings = kept;
     render();
   }
 
@@ -29098,6 +29177,7 @@ Object.assign(globalThis,{officekitScreenshotStatus,officekitScreenshotSetTool,o
     officekitOpenScreenshotFrame: open,
     officekitResetScreenshotFrame: reset,
     officekitChooseScreenshotFrame: choose,
+    officekitRestoreScreenshotFrame: restore,
     officekitScreenshotFramePresets: PRESETS.map(([id, label]) => ({ id, label })),
     officekitScreenshotFramedSize: framedSize,
     officekitScreenshotFrameCornerRadius: cornerRadius,
@@ -29432,8 +29512,7 @@ Object.assign(globalThis,{officekitScreenshotStatus,officekitScreenshotSetTool,o
     // tool) does not also fire.
     document.addEventListener('keydown', event => {
       if (!visible() || event.repeat) return;
-      const active = document.activeElement;
-      const editable = Boolean(active?.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(active?.tagName));
+      const editable = root.officekitScreenshotKeysTaken(document.activeElement);
       if (!event.shiftKey || event.metaKey || event.ctrlKey || event.altKey || editable || !editorState()?.bitmap) return;
       const key = event.key.toLowerCase();
       if (key !== 'c' && key !== 'p') return;
@@ -29741,8 +29820,7 @@ Object.assign(globalThis,{officekitScreenshotStatus,officekitScreenshotSetTool,o
     }, true);
     document.addEventListener('keydown', event => {
       if (!visible()) return;
-      const active = document.activeElement;
-      const editable = Boolean(active?.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(active?.tagName));
+      const editable = root.officekitScreenshotKeysTaken(document.activeElement);
       if (editable) return;
       if (state.active && event.key === 'Escape') {
         event.preventDefault();
@@ -51568,23 +51646,40 @@ if(OfficeKitData.source==='real'&&SPECS.screenshot_editor){
   </footer>
   <dialog id="screenshot-shortcuts" aria-labelledby="screenshot-shortcuts-title" class="se-keys">
     <h2 id="screenshot-shortcuts-title">Keyboard shortcuts</h2>
-    <dl class="sekeys">
-      <dt><span class="kc">V</span><span class="kc">P</span><span class="kc">R</span><span class="kc">A</span><span class="kc">H</span><span class="kc">T</span><span class="kc">N</span><span class="kc">E</span><span class="kc">C</span><span class="kc">B</span><span class="kc">M</span><span class="kc">X</span><span class="kc">F</span></dt><dd>Select, Pen, Shapes (R again cycles), Arrow, Highlight, Text, Stamps, Eraser, Crop, Blur, Mask, Pixelate, Frame</dd>
+    <div class="se-keys-body">
+    <dl class="se-keys-tools">
+      <div><dt><span class="kc">V</span></dt><dd>Select</dd></div>
+      <div><dt><span class="kc">P</span></dt><dd>Pen</dd></div>
+      <div><dt><span class="kc">R</span></dt><dd>Shapes, in turn</dd></div>
+      <div><dt><span class="kc">A</span></dt><dd>Arrow</dd></div>
+      <div><dt><span class="kc">H</span></dt><dd>Highlight</dd></div>
+      <div><dt><span class="kc">T</span></dt><dd>Text</dd></div>
+      <div><dt><span class="kc">N</span></dt><dd>Stamps</dd></div>
+      <div><dt><span class="kc">E</span></dt><dd>Eraser</dd></div>
+      <div><dt><span class="kc">C</span></dt><dd>Crop</dd></div>
+      <div><dt><span class="kc">B</span></dt><dd>Blur</dd></div>
+      <div><dt><span class="kc">M</span></dt><dd>Mask</dd></div>
+      <div><dt><span class="kc">X</span></dt><dd>Pixelate</dd></div>
+      <div><dt><span class="kc">F</span></dt><dd>Frame</dd></div>
+      <div><dt><span class="kc">G</span></dt><dd>Copy text</dd></div>
+    </dl>
+    <dl class="se-keys-rows">
       <dt><span class="kc">⇧</span><span class="kc">R</span></dt><dd>Remove the background (click a subject to keep or drop it)</dd>
-      <dt><span class="kc">Enter</span></dt><dd>Place a mark in the centre, or apply a crop</dd>
-      <dt>Stamps</dt><dd>Click to place a stamp · drag to point it at something</dd>
       <dt><span class="kc">⇧</span><span class="kc">C</span></dt><dd>Auto crop · find the content's edges, then Enter applies</dd>
-      <dt><span class="kc">G</span></dt><dd>Copy text · click lines or drag a box to choose, ⌘C copies</dd>
       <dt><span class="kc">⇧</span><span class="kc">P</span></dt><dd>Crop to a panel · click a card, dialog or window, then Enter applies</dd>
+      <dt><span class="kc">Enter</span></dt><dd>Place a mark in the centre, or apply a crop</dd>
       <dt><span class="kc">Esc</span></dt><dd>Cancel a crop, or clear the selection</dd>
-      <dt><span class="kc">Space</span> (hold)</dt><dd>Pan the image</dd>
+      <dt>Stamps</dt><dd>Click to place a stamp · drag to point it at something</dd>
+      <dt>Copy text</dt><dd>Click lines or drag a box to choose, ⌘C copies</dd>
       <dt><span class="kc">←</span><span class="kc">→</span><span class="kc">↑</span><span class="kc">↓</span></dt><dd>Move the selected mark · <span class="kc">⇧</span> moves 10 px · <span class="kc">⌥</span> resizes it</dd>
       <dt><span class="kc">Delete</span></dt><dd>Remove the selected mark</dd>
-      <dt><span class="kc">⌘</span><span class="kc">Z</span> · <span class="kc">⇧⌘Z</span></dt><dd>Undo · redo</dd>
+      <dt><span class="kc">Space</span> (hold)</dt><dd>Pan the image</dd>
+      <dt><span class="kc">⌘Z</span> · <span class="kc">⇧⌘Z</span></dt><dd>Undo · redo</dd>
       <dt><span class="kc">⌘+</span><span class="kc">⌘−</span><span class="kc">⌘0</span></dt><dd>Zoom in · zoom out · fit</dd>
       <dt><span class="kc">⌘S</span> · <span class="kc">⌘C</span></dt><dd>Save · copy the edited image</dd>
       <dt><span class="kc">?</span></dt><dd>Show this sheet</dd>
     </dl>
+    </div>
     <div class="acts"><button type="button" id="screenshot-shortcuts-close" class="link">Close</button></div>
   </dialog>
 </section>`;
@@ -51674,15 +51769,15 @@ if(OfficeKitData.source==='real'&&SPECS.screenshot_editor){
   const empty=()=>here()&&!C.state.bitmap&&!C.busy();
   window.addEventListener('drop',e=>{ if(empty()&&[...(e.dataTransfer&&e.dataTransfer.types||[])].includes('Files')&&!canRun(T())){ stop(e); ask(); } },true);
   document.addEventListener('paste',e=>{
-    if(!here()||canRun(T())||/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement||{}).tagName||'')) return;
+    if(!here()||canRun(T())||window.officekitScreenshotKeysTaken(document.activeElement)) return;
     if([...(e.clipboardData&&e.clipboardData.items||[])].some(i=>['image/png','image/jpeg'].includes(i.type))){ stop(e); ask(); }
   },true);
-  // Esc first cancels what 1.0.190's handler cancels (an open menu, a pending crop, a selected mark) and stays; with
+  // Esc first cancels what 1.0.190's handler cancels (the shortcuts sheet, an open menu, a pending crop, a selected mark) and stays; with
   // nothing pending it goes back, as the prototype's editor does. 1.0.190 never consumed Esc, so the shell's back() would run.
   const MENUS=['screenshot-save-menu','screenshot-image-menu','screenshot-shape-picker','screenshot-stamp-picker','screenshot-strip-outline','screenshot-strip-border'];
   let keepEsc=false;
-  document.addEventListener('keydown',e=>{ keepEsc=e.key==='Escape'&&here()&&Boolean(C.state.bitmap)
-    &&(MENUS.some(id=>byId(id).open)||Boolean(C.state.crop)||!byId('screenshot-selection').hidden); },true);
+  document.addEventListener('keydown',e=>{ keepEsc=e.key==='Escape'&&here()&&(byId('screenshot-shortcuts').open||Boolean(C.state.bitmap)
+    &&(MENUS.some(id=>byId(id).open)||Boolean(C.state.crop)||!byId('screenshot-selection').hidden)); },true);
   window.addEventListener('keydown',()=>{ keepEsc=false; });
   const back_se=back;
   back=function(){ if(keepEsc){ keepEsc=false; return; } return back_se.apply(this,arguments); };

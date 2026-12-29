@@ -144,6 +144,31 @@ test('each frame change is one undo step; the same choice again is none, and res
   assert.equal(e.state.undo.length, 20);
 });
 
+test('opening the Frame tool follows the last choice, not what undo and redo passed through', () => {
+  const e = frameEditor(), { officekitRestoreScreenshotFrame: restore, officekitOpenScreenshotFrame: open } = e.context;
+  e.swatch('sunset').fire('click');
+  const sunset = e.state.frame;
+  e.swatch('none').fire('click');
+  restore(sunset); restore(null); // Undo, then Redo
+  open();
+  assert.equal(e.state.frame, null, 'None was the last choice');
+  // The frame the tool put on by itself, undone: opening the tool again leaves it off and keeps Redo.
+  const f = frameEditor();
+  f.context.officekitOpenScreenshotFrame();
+  f.state.redo = [{ framed: true, frame: f.state.frame }]; f.state.undo = [];
+  f.context.officekitRestoreScreenshotFrame(null);
+  f.context.officekitOpenScreenshotFrame();
+  assert.equal(f.state.frame, null);
+  assert.equal(f.state.redo.length, 1);
+  // Once Redo has nothing to bring back, opening the tool applies the last choice as it always did.
+  f.state.redo = [];
+  f.context.officekitOpenScreenshotFrame();
+  assert.ok(f.state.frame);
+  f.context.officekitRestoreScreenshotFrame(null);
+  f.buttons.find(button => button.dataset.framePadding === 'L').fire('click');
+  assert.equal(f.state.frame, null, 'padding alone does not bring a frame back');
+});
+
 test('a frame change makes an earlier saved file out of date and leaves the marks alone', () => {
   const e = frameEditor();
   e.node('screenshot-download-link').hidden = false;

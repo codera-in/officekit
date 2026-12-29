@@ -226,6 +226,18 @@ test('copy in the app sends the encoded PNG to the shell as one string, never ra
   assert.equal(calls[0][1].base64Data, Buffer.from(bytes).toString('base64'));
 });
 
+test('copy refuses an image that is too large before anything is sent to the shell', async () => {
+  const context = loadClient(async () => { throw new Error('not used'); });
+  let sent = 0, closed = 0;
+  const invoke = async () => { sent += 1; };
+  Object.assign(context, { btoa, Uint8Array, createImageBitmap: async () => ({ width: 4001, height: 4000, close: () => { closed += 1; } }) });
+  context.document = { createElement: () => { throw new Error('no canvas is made for it'); } };
+  await assert.rejects(context.officekitWriteScreenshotClipboardImage({ type: 'image/png', size: 64 * 1024 * 1024 + 1 }, invoke, null, null), /too large to copy/);
+  await assert.rejects(context.officekitWriteScreenshotClipboardImage({ type: 'image/jpeg', size: 10 }, invoke, null, null), /16 million pixels/);
+  assert.equal(sent, 0);
+  assert.equal(closed, 1);
+});
+
 test('copy turns another image type into a PNG first and passes on what the shell refused', async () => {
   const context = loadClient(async () => { throw new Error('not used'); });
   let closed = 0, sent = '';

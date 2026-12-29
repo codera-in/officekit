@@ -118,10 +118,13 @@ function editor({ selectors = {} } = {}) {
 }
 
 test('a slider, checkbox or colour well that keeps focus does not take the editor keys; a text field does', async () => {
-  const e = editor(), typing = e.context.officekitScreenshotTyping;
+  const e = editor(), typing = e.context.officekitScreenshotKeysTaken;
   for (const type of ['range', 'checkbox', 'radio', 'color']) assert.equal(typing({ tagName: 'INPUT', type }), false, type);
   for (const node of [{ tagName: 'INPUT', type: 'text' }, { tagName: 'INPUT', type: 'number' }, { tagName: 'INPUT' }, { tagName: 'TEXTAREA' }, { tagName: 'SELECT' }, { tagName: 'DIV', isContentEditable: true }]) assert.equal(typing(node), true);
   for (const node of [null, { tagName: 'BUTTON' }, { tagName: 'BODY' }]) assert.equal(typing(node), false);
+  e.node('screenshot-shortcuts').open = true;
+  assert.equal(typing(null), true, 'the open sheet has the keys');
+  e.node('screenshot-shortcuts').open = false;
   e.context.document.activeElement = { tagName: 'INPUT', type: 'range' };
   await e.key({ key: 'x' });
   assert.equal(e.state.tool, 'pixelate');
@@ -131,6 +134,29 @@ test('a slider, checkbox or colour well that keeps focus does not take the edito
     await e.dispatchKey(event);
     assert.equal(event.defaultPrevented, undefined, key);
   }
+});
+
+test('an edit undone while its image is still being drawn says nothing afterwards and puts no crop back', async () => {
+  const e = editor(), said = [], held = [];
+  e.context.officekitScreenshotStatus = text => said.push(text);
+  e.context.officekitRenderScreenshotPreview = () => new Promise(resolve => held.push(resolve));
+  const undo = () => { e.state.operations = e.state.undo.pop(); e.state.historyMoves = (e.state.historyMoves || 0) + 1; said.push('Undone.'); };
+  await e.pointer('pointerdown', 15, 15); await e.pointer('pointerup', 15, 15);
+  const removed = e.key({ key: 'Delete' });
+  undo(); held.pop()(); await removed;
+  assert.deepEqual(said, ['Undone.']);
+  e.state.crop = { x: 1, y: 1, width: 50, height: 50 };
+  const cropped = e.context.officekitApplyScreenshotCrop();
+  undo(); held.pop()();
+  assert.equal(await cropped, false);
+  assert.equal(e.state.crop, null);
+  assert.deepEqual(said, ['Undone.', 'Undone.']);
+  // Left alone, the same edit does say so.
+  e.state.crop = { x: 1, y: 1, width: 50, height: 50 };
+  const kept = e.context.officekitApplyScreenshotCrop();
+  held.pop()();
+  assert.equal(await kept, true);
+  assert.match(said.at(-1), /^Crop applied/);
 });
 
 test('select, drag, nudge and delete preserve undo history; input keys never mutate annotations', async () => {

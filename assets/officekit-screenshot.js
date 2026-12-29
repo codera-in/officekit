@@ -647,7 +647,8 @@
     renderCropOverlay();
     renderStrip();
     const applied = await commit(next);
-    if (!applied) { state.crop = crop; renderCropOverlay(); renderStrip(); return false; }
+    if (applied === false) { state.crop = crop; renderCropOverlay(); renderStrip(); }
+    if (!applied) return false;
     officekitScreenshotStatus('Crop applied. Undo restores the full image.');
     return true;
   }
@@ -969,8 +970,10 @@
     refreshSelection();
   }
 
+  // Answers true when the edit is shown, false when it was refused, and null when it was undone (or another edit came)
+  // while its image was still being drawn: then its message and selection are out of date, and the callers skip them.
   async function commit(next, selectedIndex = -1) {
-    const state = officekitScreenshot;
+    const state = officekitScreenshot, moves = state.historyMoves;
     try {
       if (next.length) officekitValidateScreenshotOperations(next, state.bitmap.width, state.bitmap.height);
       if (new TextEncoder().encode(JSON.stringify(next)).length > 32768) throw new Error('Annotations exceed the 32 KB limit. Remove an annotation or shorten a path.');
@@ -985,7 +988,7 @@
       select(selectedIndex);
       await officekitRenderScreenshotPreview();
       refreshSelection();
-      return true;
+      return state.operations === next && state.historyMoves === moves ? true : null;
     } catch (error) {
       officekitScreenshotStatus(error?.message || 'That annotation could not be changed.');
       return false;
@@ -1157,9 +1160,11 @@
     officekitScreenshotSetTool(restore);
   }
 
-  // Whether keys belong to the focused control because it takes text. A slider, checkbox or colour well keeps focus after
-  // it is used, and ⌘Z and the tool letters must still work then.
-  function typing(node) {
+  // Whether the keys belong to something else: the open shortcuts sheet, or a focused control that takes text. Every key
+  // handler of the editor asks this. A slider, checkbox or colour well keeps focus after it is used, and ⌘Z and the tool
+  // letters must still work then.
+  function keysTaken(node) {
+    if (element('screenshot-shortcuts')?.open) return true;
     if (node?.tagName === 'INPUT') return !['range', 'checkbox', 'radio', 'color'].includes(node.type);
     return Boolean(node?.isContentEditable || ['TEXTAREA', 'SELECT'].includes(node?.tagName));
   }
@@ -1391,7 +1396,8 @@
         renderStrip();
       } else {
         if (Math.abs(end.x - gesture.start.x) >= 2 || Math.abs(end.y - gesture.start.y) >= 2) {
-          await officekitApplyScreenshotRegion(Math.min(gesture.start.x,end.x),Math.min(gesture.start.y,end.y),Math.max(1,Math.abs(end.x-gesture.start.x)),Math.max(1,Math.abs(end.y-gesture.start.y)));
+          const drawn = await officekitApplyScreenshotRegion(Math.min(gesture.start.x,end.x),Math.min(gesture.start.y,end.y),Math.max(1,Math.abs(end.x-gesture.start.x)),Math.max(1,Math.abs(end.y-gesture.start.y)));
+          if (drawn === null) return; // undone while it was being drawn
           if (SELECT_AFTER.includes(gesture.kind)) {
             officekitScreenshotSetTool('select');
           }
@@ -1533,7 +1539,7 @@
       // While the shortcut sheet is open its own Esc and Close handle the keys.
       if (!officekitScreenshotVisible() || event.defaultPrevented || sheet?.open) return;
       const state = officekitScreenshot, active = document.activeElement;
-      const editable = typing(active);
+      const editable = keysTaken(active);
       if (event.metaKey || event.ctrlKey) {
         // ⌘Z and ⇧⌘Z belong to the history listener in index.html; these are the editor's own combinations.
         if (event.altKey) return;
@@ -1651,5 +1657,5 @@
     officekitApplyScreenshotCrop: applyCrop, officekitSetScreenshotPendingCrop: setPendingCrop, officekitScreenshotCurrentImage: currentImage,
     officekitApplyScreenshotCropRatio: applyCropRatio, officekitScreenshotPlaceMark: placeDefaultMark, officekitScreenshotCropRect: dragRect,
     officekitEndScreenshotSpacePan: endSpacePan, officekitScreenshotCropRatioValue: cropRatio,
-    officekitShowScreenshotHint: showTransient, officekitScreenshotTyping: typing });
+    officekitShowScreenshotHint: showTransient, officekitScreenshotKeysTaken: keysTaken });
 })();

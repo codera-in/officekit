@@ -48,7 +48,8 @@
   function remember(settings) {
     try { root.localStorage?.setItem(STORAGE_KEY, JSON.stringify(settings)); } catch { /* storage refused: not remembered */ }
   }
-  let settings = remembered();
+  // `settings` is what the strip shows (undo and redo change it); `kept` is the last choice the person made.
+  let settings = remembered(), kept = settings;
 
   // Pixel geometry, the same rules as the engine: padding is a share of the longer side; corners are 1x points.
   function padding(share, width, height) { return Math.round(PADDING_SHARE[share] * Math.max(width, height)); }
@@ -181,6 +182,7 @@
     const editor = editorState();
     if (!editor?.bitmap) return;
     settings = clean({ ...settings, ...patch });
+    kept = settings;
     remember(settings);
     const before = editor.frame ?? null, frame = settings.preset === 'none' ? null : { ...settings };
     if (JSON.stringify(before) !== JSON.stringify(frame)) {
@@ -196,15 +198,16 @@
   function restore(frame) {
     const editor = editorState();
     if (!editor?.bitmap) return;
-    if (frame) settings = clean(frame);
+    settings = frame ? clean(frame) : { ...settings, preset: 'none' };
     put(editor, frame ? { ...frame } : null);
   }
 
-  // Opening the Frame tool on an image without a frame applies the remembered one (None leaves it off).
+  // Opening the Frame tool on an image without a frame applies the remembered one (None leaves it off). A frame that was
+  // just undone stays off, and Redo can still bring it back.
   function open() {
     const editor = editorState();
     if (!editor?.bitmap) return;
-    if (!editor.frame && settings.preset !== 'none') choose({});
+    if (!editor.frame && kept.preset !== 'none' && !editor.redo.at(-1)?.framed) choose(kept);
     else render();
   }
 
@@ -212,6 +215,7 @@
   function reset() {
     const editor = editorState();
     if (editor) editor.frame = null;
+    settings = kept;
     render();
   }
 

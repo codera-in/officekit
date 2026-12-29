@@ -324,7 +324,7 @@
     // tool) does not also fire.
     document.addEventListener('keydown', event => {
       if (!visible() || event.repeat) return;
-      const editable = root.officekitScreenshotTyping(document.activeElement);
+      const editable = root.officekitScreenshotKeysTaken(document.activeElement);
       if (!event.shiftKey || event.metaKey || event.ctrlKey || event.altKey || editable || !editorState()?.bitmap) return;
       const key = event.key.toLowerCase();
       if (key !== 'c' && key !== 'p') return;

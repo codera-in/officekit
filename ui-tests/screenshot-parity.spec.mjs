@@ -410,6 +410,10 @@ test('Undo and Redo say so, and cover the frame as well as the marks, in the ord
   await page.keyboard.press('x');
   await drag(page, 10, 10, 60, 40);
   await expect(hint(page)).toHaveText('Pixelate added.');
+  await undo.click();
+  await expect(hint(page)).toHaveText('Undone.');
+  await redo.click();
+  await expect(hint(page)).toHaveText('Redone.');
   await page.locator('#screenshot-tool-frame').click();
   await expect(size).toContainText('framed');
   const drawn = api.edits.length;
@@ -427,6 +431,46 @@ test('Undo and Redo say so, and cover the frame as well as the marks, in the ord
   await redo.click();
   await expect(size).toContainText('framed');
   await expect(redo).toBeDisabled();
+});
+
+test('Undo while the mark is still being drawn: its late picture does not say "Pixelate added." again', async ({ page }) => {
+  await start(page);
+  await openImage(page);
+  let release;
+  const held = new Promise(resolve => { release = resolve; });
+  await page.route('**/api/screenshot/edit', async route => { await held; await route.fallback(); });
+  await page.keyboard.press('x');
+  const sent = page.waitForRequest('**/api/screenshot/edit'), answered = page.waitForResponse('**/api/screenshot/edit');
+  await drag(page, 10, 10, 60, 40);
+  await sent;
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(hint(page)).toHaveText('Undone.');
+  await page.evaluate(() => { const node = document.querySelector('#screenshot-dock-hint'); window.__said = []; new MutationObserver(() => window.__said.push(node.textContent)).observe(node, { childList: true, characterData: true, subtree: true }); });
+  release();
+  await answered;
+  await expect(page.locator('#screenshot-undo-button')).toBeDisabled();
+  await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 300)));
+  expect((await page.evaluate(() => window.__said)).filter(text => /added/.test(text))).toEqual([]);
+});
+
+test('with Copy text on, Esc closes only the sheet, and no key reaches the image behind it', async ({ page }) => {
+  const { api } = await start(page);
+  await page.route('**/api/image-texts', route => route.fulfill({ json: { text: 'Invoice 42', engine: 'vision', language: 'en', width: 120, height: 80, lines: [{ text: 'Invoice 42', x: 10, y: 10, width: 80, height: 14 }] } }));
+  await openImage(page);
+  await page.keyboard.press('x');
+  await drag(page, 10, 10, 60, 40);
+  await expect.poll(() => kinds(api)).toEqual(['pixelate']);
+  await page.keyboard.press('g');
+  const copyText = page.locator('#screenshot-tool-copy-text'), sheet = page.locator('#screenshot-shortcuts');
+  await expect(copyText).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('?');
+  await expect(sheet).toBeVisible();
+  for (const key of ['ControlOrMeta+z', 'Shift+C', 'Shift+R', 'g']) await page.keyboard.press(key);
+  await expect(page.locator('#screenshot-undo-button')).toBeEnabled();
+  await expect(copyText).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('Escape');
+  await expect(sheet).toBeHidden();
+  await expect(copyText).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('⌘Z and the tool letters work right after the Width slider was used, and the arrows still move the slider', async ({ page }) => {
