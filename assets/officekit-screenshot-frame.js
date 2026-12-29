@@ -162,9 +162,13 @@
     place();
   }
 
-  // Puts a frame (or none) on the image. A saved file made before it is now out of date.
+  // Puts a frame (or none) on the image. A saved file made before it is now out of date. The image is not drawn again,
+  // so the Undo and Redo buttons, which its render sets, are set here.
   function put(editor, frame) {
     editor.frame = frame;
+    const undo = byId('screenshot-undo-button'), redo = byId('screenshot-redo-button');
+    if (undo) undo.disabled = !editor.undo.length;
+    if (redo) redo.disabled = !editor.redo.length;
     editor.lastExport = null;
     if (editor.exportUrl) { URL.revokeObjectURL(editor.exportUrl); editor.exportUrl = null; }
     const download = byId('screenshot-download-link');
@@ -183,9 +187,6 @@
       if (editor.undo.length >= 20) editor.undo.shift();
       editor.undo.push({ framed: true, frame: before });
       editor.redo = [];
-      const undo = byId('screenshot-undo-button'), redo = byId('screenshot-redo-button');
-      if (undo) undo.disabled = false;
-      if (redo) redo.disabled = true;
     }
     put(editor, frame);
     root.officekitShowScreenshotHint?.(editor.frame ? `${PRESETS.find(([id]) => id === editor.frame.preset)[1]} frame` : 'No frame');

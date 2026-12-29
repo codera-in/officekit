@@ -6971,14 +6971,16 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
 
         // Moves one step between the undo and redo stacks. A step is the mark list as it was, or a snapshot of the
         // source image too when Remove background replaced it, or the frame as it was when only the frame changed; in
-        // every case the current state goes onto the other stack.
+        // every case the current state goes onto the other stack. Answers whether only the frame changed.
         function officekitStepScreenshotHistory(from, to) {
             const state = officekitScreenshot;
             const entry = from.pop();
             if (entry?.framed) {
                 to.push({ framed: true, frame: state.frame });
                 officekitRestoreScreenshotFrame(entry.frame);
-            } else if (entry && !Array.isArray(entry) && entry.snapshot) {
+                return true;
+            }
+            if (entry && !Array.isArray(entry) && entry.snapshot) {
                 to.push({ snapshot: true, original: state.original, bitmap: state.bitmap, operations: state.operations });
                 state.original = entry.original;
                 state.bitmap = entry.bitmap;
@@ -6988,15 +6990,17 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 to.push(state.operations);
                 state.operations = entry;
             }
+            return false;
         }
 
         function officekitUndoScreenshot() {
             const state = officekitScreenshot;
             if (!state.undo.length) return;
             officekitClearScreenshotCrop?.();
-            officekitStepScreenshotHistory(state.undo, state.redo);
-            document.getElementById('screenshot-selection').hidden = true;
             officekitScreenshotStatus('Undone.');
+            // A frame step changes no pixel of the image, so nothing is drawn again.
+            if (officekitStepScreenshotHistory(state.undo, state.redo)) return;
+            document.getElementById('screenshot-selection').hidden = true;
             officekitRenderScreenshotPreview().catch(() => officekitScreenshotStatus('Could not redraw the preview. Clear the editor and try again.'));
         }
 
@@ -7004,9 +7008,10 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             const state = officekitScreenshot;
             if (!state.redo.length) return;
             officekitClearScreenshotCrop?.();
-            officekitStepScreenshotHistory(state.redo, state.undo);
-            document.getElementById('screenshot-selection').hidden = true;
             officekitScreenshotStatus('Redone.');
+            // A frame step changes no pixel of the image, so nothing is drawn again.
+            if (officekitStepScreenshotHistory(state.redo, state.undo)) return;
+            document.getElementById('screenshot-selection').hidden = true;
             officekitRenderScreenshotPreview().catch(() => officekitScreenshotStatus('Could not redraw the preview. Clear the editor and try again.'));
         }
 
@@ -7347,9 +7352,7 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
             officekitBindScreenshotObjects();
             officekitScreenshotSetTool('select');
             document.addEventListener('paste', async event => {
-                if (!officekitScreenshotVisible()) return;
-                const active = document.activeElement;
-                if (active && ['INPUT', 'TEXTAREA', 'SELECT'].includes(active.tagName)) return;
+                if (!officekitScreenshotVisible() || officekitScreenshotTyping(document.activeElement)) return;
                 const image = [...(event.clipboardData?.items || [])].find(item => ['image/png', 'image/jpeg'].includes(item.type));
                 if (!image) return;
                 event.preventDefault();

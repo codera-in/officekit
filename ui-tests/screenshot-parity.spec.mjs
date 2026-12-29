@@ -412,10 +412,12 @@ test('Undo and Redo say so, and cover the frame as well as the marks, in the ord
   await expect(hint(page)).toHaveText('Pixelate added.');
   await page.locator('#screenshot-tool-frame').click();
   await expect(size).toContainText('framed');
+  const drawn = api.edits.length;
   await undo.click();
   await expect(hint(page)).toHaveText('Undone.');
   await expect(size).not.toContainText('framed');
   expect(kinds(api)).toEqual(['pixelate']);
+  expect(api.edits.length).toBe(drawn); // a frame step does not draw the image again
   await expect(undo).toBeEnabled();
   await undo.click();
   await expect(undo).toBeDisabled();
