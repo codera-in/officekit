@@ -287,8 +287,7 @@
     }, true);
     document.addEventListener('keydown', event => {
       if (!visible()) return;
-      const active = document.activeElement;
-      const editable = Boolean(active?.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(active?.tagName));
+      const editable = root.officekitScreenshotKeysTaken(document.activeElement);
       if (editable) return;
       if (state.active && event.key === 'Escape') {
         event.preventDefault();

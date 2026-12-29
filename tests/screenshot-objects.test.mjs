@@ -117,6 +117,79 @@ function editor({ selectors = {} } = {}) {
     pointer:async(type,x,y)=>node('screenshot-canvas').fire(type,{clientX:x,clientY:y,button:0,pointerId:1,preventDefault(){}})};
 }
 
+test('a slider, checkbox or colour well that keeps focus does not take the editor keys; a text field does', async () => {
+  const e = editor(), typing = e.context.officekitScreenshotKeysTaken;
+  for (const type of ['range', 'checkbox', 'radio', 'color']) assert.equal(typing({ tagName: 'INPUT', type }), false, type);
+  for (const node of [{ tagName: 'INPUT', type: 'text' }, { tagName: 'INPUT', type: 'number' }, { tagName: 'INPUT' }, { tagName: 'TEXTAREA' }, { tagName: 'SELECT' }, { tagName: 'DIV', isContentEditable: true }]) assert.equal(typing(node), true);
+  for (const node of [null, { tagName: 'BUTTON' }, { tagName: 'BODY' }]) assert.equal(typing(node), false);
+  e.node('screenshot-shortcuts').open = true;
+  assert.equal(typing(null), true, 'the open sheet has the keys');
+  e.node('screenshot-shortcuts').open = false;
+  e.context.document.activeElement = { tagName: 'INPUT', type: 'range' };
+  await e.key({ key: 'x' });
+  assert.equal(e.state.tool, 'pixelate');
+  // The slider's own keys stay with it.
+  for (const key of ['ArrowRight', 'Home', 'PageUp', 'Enter', ' ']) {
+    const event = { key, preventDefault() { this.defaultPrevented = true; } };
+    await e.dispatchKey(event);
+    assert.equal(event.defaultPrevented, undefined, key);
+  }
+});
+
+test('an edit undone while its image is still being drawn says nothing afterwards and puts no crop back', async () => {
+  const e = editor(), said = [], held = [];
+  e.context.officekitScreenshotStatus = text => said.push(text);
+  e.context.officekitRenderScreenshotPreview = () => new Promise((resolve, reject) => { held.push(resolve); held.reject = reject; });
+  const undo = () => { e.state.operations = e.state.undo.pop(); e.state.historyMoves = (e.state.historyMoves || 0) + 1; said.push('Undone.'); };
+  await e.pointer('pointerdown', 15, 15); await e.pointer('pointerup', 15, 15);
+  const removed = e.key({ key: 'Delete' });
+  undo(); held.pop()(); await removed;
+  assert.deepEqual(said, ['Undone.']);
+  e.state.crop = { x: 1, y: 1, width: 50, height: 50 };
+  const cropped = e.context.officekitApplyScreenshotCrop();
+  undo(); held.pop()();
+  assert.equal(await cropped, false);
+  assert.equal(e.state.crop, null);
+  assert.deepEqual(said, ['Undone.', 'Undone.']);
+  // Its image fails to draw after it was undone: that error is about nothing on screen, so it is not said either.
+  e.state.crop = { x: 1, y: 1, width: 50, height: 50 };
+  const failed = e.context.officekitApplyScreenshotCrop();
+  undo(); held.reject(new Error('late failure'));
+  assert.equal(await failed, false);
+  assert.equal(e.state.crop, null);
+  assert.deepEqual(said, ['Undone.', 'Undone.', 'Undone.']);
+  // Undoing a frame step leaves the marks as they are, and still moves history on.
+  e.state.crop = { x: 1, y: 1, width: 50, height: 50 };
+  const framed = e.context.officekitApplyScreenshotCrop();
+  e.state.historyMoves += 1; held.pop()();
+  assert.equal(await framed, false);
+  assert.equal(said.length, 3);
+  // But when that edit's image then fails to draw, it is told, and the crop is there to try again.
+  e.state.crop = { x: 1, y: 1, width: 50, height: 50 };
+  const current = e.context.officekitApplyScreenshotCrop();
+  e.state.historyMoves += 1; held.reject(new Error('The crop could not be drawn.'));
+  assert.equal(await current, false);
+  assert.equal(said.pop(), 'The crop could not be drawn.');
+  assert.deepEqual(JSON.parse(JSON.stringify(e.state.crop)), { x: 1, y: 1, width: 50, height: 50 });
+  // Undone and redone meanwhile: the same marks again, but drawn anew, so the first drawing's failure is stale.
+  const again = e.context.officekitApplyScreenshotCrop();
+  e.state.historyMoves += 2; e.state.imageMoves = 2; held.reject(new Error('late failure'));
+  assert.equal(await again, false);
+  assert.equal(said.length, 3);
+  // Left alone, the same edit does say so.
+  e.state.crop = { x: 1, y: 1, width: 50, height: 50 };
+  const kept = e.context.officekitApplyScreenshotCrop();
+  held.pop()();
+  assert.equal(await kept, true);
+  assert.match(said.at(-1), /^Crop applied/);
+  // And its failure is told when nobody undid it.
+  e.state.crop = { x: 1, y: 1, width: 50, height: 50 };
+  const refused = e.context.officekitApplyScreenshotCrop();
+  held.reject(new Error('The picture could not be drawn.'));
+  assert.equal(await refused, false);
+  assert.equal(said.at(-1), 'The picture could not be drawn.');
+});
+
 test('select, drag, nudge and delete preserve undo history; input keys never mutate annotations', async () => {
   const e = editor();
   e.context.officekitBindScreenshotObjects();

@@ -282,8 +282,7 @@
     }, true);
     document.addEventListener('keydown', event => {
       if (!visible()) return;
-      const active = document.activeElement;
-      const editable = Boolean(active?.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(active?.tagName));
+      const editable = root.officekitScreenshotKeysTaken(document.activeElement);
       if (state.active && event.key === 'Escape' && !editable) { event.preventDefault(); event.stopImmediatePropagation(); deactivate(); return; }
       if (event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey && event.key.toLowerCase() === 'r' && !editable && editorState()?.bitmap) {
         event.preventDefault();

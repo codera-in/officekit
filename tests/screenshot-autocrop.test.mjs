@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
 import { screenshotEditorSource, SCREENSHOT_MODULES } from '../scripts/build-app-ui.mjs';
+import { realKeysTaken } from './helpers/screenshot-keys.mjs';
 
 // Migrated from the 1.0.190 UI's tests: assets/officekit-screenshot-autocrop.js and officekit-screenshot-remove-bg.js
 // still run whole inside the app bundle (screenshotEditorSource in scripts/build-app-ui.mjs).
@@ -56,6 +57,7 @@ function load({ editor = null, pixelsFor = null, bitmapSize = [40, 30], hidden =
     officekitScreenshotRemoveBackground: { state: { active: false }, deactivate() { calls.removeBgOff += 1; this.state.active = false; } },
     // The fake canvas is the image at 1 CSS px per image px.
     officekitScreenshotCoordinates: event => ({ x: event.clientX, y: event.clientY }),
+    officekitScreenshotKeysTaken: realKeysTaken(node),
   };
   vm.runInNewContext(fs.readFileSync('assets/officekit-screenshot-autocrop.js', 'utf8'), context);
   const key = event => {
@@ -292,6 +294,13 @@ test('the Auto chip runs Auto; Shift+C runs it from any tool and keeps C for the
   }
   page.context.document.activeElement = { tagName: 'INPUT' };
   assert.equal(page.key({ key: 'C', shiftKey: true }).stopped, false, 'typing a capital C in a field');
+  page.context.document.activeElement = null;
+  page.node('screenshot-shortcuts').open = true;
+  assert.equal(page.key({ key: 'C', shiftKey: true }).stopped, false, 'behind the shortcuts sheet');
+  page.node('screenshot-shortcuts').open = false;
+  page.context.document.activeElement = { tagName: 'INPUT', type: 'range' };
+  assert.equal(page.key({ key: 'C', shiftKey: true }).stopped, true, 'a slider that kept the focus');
+  await new Promise(resolve => setImmediate(resolve));
   page.context.document.activeElement = null;
   editor.bitmap = null;
   assert.equal(page.key({ key: 'C', shiftKey: true }).stopped, false, 'no image');

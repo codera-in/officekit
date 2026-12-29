@@ -182,23 +182,40 @@ if(OfficeKitData.source==='real'&&SPECS.screenshot_editor){
   </footer>
   <dialog id="screenshot-shortcuts" aria-labelledby="screenshot-shortcuts-title" class="se-keys">
     <h2 id="screenshot-shortcuts-title">Keyboard shortcuts</h2>
-    <dl class="sekeys">
-      <dt><span class="kc">V</span><span class="kc">P</span><span class="kc">R</span><span class="kc">A</span><span class="kc">H</span><span class="kc">T</span><span class="kc">N</span><span class="kc">E</span><span class="kc">C</span><span class="kc">B</span><span class="kc">M</span><span class="kc">X</span><span class="kc">F</span></dt><dd>Select, Pen, Shapes (R again cycles), Arrow, Highlight, Text, Stamps, Eraser, Crop, Blur, Mask, Pixelate, Frame</dd>
+    <div class="se-keys-body">
+    <dl class="se-keys-tools">
+      <div><dt><span class="kc">V</span></dt><dd>Select</dd></div>
+      <div><dt><span class="kc">P</span></dt><dd>Pen</dd></div>
+      <div><dt><span class="kc">R</span></dt><dd>Shapes, in turn</dd></div>
+      <div><dt><span class="kc">A</span></dt><dd>Arrow</dd></div>
+      <div><dt><span class="kc">H</span></dt><dd>Highlight</dd></div>
+      <div><dt><span class="kc">T</span></dt><dd>Text</dd></div>
+      <div><dt><span class="kc">N</span></dt><dd>Stamps</dd></div>
+      <div><dt><span class="kc">E</span></dt><dd>Eraser</dd></div>
+      <div><dt><span class="kc">C</span></dt><dd>Crop</dd></div>
+      <div><dt><span class="kc">B</span></dt><dd>Blur</dd></div>
+      <div><dt><span class="kc">M</span></dt><dd>Mask</dd></div>
+      <div><dt><span class="kc">X</span></dt><dd>Pixelate</dd></div>
+      <div><dt><span class="kc">F</span></dt><dd>Frame</dd></div>
+      <div><dt><span class="kc">G</span></dt><dd>Copy text</dd></div>
+    </dl>
+    <dl class="se-keys-rows">
       <dt><span class="kc">⇧</span><span class="kc">R</span></dt><dd>Remove the background (click a subject to keep or drop it)</dd>
-      <dt><span class="kc">Enter</span></dt><dd>Place a mark in the centre, or apply a crop</dd>
-      <dt>Stamps</dt><dd>Click to place a stamp · drag to point it at something</dd>
       <dt><span class="kc">⇧</span><span class="kc">C</span></dt><dd>Auto crop · find the content's edges, then Enter applies</dd>
-      <dt><span class="kc">G</span></dt><dd>Copy text · click lines or drag a box to choose, ⌘C copies</dd>
       <dt><span class="kc">⇧</span><span class="kc">P</span></dt><dd>Crop to a panel · click a card, dialog or window, then Enter applies</dd>
+      <dt><span class="kc">Enter</span></dt><dd>Place a mark in the centre, or apply a crop</dd>
       <dt><span class="kc">Esc</span></dt><dd>Cancel a crop, or clear the selection</dd>
-      <dt><span class="kc">Space</span> (hold)</dt><dd>Pan the image</dd>
+      <dt>Stamps</dt><dd>Click to place a stamp · drag to point it at something</dd>
+      <dt>Copy text</dt><dd>Click lines or drag a box to choose, ⌘C copies</dd>
       <dt><span class="kc">←</span><span class="kc">→</span><span class="kc">↑</span><span class="kc">↓</span></dt><dd>Move the selected mark · <span class="kc">⇧</span> moves 10 px · <span class="kc">⌥</span> resizes it</dd>
       <dt><span class="kc">Delete</span></dt><dd>Remove the selected mark</dd>
-      <dt><span class="kc">⌘</span><span class="kc">Z</span> · <span class="kc">⇧⌘Z</span></dt><dd>Undo · redo</dd>
+      <dt><span class="kc">Space</span> (hold)</dt><dd>Pan the image</dd>
+      <dt><span class="kc">⌘Z</span> · <span class="kc">⇧⌘Z</span></dt><dd>Undo · redo</dd>
       <dt><span class="kc">⌘+</span><span class="kc">⌘−</span><span class="kc">⌘0</span></dt><dd>Zoom in · zoom out · fit</dd>
       <dt><span class="kc">⌘S</span> · <span class="kc">⌘C</span></dt><dd>Save · copy the edited image</dd>
       <dt><span class="kc">?</span></dt><dd>Show this sheet</dd>
     </dl>
+    </div>
     <div class="acts"><button type="button" id="screenshot-shortcuts-close" class="link">Close</button></div>
   </dialog>
 </section>`;
@@ -288,15 +305,15 @@ if(OfficeKitData.source==='real'&&SPECS.screenshot_editor){
   const empty=()=>here()&&!C.state.bitmap&&!C.busy();
   window.addEventListener('drop',e=>{ if(empty()&&[...(e.dataTransfer&&e.dataTransfer.types||[])].includes('Files')&&!canRun(T())){ stop(e); ask(); } },true);
   document.addEventListener('paste',e=>{
-    if(!here()||canRun(T())||/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement||{}).tagName||'')) return;
+    if(!here()||canRun(T())||window.officekitScreenshotKeysTaken(document.activeElement)) return;
     if([...(e.clipboardData&&e.clipboardData.items||[])].some(i=>['image/png','image/jpeg'].includes(i.type))){ stop(e); ask(); }
   },true);
-  // Esc first cancels what 1.0.190's handler cancels (an open menu, a pending crop, a selected mark) and stays; with
+  // Esc first cancels what 1.0.190's handler cancels (the shortcuts sheet, an open menu, a pending crop, a selected mark) and stays; with
   // nothing pending it goes back, as the prototype's editor does. 1.0.190 never consumed Esc, so the shell's back() would run.
   const MENUS=['screenshot-save-menu','screenshot-image-menu','screenshot-shape-picker','screenshot-stamp-picker','screenshot-strip-outline','screenshot-strip-border'];
   let keepEsc=false;
-  document.addEventListener('keydown',e=>{ keepEsc=e.key==='Escape'&&here()&&Boolean(C.state.bitmap)
-    &&(MENUS.some(id=>byId(id).open)||Boolean(C.state.crop)||!byId('screenshot-selection').hidden); },true);
+  document.addEventListener('keydown',e=>{ keepEsc=e.key==='Escape'&&here()&&(byId('screenshot-shortcuts').open||Boolean(C.state.bitmap)
+    &&(MENUS.some(id=>byId(id).open)||Boolean(C.state.crop)||!byId('screenshot-selection').hidden)); },true);
   window.addEventListener('keydown',()=>{ keepEsc=false; });
   const back_se=back;
   back=function(){ if(keepEsc){ keepEsc=false; return; } return back_se.apply(this,arguments); };

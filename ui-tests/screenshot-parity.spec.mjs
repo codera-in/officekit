@@ -389,8 +389,137 @@ test('? opens the shortcut sheet and Escape closes it', async ({ page }) => {
   await expect(page.locator('#screenshot-shortcuts')).toBeVisible();
   await expect(page.locator('#screenshot-shortcuts')).toContainText('Keyboard shortcuts');
   expect(await counted(page)).toEqual(LOADED);
+  // In the middle of the window, clear of the traffic lights, with every action on one line (P-296).
+  const box = await page.locator('#screenshot-shortcuts').evaluate(node => { const r = node.getBoundingClientRect(); return { dx: Math.abs(r.left - (innerWidth - r.right)), dy: Math.abs(r.top - (innerHeight - r.bottom)), top: r.top, tall: [...node.querySelectorAll('.se-keys-rows dd')].filter(dd => dd.getBoundingClientRect().height > 28).map(dd => dd.textContent), sideways: node.querySelector('.se-keys-body').scrollWidth > node.querySelector('.se-keys-body').clientWidth }; });
+  expect(box.dx).toBeLessThanOrEqual(1); expect(box.dy).toBeLessThanOrEqual(1); expect(box.top).toBeGreaterThanOrEqual(24);
+  expect(box.tall).toEqual([]); expect(box.sideways).toBe(false);
+  await page.setViewportSize({ width: 1100, height: 420 });
+  await expect(page.locator('#screenshot-shortcuts-close')).toBeInViewport({ ratio: 1 });
+  await expect(page.locator('#screenshot-shortcuts-title')).toBeInViewport({ ratio: 1 });
   await page.keyboard.press('Escape');
   await expect(page.locator('#screenshot-shortcuts')).toBeHidden();
+  // Only the sheet closes: Esc once also left the editor (P-296).
+  await expect(page.locator('#v-tool #tab-screenshot')).toBeVisible();
+  await expect(page.locator('#screenshot-canvas')).toBeVisible();
+});
+
+test('Undo and Redo say so, and cover the frame as well as the marks, in the order they were made', async ({ page }) => {
+  const { api } = await start(page);
+  await openImage(page);
+  const undo = page.locator('#screenshot-undo-button'), redo = page.locator('#screenshot-redo-button'), size = page.locator('#screenshot-dimensions');
+  await page.keyboard.press('x');
+  await drag(page, 10, 10, 60, 40);
+  await expect(hint(page)).toHaveText('Pixelate added.');
+  await undo.click();
+  await expect(hint(page)).toHaveText('Undone.');
+  await redo.click();
+  await expect(hint(page)).toHaveText('Redone.');
+  await page.locator('#screenshot-tool-frame').click();
+  await expect(size).toContainText('framed');
+  const drawn = api.edits.length;
+  await undo.click();
+  await expect(hint(page)).toHaveText('Undone.');
+  await expect(size).not.toContainText('framed');
+  expect(kinds(api)).toEqual(['pixelate']);
+  expect(api.edits.length).toBe(drawn); // a frame step does not draw the image again
+  await expect(undo).toBeEnabled();
+  await undo.click();
+  await expect(undo).toBeDisabled();
+  await redo.click();
+  await expect(hint(page)).toHaveText('Redone.');
+  await expect(size).not.toContainText('framed');
+  await redo.click();
+  await expect(size).toContainText('framed');
+  await expect(redo).toBeDisabled();
+});
+
+for (const [mark, key, chosen, answer] of [['Pixelate', 'x', 'pixelate', 200], ['Pixelate whose picture fails', 'x', 'pixelate', 500], ['Highlight', 'h', 'highlight', 200]]) test(`Undo while the mark is still being drawn: nothing is said or chosen when its picture comes late · ${mark}`, async ({ page }) => {
+  await start(page);
+  await openImage(page);
+  let release;
+  const held = new Promise(resolve => { release = resolve; });
+  await page.route('**/api/screenshot/edit', async route => { await held; if (answer === 200) await route.fallback(); else await route.fulfill({ status: answer, json: { detail: 'late failure' } }); });
+  await page.keyboard.press(key);
+  const sent = page.waitForRequest('**/api/screenshot/edit'), answered = page.waitForResponse('**/api/screenshot/edit');
+  await drag(page, 10, 10, 60, 40);
+  await sent;
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(hint(page)).toHaveText('Undone.');
+  await page.evaluate(() => { const node = document.querySelector('#screenshot-dock-hint'); window.__said = []; new MutationObserver(() => window.__said.push(node.textContent)).observe(node, { childList: true, characterData: true, subtree: true }); });
+  release();
+  await answered;
+  await expect(page.locator('#screenshot-undo-button')).toBeDisabled();
+  await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 300)));
+  expect((await page.evaluate(() => window.__said)).filter(text => text !== 'Undone.')).toEqual([]);
+  expect(await tool(page)).toBe(chosen);
+});
+
+for (const undone of [true, false]) test(`a mark whose picture fails is told and comes off the image, when a frame was ${undone ? 'put on and undone' : 'put on'} meanwhile`, async ({ page }) => {
+  const { api } = await start(page);
+  await openImage(page);
+  const undo = page.locator('#screenshot-undo-button'), size = page.locator('#screenshot-dimensions');
+  let release, failing = true;
+  const held = new Promise(resolve => { release = resolve; });
+  await page.route('**/api/screenshot/edit', async route => { if (!failing) return route.fallback(); await held; return route.fulfill({ status: 500, json: { detail: 'late failure' } }); });
+  await page.keyboard.press('x');
+  const sent = page.waitForRequest('**/api/screenshot/edit');
+  await drag(page, 10, 10, 60, 40);
+  await sent;
+  await page.locator('#screenshot-tool-frame').click();
+  await expect(size).toContainText('framed');
+  if (undone) { await page.keyboard.press('ControlOrMeta+z'); await expect(hint(page)).toHaveText('Undone.'); }
+  release();
+  // The words of the failure: "Undone." goes away by itself, so its absence would prove nothing.
+  await expect(hint(page)).toHaveText(/late failure/);
+  if (!undone) { await expect(undo).toBeEnabled(); await undo.click(); await expect(size).not.toContainText('framed'); }
+  await expect(undo).toBeDisabled();
+  failing = false;
+  await page.keyboard.press('h');
+  await drag(page, 20, 20, 40, 30);
+  await expect(hint(page)).toHaveText('Highlight added.');
+  expect(kinds(api)).toEqual(['highlight']); // the failed mark is not sent again
+});
+
+test('with Copy text on, Esc closes only the sheet, and no key reaches the image behind it', async ({ page }) => {
+  const { api } = await start(page);
+  await page.route('**/api/image-texts', route => route.fulfill({ json: { text: 'Invoice 42', engine: 'vision', language: 'en', width: 120, height: 80, lines: [{ text: 'Invoice 42', x: 10, y: 10, width: 80, height: 14 }] } }));
+  await openImage(page);
+  await page.keyboard.press('x');
+  await drag(page, 10, 10, 60, 40);
+  await expect.poll(() => kinds(api)).toEqual(['pixelate']);
+  await page.keyboard.press('g');
+  const copyText = page.locator('#screenshot-tool-copy-text'), sheet = page.locator('#screenshot-shortcuts');
+  await expect(copyText).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('?');
+  await expect(sheet).toBeVisible();
+  for (const key of ['ControlOrMeta+z', 'Shift+C', 'Shift+R', 'g']) await page.keyboard.press(key);
+  await expect(page.locator('#screenshot-undo-button')).toBeEnabled();
+  await expect(copyText).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('Escape');
+  await expect(sheet).toBeHidden();
+  await expect(copyText).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('⌘Z and the tool letters work right after the Width slider was used, and the arrows still move the slider', async ({ page }) => {
+  const { api } = await start(page);
+  await openImage(page);
+  await selectedRectangle(page);
+  const slider = page.locator('#screenshot-width-slider'), undo = page.locator('#screenshot-undo-button');
+  const before = await slider.inputValue(), x = marks(api)[0].x;
+  await slider.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(slider).not.toHaveValue(before);
+  await expect.poll(() => marks(api)[0].stroke_width).toBe(Number(await slider.inputValue()));
+  expect(marks(api)[0].x).toBe(x);
+  await expect(slider).toBeFocused();
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(() => marks(api)[0].stroke_width).toBe(Number(before));
+  await slider.focus();
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(undo).toBeDisabled();
+  await slider.evaluate(node => node.focus());
+  await page.keyboard.press('x');
+  expect(await tool(page)).toBe('pixelate');
 });
 
 test('the rail’s tools are one size on one vertical line, and each says its key', async ({ page }) => {

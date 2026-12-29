@@ -852,7 +852,8 @@ use CommandClass::{Exempt, Paid};
 /// Free tools (owner decision 2026-10-21): the whole Calculators, Converters and Developer
 /// categories, except Clipboard & Snippets Studio, which is a Pro studio and is locked (owner
 /// decision 2026-10-22). Free tools call only the local API plus `result_copy_text` and
-/// `result_save`, so those two stay Exempt even though paid tools use them too; the studio's
+/// `result_save`, so those two stay Exempt even though paid tools use them too. `result_copy_image`
+/// is Exempt like them: it only hands over a result the person already has. The studio's
 /// other native calls (`dictation_paste_text`, `media_clipboard_*`) are Paid. Ergonomics
 /// reminders ship in every build as a paid feature (owner decision 2026-10-22), so the five
 /// `ergonomics_*` commands are Paid. Updates has no native command (it is the sidecar's
@@ -914,6 +915,8 @@ pub const COMMAND_CLASSES: &[(&str, CommandClass)] = &[
     ("invoice_library_reconnect", Paid),
     // Shared by free (Developer, Converters) and paid tools: kept Exempt.
     ("result_copy_text", Exempt),
+    // Only paid tools copy images today; exempt for parity with result_save (the paid work was gated before it).
+    ("result_copy_image", Exempt),
     ("result_save", Exempt),
     // Show in Finder after result_save; it reveals only the file result_save just wrote.
     ("result_reveal", Exempt),
@@ -2917,6 +2920,7 @@ mod tests {
                 "officekit_api_token",
                 "officekit_api_origin",
                 "result_copy_text",
+                "result_copy_image",
                 "result_save",
             ] {
                 assert!(
@@ -2938,6 +2942,7 @@ mod tests {
     fn the_free_tool_commands_stay_exempt_and_settings_commands_are_paid() {
         for command in [
             "result_copy_text",
+            "result_copy_image",
             "result_save",
             "officekit_api_token",
             "officekit_api_origin",

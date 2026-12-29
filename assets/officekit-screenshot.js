@@ -647,7 +647,8 @@
     renderCropOverlay();
     renderStrip();
     const applied = await commit(next);
-    if (!applied) { state.crop = crop; renderCropOverlay(); renderStrip(); return false; }
+    if (applied === false) { state.crop = crop; renderCropOverlay(); renderStrip(); }
+    if (!applied) return false;
     officekitScreenshotStatus('Crop applied. Undo restores the full image.');
     return true;
   }
@@ -969,8 +970,13 @@
     refreshSelection();
   }
 
+  // Answers true when the edit is shown, false when it was refused, and null when it was undone (or another edit came)
+  // while its image was still being drawn: then its message and selection are out of date, and the callers skip them.
+  // Undoing only the frame leaves the edit on the image, so if drawing it then fails, that is still told.
   async function commit(next, selectedIndex = -1) {
-    const state = officekitScreenshot;
+    const state = officekitScreenshot, moves = state.historyMoves, imageMoves = state.imageMoves;
+    let applied = false;
+    const replaced = () => applied && (state.operations !== next || state.imageMoves !== imageMoves);
     try {
       if (next.length) officekitValidateScreenshotOperations(next, state.bitmap.width, state.bitmap.height);
       if (new TextEncoder().encode(JSON.stringify(next)).length > 32768) throw new Error('Annotations exceed the 32 KB limit. Remove an annotation or shorten a path.');
@@ -978,6 +984,7 @@
       state.undo.push(state.operations);
       state.redo = [];
       state.operations = next;
+      applied = true;
       state.lastExport = null;
       if (state.exportUrl) { URL.revokeObjectURL(state.exportUrl); state.exportUrl = null; }
       const download = element('screenshot-download-link');
@@ -985,8 +992,9 @@
       select(selectedIndex);
       await officekitRenderScreenshotPreview();
       refreshSelection();
-      return true;
+      return replaced() || state.historyMoves !== moves ? null : true;
     } catch (error) {
+      if (replaced()) return null;
       officekitScreenshotStatus(error?.message || 'That annotation could not be changed.');
       return false;
     }
@@ -1155,6 +1163,15 @@
     if (restore == null) return;
     state.spaceRestore = null;
     officekitScreenshotSetTool(restore);
+  }
+
+  // Whether the keys belong to something else: the open shortcuts sheet, or a focused control that takes text. Every key
+  // handler of the editor asks this. A slider, checkbox or colour well keeps focus after it is used, and ⌘Z and the tool
+  // letters must still work then.
+  function keysTaken(node) {
+    if (element('screenshot-shortcuts')?.open) return true;
+    if (node?.tagName === 'INPUT') return !['range', 'checkbox', 'radio', 'color'].includes(node.type);
+    return Boolean(node?.isContentEditable || ['TEXTAREA', 'SELECT'].includes(node?.tagName));
   }
 
   function bindObjects() {
@@ -1384,7 +1401,8 @@
         renderStrip();
       } else {
         if (Math.abs(end.x - gesture.start.x) >= 2 || Math.abs(end.y - gesture.start.y) >= 2) {
-          await officekitApplyScreenshotRegion(Math.min(gesture.start.x,end.x),Math.min(gesture.start.y,end.y),Math.max(1,Math.abs(end.x-gesture.start.x)),Math.max(1,Math.abs(end.y-gesture.start.y)));
+          const drawn = await officekitApplyScreenshotRegion(Math.min(gesture.start.x,end.x),Math.min(gesture.start.y,end.y),Math.max(1,Math.abs(end.x-gesture.start.x)),Math.max(1,Math.abs(end.y-gesture.start.y)));
+          if (drawn === null) return; // undone while it was being drawn, or it could not be drawn
           if (SELECT_AFTER.includes(gesture.kind)) {
             officekitScreenshotSetTool('select');
           }
@@ -1526,7 +1544,7 @@
       // While the shortcut sheet is open its own Esc and Close handle the keys.
       if (!officekitScreenshotVisible() || event.defaultPrevented || sheet?.open) return;
       const state = officekitScreenshot, active = document.activeElement;
-      const editable = Boolean(active?.isContentEditable || ['INPUT','TEXTAREA','SELECT'].includes(active?.tagName));
+      const editable = keysTaken(active);
       if (event.metaKey || event.ctrlKey) {
         // ⌘Z and ⇧⌘Z belong to the history listener in index.html; these are the editor's own combinations.
         if (event.altKey) return;
@@ -1544,6 +1562,8 @@
         return;
       }
       if (editable) return;
+      // A focused slider, checkbox or colour well keeps the keys that work it; the editor's other keys still answer.
+      if (active?.tagName === 'INPUT' && (/^(Arrow|Page|Home$|End$|Enter$)/.test(event.key) || event.key === ' ')) return;
       const arrows = {ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]};
       if (event.altKey && !arrows[event.key]) return;
       if (event.key === '?') { event.preventDefault(); openSheet(); return; }
@@ -1642,5 +1662,5 @@
     officekitApplyScreenshotCrop: applyCrop, officekitSetScreenshotPendingCrop: setPendingCrop, officekitScreenshotCurrentImage: currentImage,
     officekitApplyScreenshotCropRatio: applyCropRatio, officekitScreenshotPlaceMark: placeDefaultMark, officekitScreenshotCropRect: dragRect,
     officekitEndScreenshotSpacePan: endSpacePan, officekitScreenshotCropRatioValue: cropRatio,
-    officekitShowScreenshotHint: showTransient });
+    officekitShowScreenshotHint: showTransient, officekitScreenshotKeysTaken: keysTaken });
 })();

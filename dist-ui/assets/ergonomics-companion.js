@@ -186,6 +186,8 @@
     // Rust decides the pill; a kind without a name of its own still gets the pill, never the card in the pill's window.
     const pill = !!prompt && next.presentation === 'pill' && prompt.phase === 'teaser';
     // The ✕ is hidden with the pill, so nothing counts it as a control while the card is showing.
+    // Which reminder the pill showed before this update, if it was showing: a pill that appears is announced once.
+    const pillWas = !el('upnext').hidden && el('upnext').dataset.id;
     el('upnext').hidden = !pill; el('upnext-close').hidden = !pill;
     // No card: nothing to show, or only the pill (the card, its mascot and its close button wait for the reminder).
     if (pill || !prompt || !definitions[prompt.kind]) {
@@ -196,7 +198,11 @@
       el('upnext-name').textContent = UPNEXT[prompt.kind] || 'Break';
       el('upnext-time').textContent = clockText(Math.max(0, prompt.remainingSeconds || 0));
       // Announced once when a pill appears (the card's live region is hidden with the card); the countdown is not.
-      if (previous?.id !== prompt.id) el('upnext-announce').textContent = `Reminder: ${el('upnext-name').textContent} in ${Math.max(1, Math.round((prompt.remainingSeconds || 0)/60))} min`;
+      if (pillWas !== prompt.id) {
+        el('upnext').dataset.id = prompt.id;
+        const minutes = Math.max(1, Math.round((prompt.remainingSeconds || 0) / 60));
+        el('upnext-announce').textContent = `Reminder: ${el('upnext-name').textContent} in ${minutes} min`;
+      }
       buttons(); showPillNote();
       return;
     }

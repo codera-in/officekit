@@ -30,10 +30,11 @@ async function start(page, { lic = 'active', edit = 'ok', queue = [], selections
     Object.assign(window, { __lic: lic, __calls: [], __queue: queue, __listeners: {}, __clipWrites: [] });
     if (hotkey) localStorage.setItem('officekit.media.clipboardHotkey', 'true');
     if (navigator.clipboard) navigator.clipboard.read = async () => [];
-    const exempt = new Set(['license_state', 'license_status', 'result_copy_text', 'result_save', 'result_reveal']);
+    const exempt = new Set(['license_state', 'license_status', 'result_copy_text', 'result_copy_image', 'result_save', 'result_reveal']);
     window.__TAURI__ = {
       core: { invoke: async (cmd, args) => {
         window.__calls.push({ command: cmd, args: args === undefined ? null : JSON.parse(JSON.stringify(args)) });
+        if (cmd === 'result_copy_image') { window.__clipWrites.push('image'); return null; }
         if (cmd === 'license_state') return window.__lic;
         if (cmd === 'license_status') return { device_slots_used: 1, device_slots_allowed: 3 };
         if (!exempt.has(cmd) && window.__lic !== 'active') throw 'license_required';
@@ -46,7 +47,6 @@ async function start(page, { lic = 'active', edit = 'ok', queue = [], selections
       } },
       clipboardManager: {
         readImage: async () => { if (!clip) throw new Error('The clipboard does not contain an image.'); return { rgba: async () => new Uint8Array(4), size: async () => ({ width: 1, height: 1 }) }; },
-        writeImage: async () => { window.__clipWrites.push('image'); },
       },
       image: { Image: { new: async (rgba, width, height) => ({ width, height }) } },
       event: { listen: async (name, fn) => { window.__listeners[name] = fn; return () => {}; }, emit: async () => {} },
