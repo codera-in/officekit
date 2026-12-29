@@ -173,19 +173,20 @@
     // full, side or corner, after the microphone rule (the window's size and place follow the same value).
     root.dataset.style = next.presentation || 'corner';
     root.dataset.kind = prompt?.kind || '';
-    const pill = Boolean(prompt) && next.presentation === 'pill' && prompt.phase === 'teaser' && Boolean(UPNEXT[prompt.kind]);
+    const pill = !!prompt && next.presentation === 'pill' && prompt.phase === 'teaser' && !!UPNEXT[prompt.kind];
     // The ✕ is hidden with the pill, so nothing counts it as a control while the card is showing.
     el('upnext').hidden = !pill; el('upnext-close').hidden = !pill;
-    if (pill) {
-      // Only the pill shows: the card, its mascot and its own close button wait for the reminder itself.
-      root.hidden = true; el('close').hidden = true; token++; image = null; global.cancelAnimationFrame(frameRequest); stopRoutine();
+    // No card: nothing to show, or only the pill (the card, its mascot and its close button wait for the reminder).
+    if (pill || !prompt || !definitions[prompt.kind]) {
+      root.hidden = true; el('close').hidden = true; token++; image = null; global.cancelAnimationFrame(frameRequest);
+      if (!pill) return;
+      stopRoutine();
       el('upnext').dataset.kind = prompt.kind;
       el('upnext-name').textContent = UPNEXT[prompt.kind];
       el('upnext-time').textContent = clockText(Math.max(0, prompt.remainingSeconds || 0));
       buttons(); reportHitAreas();
       return;
     }
-    if (!prompt || !definitions[prompt.kind]) { root.hidden = true; el('close').hidden = true; token++; image = null; global.cancelAnimationFrame(frameRequest); return; }
     const definition = definitions[prompt.kind];
     const meeting = prompt.kind === 'meeting';
     const call = prompt.kind === 'call';
@@ -203,7 +204,7 @@
     if (routineActive()) startRoutine(); else stopRoutine();
     const teaser = prompt.phase === 'teaser';
     const starting = meeting && prompt.phase === 'starting';
-    el('countdown').textContent = prompt.remainingSeconds == null || teaser || prompt.recordOffer ? '' : starting ? 'Now' : `${Math.floor(prompt.remainingSeconds/60)}:${String(prompt.remainingSeconds%60).padStart(2,'0')}${meeting ? '' : ' remaining'}${routineActive() && routineStep >= 0 ? ` · step ${routineStep+1} of ${currentRoutine().steps.length}` : ''}`;
+    el('countdown').textContent = prompt.remainingSeconds == null || teaser || prompt.recordOffer ? '' : starting ? 'Now' : `${clockText(prompt.remainingSeconds)}${meeting ? '' : ' remaining'}${routineActive() && routineStep >= 0 ? ` · step ${routineStep+1} of ${currentRoutine().steps.length}` : ''}`;
     el('countdown').classList.toggle('ergonomics-meeting-countdown',meeting);
     // A meeting's clock sits at the right of the header with a small note; any other countdown runs full width.
     el('clock').classList.toggle('is-meeting',meeting);

@@ -1406,7 +1406,8 @@ pub(crate) fn remember_frontmost_app() {
             .unwrap_or(0)
     })
     .unwrap_or(0);
-    // Keep the app from the first reminder of a run; OfficeKit itself is never recorded.
+    // The latest app in front other than OfficeKit; while OfficeKit itself is in front (after a press), the last
+    // other app is kept.
     if pid > 0 {
         PREVIOUS_FRONT_PID.store(pid, Ordering::SeqCst);
     }
