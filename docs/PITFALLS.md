@@ -23,6 +23,15 @@
 - Linear: <issue id — ticket updated with root cause + prevention>
 -->
 
+### P-296 — Copy froze the window on a phone photo, and Undo looked dead
+- Date: 2026-12-29 · Feature: image-editor-freeze · Caught in: production (owner report: "its getting stuck", "undo is also not working", "app is frozen now")
+- Missed by: se-senior-engineer · Caught by: owner
+- What happened: (1) Copy in the Image editor passed `getImageData().data` to Tauri's `Image.new`. Tauri sends that as JSON, one number at a time: a framed 2934 × 3706 photo is 43 million values, and the window hung at 99 % CPU and 1.7 GB. A sample of the frozen web view showed `JSON.stringify` over a `Uint8ClampedArray`. (2) ⌘Z and the tool letters did nothing while the Width slider kept focus, because every INPUT counted as typing. (3) After Undo the bar still said "Pixelate added.", and a frame could not be undone. (4) The shortcuts sheet sat in the corner under the traffic lights: base.css's `*{margin:0}` takes away a dialog's own centring. (5) Esc on the sheet also left the editor.
+- Root cause (retro): implementation and review. The 16-million-pixel limit was taken as proof that Copy was bounded, but nobody timed it; the tests used a 1 × 1 image and a stubbed clipboard. The sheet's tests checked that it was visible, not where it was, and that Esc closed it, not that the editor stayed.
+- Prevention: images cross to the shell encoded (base64 PNG, as `result_save`), never as pixels; the clipboard write permission is removed, so the old call cannot come back. A key guard asks whether a control takes text, not whether it is an INPUT. A test for a dialog checks its place and what is behind it after Esc.
+- Test: `tests/screenshot-editor-ui.test.mjs` "copy in the app sends the encoded PNG to the shell as one string, never raw pixels"; `src-tauri/src/workspace_native.rs` `a_copied_png_*`; `tests/screenshot-objects.test.mjs` "a slider, checkbox or colour well…"; `tests/screenshot-frame.test.mjs` "each frame change is one undo step…"; `ui-tests/screenshot-parity.spec.mjs` "? opens the shortcut sheet…", "Undo and Redo say so…", "⌘Z and the tool letters work right after the Width slider…".
+- Linear: none (owner-reported, no ticket).
+
 ### P-295 — A fix for one path broke a second path that shares the same state
 - Date: 2026-12-29 · Feature: break-upnext-pill · Caught in: CodeRabbit on PR #131 (after the board signed off)
 - Missed by: se-senior-engineer, se-review board · Caught by: CodeRabbit (3 × Minor)

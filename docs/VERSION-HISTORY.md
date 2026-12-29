@@ -1,5 +1,9 @@
 # Version history
 
+| 2026-12-29 | DESIGN_SYSTEM.md | 1.24.0 → 1.25.0 | Image editor: the shortcuts sheet is centred and readable, Undo and Redo say so, and a frame change is an undo step (owner approval, 2026-12-29, mock `image-editor-shortcuts-sheet`). |
+| 2026-12-29 | docs/PRD.md | 1.0.69 → 1.0.70 | SF-7: a frame change is one undo step (owner decision, 2026-12-29). |
+| 2026-12-29 | docs/ARCHITECTURE.md | 1.2.22 → 1.2.23 | Frame decision: a frame change is one undo step (owner decision, 2026-12-29). |
+| 2026-12-29 | docs/TESTING.md | 1.20.8 → 1.20.9 | Copying an image goes through `result_copy_image`; the clipboard write permission is gone (P-296). |
 | 2026-12-29 | API-CONTRACT.md | 1.141.0 → 1.142.0 | ErgonomicsState names `presentation` (with `"pill"`) and the `teaser` phase; the reminder action lists `dismiss` (review of the upcoming-break pill). |
 | 2026-12-29 | .claude/se-rules/personas/reviewer.md | 1.4.0 → 1.5.0 | Rule 10: a fix to shared state walks every caller through the new rule, action state carries its id, a hidden container says where its live regions go (CodeRabbit on #131, P-295). |
 | 2026-12-29 | DESIGN_SYSTEM.md | 1.23.0 → 1.24.0 | The warning before a break is a small pill under the menu bar in every reminder style, instead of the full-screen dim fading in (owner approval, 2026-12-29, mock `break-fullscreen-countdown`). |
