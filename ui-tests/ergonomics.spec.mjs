@@ -136,7 +136,9 @@ test('a meeting bubble and mascot fade in from 30 to 5 minutes out and stay at f
   await expect.poll(()=>page.locator('#ergonomics-companion').evaluate(el=>el.style.opacity)).toBe('1');
 });
 
-test('a wellness teaser fades in over two minutes with only a fully visible close button, and a preview fades in over a few seconds',async({page})=>{
+// Rust now presents every wellness teaser as the pill (next test); this covers the card's fade when a teaser arrives
+// without that presentation, the fallback the page keeps.
+test('fallback: a wellness teaser without the pill presentation fades in over two minutes with only a fully visible close button, and a preview fades in over a few seconds',async({page})=>{
   await mount(page,{companion:true,prompt:{id:'teaser-water',kind:'water',phase:'teaser',remainingSeconds:60,preview:false}});
   await expect(page.locator('#companion-title')).toHaveText('Time for a sip?');
   expect(await page.locator('#ergonomics-companion').evaluate(el=>parseFloat(el.style.opacity))).toBeCloseTo(0.5,2);
@@ -156,8 +158,8 @@ test('a wellness teaser fades in over two minutes with only a fully visible clos
 });
 
 test('the warning before a break is a small pill with a countdown, only the pill takes clicks, and ✕ skips it',async({page})=>{
-  // The native window for the pill is 320 x 52 pt under the menu bar (PILL_WINDOW_WIDTH and PILL_WINDOW_HEIGHT).
-  await page.setViewportSize({width:320,height:52});
+  // The native window for the pill is 320 x 64 pt under the menu bar (PILL_WINDOW_WIDTH and PILL_WINDOW_HEIGHT).
+  await page.setViewportSize({width:320,height:64});
   await mount(page,{companion:true,prompt:{id:'teaser-break',kind:'break',phase:'teaser',remainingSeconds:102,preview:false}});
   await page.evaluate(()=>{window.testState.presentation='pill';document.dispatchEvent(new Event('visibilitychange'));});
   const pill = page.locator('#companion-upnext');
@@ -173,7 +175,8 @@ test('the warning before a break is a small pill with a countdown, only the pill
   expect(box.x).toBeGreaterThanOrEqual(0);
   expect(box.y).toBeGreaterThanOrEqual(0);
   expect(box.x+box.width).toBeLessThanOrEqual(320);
-  expect(box.y+box.height).toBeLessThanOrEqual(52);
+  // The pill and its shadow (16 px below it) stay inside the window, so the shadow is never cut off.
+  expect(box.y+box.height+16).toBeLessThanOrEqual(64);
   await expect.poll(()=>page.evaluate(()=>window.hitAreas.at(-1)?.rects?.length ?? 0)).toBe(1);
   const rect = await page.evaluate(()=>window.hitAreas.at(-1).rects[0]);
   for (const [key,value] of [['x',box.x],['y',box.y],['width',box.width],['height',box.height]]) expect(rect[key]).toBeCloseTo(value,0);
@@ -182,6 +185,16 @@ test('the warning before a break is a small pill with a countdown, only the pill
     await page.evaluate(({kind,seconds})=>{window.testState.prompt={id:`teaser-${kind}`,kind,phase:'teaser',remainingSeconds:seconds,preview:false};document.dispatchEvent(new Event('visibilitychange'));},{kind,seconds});
     await expect(pill).toHaveText(new RegExp(`${name}\\s+in\\s+${text}`));
   }
+  // Each kind keeps its card's colour: Eye rest takes the accent, not Stretch break's green.
+  const dot = kind => page.evaluate(kind=>{document.querySelector('#companion-upnext').dataset.kind=kind;return getComputedStyle(document.querySelector('.upnext-dot'),'::after').backgroundColor;},kind);
+  const [eyes,stretch] = [await dot('eyes'), await dot('break')];
+  expect(eyes).not.toBe(stretch);
+  await page.evaluate(()=>{document.querySelector('#companion-upnext').dataset.kind='water';});
+  // A ✕ that fails says so on the pill, where it can be seen (the card's feedback line is hidden with the card).
+  // Set and clicked in one step, so the page's once-a-second refresh cannot take the failure first.
+  await page.evaluate(()=>{window.failNext=true;document.querySelector('#companion-upnext-close').click();});
+  await expect(page.locator('#companion-upnext-note')).toHaveText('Could not skip. Try again.');
+  await expect(pill).toBeVisible();
   // ✕ skips this one: the same dismiss as the fading card's ✕, so the next comes at its normal interval.
   await page.getByRole('button',{name:'Skip this reminder'}).click();
   expect(await page.evaluate(()=>window.calls.at(-1))).toEqual({command:'ergonomics_reminder_action',args:{reminderId:'teaser-water',action:'dismiss'}});
@@ -191,6 +204,11 @@ test('the warning before a break is a small pill with a countdown, only the pill
   await page.evaluate(()=>{window.testState.presentation='corner';window.testState.prompt={id:'water-real',kind:'water',phase:'ready',remainingSeconds:null,preview:false};document.dispatchEvent(new Event('visibilitychange'));});
   await expect(page.locator('#companion-primary')).toBeVisible();
   await expect(pill).toBeHidden();
+  // The click areas follow: the card's bubble, close and mascot, not the pill's old box.
+  await expect.poll(()=>page.evaluate(()=>window.hitAreas.at(-1)?.rects?.length ?? 0)).toBe(3);
+  const cardAreas = await page.evaluate(()=>['.ergonomics-bubble','#companion-close','#companion-character'].map(selector=>{const b=document.querySelector(selector).getBoundingClientRect();return {x:b.left,y:b.top,width:b.width,height:b.height};}));
+  const sentAreas = await page.evaluate(()=>window.hitAreas.at(-1).rects);
+  sentAreas.forEach((rect,index)=>{ for (const key of ['x','y','width','height']) expect(rect[key]).toBeCloseTo(cardAreas[index][key],0); });
 });
 
 test('a preview starts transparent and fades in, and reduced motion shows it at once',async({page})=>{

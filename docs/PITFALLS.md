@@ -28,7 +28,7 @@
 - Missed by: earlier fixes, which only stopped macOS reopen events from showing the main window · Caught by: owner
 - What happened: a press on a reminder activates OfficeKit, so the reminder hands the person back to the app they were in. `return_to_previous_app` cleared the remembered app (`swap(0)`), so only the first press worked: Start break returned, but ✕ or Done later in the same reminder had nothing to return to and left OfficeKit's window in front.
 - Root cause (retro): implementation. "Return once" assumed one press per reminder; a break takes two or three. The earlier fixes guarded the reopen path and were never checked against a second press.
-- Prevention: the remembered app is kept and refreshed every tick while a reminder is on screen; each press returns to it. The warning before a break is now a pill that covers nothing.
+- Prevention: the remembered app is recorded fresh when a reminder (or the Live Workspace) appears, 0 when OfficeKit itself is in front, then refreshed each tick with any other app; each press returns to it and none uses it up. The first version of this fix kept it forever, so a reminder over OfficeKit sent the person to an app from hours before (review round 1, ARCH-1/CR-1/QA-2), and its test matched source text, a repeat of P-287 (QA-1): the decision now lives in `record_front_app`, which the test drives. The warning before a break is now a pill that covers nothing.
 - Test: `src-tauri/src/ergonomics.rs` `every_press_on_a_reminder_returns_to_the_app_in_use_not_only_the_first`; `ui-tests/ergonomics.spec.mjs` "the warning before a break is a small pill…".
 - Linear: none (owner-reported, no ticket).
 

@@ -133,6 +133,14 @@
   // The warning before a break is a small pill under the menu bar in every style (owner, 2026-12-29).
   const UPNEXT = {water:'Water break',break:'Stretch break',eyes:'Eye rest'};
   const clockText = seconds => `${Math.floor(seconds/60)}:${String(seconds%60).padStart(2,'0')}`;
+  const PILL_NOTE_MS = 4000;
+  let pillNoteUntil = 0;
+  function showPillNote() {
+    const on = global.performance.now() < pillNoteUntil;
+    el('upnext-note').textContent = on ? 'Could not skip. Try again.' : '';
+    el('upnext-note').hidden = !on; el('upnext-text').hidden = on;
+    reportHitAreas();
+  }
   // The close button sits outside the fading bubble, so it is placed over the bubble's top-right corner.
   function placeClose() {
     const bubble = root.querySelector('.ergonomics-bubble'), close = el('close');
@@ -170,10 +178,11 @@
     root.hidden = !prompt;
     el('close').hidden = !prompt;
     root.dataset.corner = next.settings.corner;
-    // full, side or corner, after the microphone rule (the window's size and place follow the same value).
+    // full, side, corner or pill (the warning before a break), after the microphone rule (the window's size and place follow the same value).
     root.dataset.style = next.presentation || 'corner';
     root.dataset.kind = prompt?.kind || '';
-    const pill = !!prompt && next.presentation === 'pill' && prompt.phase === 'teaser' && !!UPNEXT[prompt.kind];
+    // Rust decides the pill; a kind without a name of its own still gets the pill, never the card in the pill's window.
+    const pill = !!prompt && next.presentation === 'pill' && prompt.phase === 'teaser';
     // The ✕ is hidden with the pill, so nothing counts it as a control while the card is showing.
     el('upnext').hidden = !pill; el('upnext-close').hidden = !pill;
     // No card: nothing to show, or only the pill (the card, its mascot and its close button wait for the reminder).
@@ -182,9 +191,9 @@
       if (!pill) return;
       stopRoutine();
       el('upnext').dataset.kind = prompt.kind;
-      el('upnext-name').textContent = UPNEXT[prompt.kind];
+      el('upnext-name').textContent = UPNEXT[prompt.kind] || 'Break';
       el('upnext-time').textContent = clockText(Math.max(0, prompt.remainingSeconds || 0));
-      buttons(); reportHitAreas();
+      buttons(); showPillNote();
       return;
     }
     const definition = definitions[prompt.kind];
@@ -254,6 +263,8 @@
     } catch (error) {
       // Native errors are short sentences written for the person (for example, the speech model is not ready).
       el('feedback').textContent = typeof error === 'string' && error && error.length < 160 ? error : 'Could not update this reminder. Try again.';
+      // The pill has no room for the native sentence; it says it could not skip, for a few seconds.
+      if (!el('upnext').hidden) { pillNoteUntil = global.performance.now() + PILL_NOTE_MS; showPillNote(); }
     }
     finally { busy = false; buttons(); }
   }
