@@ -3415,7 +3415,7 @@ input.serange{width:96px}
 /* The shortcuts sheet (approved mock image-editor-shortcuts-sheet, 2026-12-29): centred, the tool keys in four columns, then
    one line per action. base.css sets every margin to 0, which takes away a dialog's own centring, so it is set here. The
    title and Close stay; only the list scrolls in a low window. */
-.se-keys{margin:auto;width:600px;max-width:calc(100vw - 48px);max-height:calc(100vh - 48px);border:0;border-radius:14px;padding:0;overflow:hidden;background:var(--popup);color:var(--ink);box-shadow:var(--shadow-pop)}
+.se-keys{margin:auto;width:620px;max-width:calc(100vw - 48px);max-height:calc(100vh - 48px);border:0;border-radius:14px;padding:0;overflow:hidden;background:var(--popup);color:var(--ink);box-shadow:var(--shadow-pop)}
 .se-keys[open]{display:flex;flex-direction:column}
 .se-keys::backdrop{background:var(--scrim)}
 .se-keys h2{flex:none;padding:20px 24px 12px;font:600 16px/22px var(--display)}

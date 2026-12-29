@@ -1,5 +1,6 @@
 # Version history
 
+| 2026-12-29 | DESIGN_SYSTEM.md | 1.25.0 → 1.25.1 | The shortcuts sheet is 620 px wide, so its longest action stays on one line in a wider system font (WebKit on Linux in CI). |
 | 2026-12-29 | docs/hld/screenshot-frames-stamps.md | 1.2.0 → 1.2.1 | A padding, corners or shadow click after an undone frame brings the last preset back (review round 2). |
 | 2026-12-29 | API-CONTRACT.md | 1.142.0 → 1.143.0 | Native command `result_copy_image` copies an encoded PNG; the clipboard write permission is gone (P-296). |
 | 2026-12-29 | docs/hld/screenshot-frames-stamps.md | 1.1.1 → 1.2.0 | A frame change is one undo step: the history entry and the restore path. |
