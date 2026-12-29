@@ -29,6 +29,7 @@ async function start(page, { mac = {}, stored = {}, selections = {}, job = null 
     window.__TAURI__ = {
       core: { invoke: async (cmd, args) => {
         window.__calls.push({ command: cmd, args: args === undefined ? null : JSON.parse(JSON.stringify(args)) });
+        if (cmd === 'result_copy_image') { mac.written += 1; mac.rev += 1; return null; }
         if (cmd === 'license_state') return mac.lic;
         if (cmd === 'license_status') return { device_slots_used: 1, device_slots_allowed: 3 };
         if (cmd === 'result_save') return { state: 'saved', name: args.suggestedName };
@@ -48,7 +49,6 @@ async function start(page, { mac = {}, stored = {}, selections = {}, job = null 
       // The clipboard as the shell gives it: a 2 × 2 picture when one was copied; writing one counts as a change.
       clipboardManager: {
         readImage: async () => { mac.reads += 1; if (!mac.picture) throw Error('The clipboard holds no image.'); return { size: async () => ({ width: 2, height: 2 }), rgba: async () => new Uint8Array(16).fill(200), close: async () => {} }; },
-        writeImage: async () => { mac.written += 1; mac.rev += 1; },
       },
       image: { Image: { new: async () => ({ close: async () => {} }) } },
     };

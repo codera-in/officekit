@@ -84,10 +84,17 @@ input.serange{width:96px}
 .se-bar-acts>div{display:flex;gap:10px;align-items:center}
 .se-save{display:flex;gap:6px;align-items:center}
 .se-save summary{font-size:12.5px}
-.se-keys{max-width:460px;width:100%;border:0;border-radius:14px;padding:20px;background:var(--popup);color:var(--ink);box-shadow:var(--shadow-pop)}
+/* The shortcuts sheet (approved mock image-editor-shortcuts-sheet, 2026-12-29): centred, the tool keys in four columns, then
+   one line per action. base.css sets every margin to 0, which takes away a dialog's own centring, so it is set here. The
+   title and Close stay; only the list scrolls in a low window. */
+.se-keys{margin:auto;width:600px;max-width:calc(100vw - 48px);max-height:calc(100vh - 48px);border:0;border-radius:14px;padding:0;overflow:hidden;background:var(--popup);color:var(--ink);box-shadow:var(--shadow-pop)}
+.se-keys[open]{display:flex;flex-direction:column}
 .se-keys::backdrop{background:var(--scrim)}
-.se-keys h2{margin:0 0 10px;font:600 16px var(--display)}
-.se-keys .sekeys{display:grid;grid-template-columns:auto 1fr;gap:8px 14px;margin:0;font-size:13px}
-.se-keys dt{display:flex;gap:3px;flex-wrap:wrap}
-.se-keys dd{margin:0;color:var(--ink-2)}
-.se-keys .acts{display:flex;justify-content:flex-end;margin-top:14px}
+.se-keys h2{flex:none;padding:20px 24px 12px;font:600 16px/22px var(--display)}
+.se-keys-body{min-height:0;overflow:auto;padding:1px 24px;font-size:13px;line-height:20px}
+.se-keys-tools{display:grid;grid-template-columns:repeat(4,1fr);gap:8px 12px;padding-bottom:14px;margin-bottom:14px;border-bottom:1px solid var(--line)}
+.se-keys-tools div{display:flex;gap:8px;align-items:center}
+.se-keys-rows{display:grid;grid-template-columns:104px 1fr;gap:8px 16px;align-items:baseline}
+.se-keys-rows dt{display:flex;gap:3px;align-items:center;white-space:nowrap}
+.se-keys dd{color:var(--ink-2)}
+.se-keys .acts{flex:none;display:flex;justify-content:flex-end;padding:14px 24px 18px;margin:0}

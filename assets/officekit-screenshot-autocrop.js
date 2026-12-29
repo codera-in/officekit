@@ -324,8 +324,7 @@
     // tool) does not also fire.
     document.addEventListener('keydown', event => {
       if (!visible() || event.repeat) return;
-      const active = document.activeElement;
-      const editable = Boolean(active?.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(active?.tagName));
+      const editable = root.officekitScreenshotTyping(document.activeElement);
       if (!event.shiftKey || event.metaKey || event.ctrlKey || event.altKey || editable || !editorState()?.bitmap) return;
       const key = event.key.toLowerCase();
       if (key !== 'c' && key !== 'p') return;

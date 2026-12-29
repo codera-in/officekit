@@ -1157,6 +1157,13 @@
     officekitScreenshotSetTool(restore);
   }
 
+  // Whether keys belong to the focused control because it takes text. A slider, checkbox or colour well keeps focus after
+  // it is used, and ⌘Z and the tool letters must still work then.
+  function typing(node) {
+    if (node?.tagName === 'INPUT') return !['range', 'checkbox', 'radio', 'color'].includes(node.type);
+    return Boolean(node?.isContentEditable || ['TEXTAREA', 'SELECT'].includes(node?.tagName));
+  }
+
   function bindObjects() {
     const canvas = element('screenshot-canvas');
     if (!canvas || canvas.dataset.objectsBound) return;
@@ -1526,7 +1533,7 @@
       // While the shortcut sheet is open its own Esc and Close handle the keys.
       if (!officekitScreenshotVisible() || event.defaultPrevented || sheet?.open) return;
       const state = officekitScreenshot, active = document.activeElement;
-      const editable = Boolean(active?.isContentEditable || ['INPUT','TEXTAREA','SELECT'].includes(active?.tagName));
+      const editable = typing(active);
       if (event.metaKey || event.ctrlKey) {
         // ⌘Z and ⇧⌘Z belong to the history listener in index.html; these are the editor's own combinations.
         if (event.altKey) return;
@@ -1544,6 +1551,8 @@
         return;
       }
       if (editable) return;
+      // A focused slider, checkbox or colour well keeps the keys that work it; the editor's other keys still answer.
+      if (active?.tagName === 'INPUT' && (/^(Arrow|Page|Home$|End$|Enter$)/.test(event.key) || event.key === ' ')) return;
       const arrows = {ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]};
       if (event.altKey && !arrows[event.key]) return;
       if (event.key === '?') { event.preventDefault(); openSheet(); return; }
@@ -1642,5 +1651,5 @@
     officekitApplyScreenshotCrop: applyCrop, officekitSetScreenshotPendingCrop: setPendingCrop, officekitScreenshotCurrentImage: currentImage,
     officekitApplyScreenshotCropRatio: applyCropRatio, officekitScreenshotPlaceMark: placeDefaultMark, officekitScreenshotCropRect: dragRect,
     officekitEndScreenshotSpacePan: endSpacePan, officekitScreenshotCropRatioValue: cropRatio,
-    officekitShowScreenshotHint: showTransient });
+    officekitShowScreenshotHint: showTransient, officekitScreenshotTyping: typing });
 })();

@@ -1,7 +1,7 @@
 // Screenshot editor: Frame (approved mock, 2026-12-12).
 //
 // A gradient backdrop around the whole image, with padding, round corners and a soft shadow. The frame is a
-// setting of the open image, not a mark: the canvas keeps the screenshot's own pixels, so every mark, crop and rotate
+// setting of the open image, not a mark (each change to it is still one undo step, owner decision 2026-12-29): the canvas keeps the screenshot's own pixels, so every mark, crop and rotate
 // keeps its coordinates, and a backdrop element behind the canvas previews the frame. Copy and Save send it to the
 // engine as the last operation ({ type: 'frame', ... }, officekit/engines/engine_screenshot_editor.py).
 // None removes the frame. The last choice is remembered and applied when the Frame tool is opened on the next image.
@@ -162,19 +162,41 @@
     place();
   }
 
-  // A frame change is a setting of the image (not an undo step). A saved file made before it is now out of date.
-  function choose(patch) {
-    const editor = editorState();
-    if (!editor?.bitmap) return;
-    settings = clean({ ...settings, ...patch });
-    remember(settings);
-    editor.frame = settings.preset === 'none' ? null : { ...settings };
+  // Puts a frame (or none) on the image. A saved file made before it is now out of date.
+  function put(editor, frame) {
+    editor.frame = frame;
     editor.lastExport = null;
     if (editor.exportUrl) { URL.revokeObjectURL(editor.exportUrl); editor.exportUrl = null; }
     const download = byId('screenshot-download-link');
     if (download) { download.removeAttribute('href'); download.hidden = true; }
     render();
+  }
+
+  // Each change the person makes to the frame is one undo step; choosing what is already chosen is none.
+  function choose(patch) {
+    const editor = editorState();
+    if (!editor?.bitmap) return;
+    settings = clean({ ...settings, ...patch });
+    remember(settings);
+    const before = editor.frame ?? null, frame = settings.preset === 'none' ? null : { ...settings };
+    if (JSON.stringify(before) !== JSON.stringify(frame)) {
+      if (editor.undo.length >= 20) editor.undo.shift();
+      editor.undo.push({ framed: true, frame: before });
+      editor.redo = [];
+      const undo = byId('screenshot-undo-button'), redo = byId('screenshot-redo-button');
+      if (undo) undo.disabled = false;
+      if (redo) redo.disabled = true;
+    }
+    put(editor, frame);
     root.officekitShowScreenshotHint?.(editor.frame ? `${PRESETS.find(([id]) => id === editor.frame.preset)[1]} frame` : 'No frame');
+  }
+
+  // Undo and redo put back the frame as it was, and the strip shows its settings. The remembered choice is left alone.
+  function restore(frame) {
+    const editor = editorState();
+    if (!editor?.bitmap) return;
+    if (frame) settings = clean(frame);
+    put(editor, frame ? { ...frame } : null);
   }
 
   // Opening the Frame tool on an image without a frame applies the remembered one (None leaves it off).
@@ -207,6 +229,7 @@
     officekitOpenScreenshotFrame: open,
     officekitResetScreenshotFrame: reset,
     officekitChooseScreenshotFrame: choose,
+    officekitRestoreScreenshotFrame: restore,
     officekitScreenshotFramePresets: PRESETS.map(([id, label]) => ({ id, label })),
     officekitScreenshotFramedSize: framedSize,
     officekitScreenshotFrameCornerRadius: cornerRadius,

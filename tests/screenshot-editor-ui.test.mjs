@@ -212,44 +212,30 @@ test('native screenshot paste rejects excessive dimensions before reading RGBA a
   assert.equal(fallbackFile.type, 'image/png');
 });
 
-test('native screenshot copy writes image pixels to Tauri clipboard and closes native resources', async () => {
+test('copy in the app sends the encoded PNG to the shell as one string, never raw pixels', async () => {
   const context = loadClient(async () => { throw new Error('not used'); });
-  const calls = [];
-  const rgba = new Uint8ClampedArray([1, 2, 3, 255]);
-  const bitmap = { width: 1, height: 1, close: () => calls.push('bitmap-close') };
-  context.createImageBitmap = async blob => {
-    assert.equal(blob.type, 'image/png');
-    return bitmap;
-  };
-  context.document = {
-    createElement: name => {
-      assert.equal(name, 'canvas');
-      return {
-        width: 0,
-        height: 0,
-        getContext: () => ({
-          drawImage: image => assert.equal(image, bitmap),
-          getImageData: () => ({ data: rgba }),
-        }),
-      };
-    },
-  };
-  const nativeClipboard = { writeImage: async image => calls.push(['write', image]) };
-  const nativeImage = {
-    new: async (pixels, width, height) => {
-      assert.deepEqual([...pixels], [1, 2, 3, 255]);
-      assert.equal(width, 1);
-      assert.equal(height, 1);
-      return { close: async () => calls.push('image-close') };
-    },
-  };
+  Object.assign(context, { btoa, Uint8Array });
+  // Raw pixels cross to the shell as JSON, one number at a time, and froze the window on a phone photo (P-296).
+  context.createImageBitmap = async () => { throw new Error('a PNG is not decoded in the page'); };
+  const calls = [], bytes = Uint8Array.from({ length: 70_000 }, (_, i) => i % 256);
+  const invoke = async (command, args) => { calls.push([command, args]); return null; };
+  await context.officekitWriteScreenshotClipboardImage(new Blob([bytes], { type: 'image/png' }), invoke, null, null);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0][0], 'result_copy_image');
+  assert.deepEqual(Object.keys(calls[0][1]), ['base64Data']);
+  assert.equal(calls[0][1].base64Data, Buffer.from(bytes).toString('base64'));
+});
 
-  await context.officekitWriteScreenshotClipboardImage(
-    new Blob(['encoded-png'], { type: 'image/png' }), nativeClipboard, nativeImage, null, null,
-  );
-
-  assert.equal(calls[0][0], 'write');
-  assert.deepEqual(calls.slice(1), ['image-close', 'bitmap-close']);
+test('copy turns another image type into a PNG first and passes on what the shell refused', async () => {
+  const context = loadClient(async () => { throw new Error('not used'); });
+  let closed = 0, sent = '';
+  Object.assign(context, { btoa, Uint8Array, createImageBitmap: async () => ({ width: 2, height: 1, close: () => { closed += 1; } }) });
+  context.document = { createElement: () => ({ getContext: () => ({ drawImage: () => {} }), toBlob: done => done(new Blob(['png'], { type: 'image/png' })) }) };
+  const jpeg = new Blob(['jpeg'], { type: 'image/jpeg' });
+  await context.officekitWriteScreenshotClipboardImage(jpeg, async (_, args) => { sent = args.base64Data; }, null, null);
+  assert.equal(sent, Buffer.from('png').toString('base64'));
+  assert.equal(closed, 1);
+  await assert.rejects(context.officekitWriteScreenshotClipboardImage(jpeg, async () => { throw 'Clipboard access failed.'; }, null, null), /Clipboard access failed\./);
 });
 
 test('screenshot copy falls back to browser clipboard and reports empty clipboard as no image', async () => {
@@ -262,7 +248,7 @@ test('screenshot copy falls back to browser clipboard and reports empty clipboar
   const webClipboard = {
     write: async items => { copied = items[0]; },
   };
-  await context.officekitWriteScreenshotClipboardImage(blob, null, null, webClipboard, ClipboardItemStub);
+  await context.officekitWriteScreenshotClipboardImage(blob, null, webClipboard, ClipboardItemStub);
   assert.ok(copied instanceof ClipboardItemStub);
   assert.equal(copied.items['image/png'], blob);
 
@@ -283,6 +269,5 @@ test('Tauri registers only the explicit native image clipboard permissions used 
     // The redesign's top bar zooms through Tauri's own drag region (79c9537).
     'core:window:allow-internal-toggle-maximize',
     'clipboard-manager:allow-read-image',
-    'clipboard-manager:allow-write-image',
   ]);
 });

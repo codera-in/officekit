@@ -45,7 +45,7 @@ function frameEditor({ storage = {}, storageThrows = false, bitmap = true, canva
     getItem(key) { if (storageThrows) throw new Error('blocked'); return store[key] ?? null; },
     setItem(key, value) { if (storageThrows) throw new Error('blocked'); store[key] = value; },
   };
-  const state = { bitmap: bitmap ? { width: 1000, height: 500 } : null, width: 1000, height: 500, operations: [], frame: null,
+  const state = { bitmap: bitmap ? { width: 1000, height: 500 } : null, width: 1000, height: 500, operations: [], undo: [], redo: [], frame: null,
     lastExport: { blob: 'old' }, exportUrl: 'blob:old' };
   const hints = [], revoked = [];
   const context = {
@@ -121,7 +121,30 @@ test('padding, corners and shadow change the frame and show which is chosen', ()
   assert.deepEqual(pressed('frameCorners'), ['24']);
 });
 
-test('a frame change makes an earlier saved file out of date, and is not an undo step', () => {
+test('each frame change is one undo step; the same choice again is none, and restore puts a frame back', () => {
+  const e = frameEditor(), ocean = { preset: 'ocean', padding: 'M', corners: 12, shadow: true };
+  e.state.redo = [[]];
+  e.node('screenshot-undo-button').disabled = true;
+  e.swatch('ocean').fire('click');
+  assert.deepEqual(plain(e.state.undo), [{ framed: true, frame: null }]);
+  assert.deepEqual(plain(e.state.redo), []);
+  assert.equal(e.node('screenshot-undo-button').disabled, false);
+  assert.equal(e.node('screenshot-redo-button').disabled, true);
+  e.swatch('ocean').fire('click');
+  assert.equal(e.state.undo.length, 1);
+  e.buttons.find(button => button.dataset.framePadding === 'S').fire('click');
+  assert.deepEqual(plain(e.state.undo.at(-1)), { framed: true, frame: ocean });
+  e.context.officekitRestoreScreenshotFrame(e.state.undo.at(-1).frame);
+  assert.deepEqual(plain(e.state.frame), ocean);
+  assert.equal(e.buttons.find(button => button.dataset.framePadding === 'M').getAttribute('aria-pressed'), 'true');
+  e.context.officekitRestoreScreenshotFrame(null);
+  assert.equal(e.state.frame, null);
+  assert.equal(e.state.undo.length, 2, 'restore adds no step');
+  for (let i = 0; i < 30; i += 1) e.swatch(i % 2 ? 'mint' : 'sky').fire('click');
+  assert.equal(e.state.undo.length, 20);
+});
+
+test('a frame change makes an earlier saved file out of date and leaves the marks alone', () => {
   const e = frameEditor();
   e.node('screenshot-download-link').hidden = false;
   e.node('screenshot-download-link').setAttribute('href', 'blob:old');

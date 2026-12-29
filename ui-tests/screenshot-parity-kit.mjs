@@ -32,11 +32,12 @@ export async function start(page, { lic = 'active', tools = [TOOL, MEDIA], nativ
   await page.addInitScript(([lic, natives, clip, clipFail]) => {
     Object.assign(window, { __lic: lic, __calls: [], __listeners: {}, __clipWrites: [], __clipFail: clipFail, __n: natives });
     if (navigator.clipboard) navigator.clipboard.read = async () => [];
-    const exempt = new Set(['license_state', 'license_status', 'result_copy_text', 'result_save', 'result_reveal']);
+    const exempt = new Set(['license_state', 'license_status', 'result_copy_text', 'result_copy_image', 'result_save', 'result_reveal']);
     window.__TAURI__ = {
       core: { invoke: async (cmd, args) => {
         window.__calls.push({ command: cmd, args: args === undefined ? null : JSON.parse(JSON.stringify(args, (k, v) => (k === 'image' || k === 'base64Data') && typeof v === 'string' ? `base64:${v.length}` : v)) });
         if (cmd === 'result_save') window.__saved = (window.__saved || []).concat([{ name: args.suggestedName, base64: args.base64Data }]);
+        if (cmd === 'result_copy_image') { if (window.__clipFail) throw window.__clipFail; window.__clipWrites.push('image'); return null; }
         if (cmd === 'license_state') return window.__lic;
         if (cmd === 'license_status') return { device_slots_used: 1, device_slots_allowed: 3 };
         if (!exempt.has(cmd) && window.__lic !== 'active') throw 'license_required';
@@ -50,7 +51,6 @@ export async function start(page, { lic = 'active', tools = [TOOL, MEDIA], nativ
       } },
       clipboardManager: {
         readImage: async () => { if (!clip) throw new Error('The clipboard does not contain an image.'); return { rgba: async () => new Uint8Array(clip.width * clip.height * 4).fill(255), size: async () => clip }; },
-        writeImage: async () => { if (window.__clipFail) throw new Error(window.__clipFail); window.__clipWrites.push('image'); },
       },
       image: { Image: { new: async (rgba, width, height) => ({ width, height, close: async () => {} }) } },
       event: { listen: async (name, fn) => { (window.__listeners[name] ||= []).push(fn); return () => {}; }, emit: async () => {} },

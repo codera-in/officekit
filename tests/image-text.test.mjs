@@ -164,8 +164,7 @@ function loadTool({ bitmap = true, read = async () => result(), copy = async () 
     console, Math, Set, Map, Number, Error, Promise,
     officekitScreenshot: editor,
     document: {
-      readyState: 'complete', activeElement: null, body: element('body'),
-      getElementById: node,
+      readyState: 'complete', activeElement: null, body: element('body'),      getElementById: node,
       addEventListener: (type, fn) => listeners.set(type, fn),
       createElement: () => element('overlay', {
         getContext: () => ({
@@ -188,6 +187,8 @@ function loadTool({ bitmap = true, read = async () => result(), copy = async () 
     officekitScreenshotStatus: text => { calls.status.push(text); calls.dock = text; },
     // A null hint re-renders the dock from the editor's state, which drops a passing status message.
     officekitShowScreenshotHint: text => { calls.hints.push(text); if (text === null) calls.dock = 'state'; },
+    // officekit-screenshot.js's rule (tests/screenshot-objects.test.mjs tests the real one).
+    officekitScreenshotTyping: node => ['INPUT', 'TEXTAREA', 'SELECT'].includes(node?.tagName),
     officekitCancelScreenshotCrop: () => { calls.crops += 1; },
     officekitScreenshotRemoveBackground: { state: { active: true }, deactivate() { calls.removeBgOff += 1; this.state.active = false; } },
   };

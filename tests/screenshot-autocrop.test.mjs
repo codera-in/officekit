@@ -56,6 +56,8 @@ function load({ editor = null, pixelsFor = null, bitmapSize = [40, 30], hidden =
     officekitScreenshotRemoveBackground: { state: { active: false }, deactivate() { calls.removeBgOff += 1; this.state.active = false; } },
     // The fake canvas is the image at 1 CSS px per image px.
     officekitScreenshotCoordinates: event => ({ x: event.clientX, y: event.clientY }),
+    // officekit-screenshot.js's rule (tests/screenshot-objects.test.mjs tests the real one).
+    officekitScreenshotTyping: node => ['INPUT', 'TEXTAREA', 'SELECT'].includes(node?.tagName),
   };
   vm.runInNewContext(fs.readFileSync('assets/officekit-screenshot-autocrop.js', 'utf8'), context);
   const key = event => {

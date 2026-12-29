@@ -117,6 +117,22 @@ function editor({ selectors = {} } = {}) {
     pointer:async(type,x,y)=>node('screenshot-canvas').fire(type,{clientX:x,clientY:y,button:0,pointerId:1,preventDefault(){}})};
 }
 
+test('a slider, checkbox or colour well that keeps focus does not take the editor keys; a text field does', async () => {
+  const e = editor(), typing = e.context.officekitScreenshotTyping;
+  for (const type of ['range', 'checkbox', 'radio', 'color']) assert.equal(typing({ tagName: 'INPUT', type }), false, type);
+  for (const node of [{ tagName: 'INPUT', type: 'text' }, { tagName: 'INPUT', type: 'number' }, { tagName: 'INPUT' }, { tagName: 'TEXTAREA' }, { tagName: 'SELECT' }, { tagName: 'DIV', isContentEditable: true }]) assert.equal(typing(node), true);
+  for (const node of [null, { tagName: 'BUTTON' }, { tagName: 'BODY' }]) assert.equal(typing(node), false);
+  e.context.document.activeElement = { tagName: 'INPUT', type: 'range' };
+  await e.key({ key: 'x' });
+  assert.equal(e.state.tool, 'pixelate');
+  // The slider's own keys stay with it.
+  for (const key of ['ArrowRight', 'Home', 'PageUp', 'Enter', ' ']) {
+    const event = { key, preventDefault() { this.defaultPrevented = true; } };
+    await e.dispatchKey(event);
+    assert.equal(event.defaultPrevented, undefined, key);
+  }
+});
+
 test('select, drag, nudge and delete preserve undo history; input keys never mutate annotations', async () => {
   const e = editor();
   e.context.officekitBindScreenshotObjects();

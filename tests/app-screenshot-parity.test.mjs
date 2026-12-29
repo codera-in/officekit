@@ -215,7 +215,7 @@ test('the rail has Frame after Remove background and the five stamps; the strip 
   for (const value of ['0', '12', '24']) assert.match(strip, new RegExp(`data-frame-corners="${value}"`));
   assert.match(strip, /id="screenshot-frame-shadow" type="checkbox" role="switch"[^>]*checked/);
   const sheet = between('<dialog id="screenshot-shortcuts"', '</dialog>');
-  assert.match(sheet, /<span class="kc">F<\/span><\/dt><dd>[^<]*Frame<\/dd>/);
+  assert.match(sheet, /<span class="kc">F<\/span><\/dt><dd>Frame<\/dd>/);
   assert.match(sheet, /Click to place a stamp/);
 });
 

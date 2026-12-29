@@ -670,6 +670,7 @@ const AUDIO_FILE_EXTENSIONS: &[&str] = &["wav", "mp3", "m4a", "aiff", "aif", "fl
 const MAX_MEDIA_AUDIO_SELECTION: usize = 30;
 const MAX_COPY_BYTES: usize = 8 * 1024 * 1024;
 const MAX_SAVE_BYTES: usize = 64 * 1024 * 1024;
+const MAX_COPY_PIXELS: u64 = 16_000_000;
 const MAX_MEDIA_HANDOFF_BYTES: usize = 64 * 1024 * 1024;
 const MAX_MEDIA_SHORTCUT_LIST_BYTES: usize = 32 * 1024;
 const MAX_MEDIA_SHORTCUT_NAMES: usize = 100;
@@ -2898,6 +2899,61 @@ pub fn result_copy_text(app: tauri::AppHandle, text: String) -> Result<(), Strin
         .map_err(|_| "Clipboard access failed. Download the result instead".into())
 }
 
+/// The pixels of a PNG as RGBA with its size. The size is read from the header and checked before any
+/// pixel is decoded, so a small file cannot claim a huge picture.
+fn png_to_rgba(bytes: &[u8]) -> Result<(Vec<u8>, u32, u32), String> {
+    const UNREADABLE: &str = "The image could not be read. Download it instead.";
+    let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes));
+    decoder.set_transformations(png::Transformations::normalize_to_color8());
+    let mut reader = decoder.read_info().map_err(|_| UNREADABLE.to_string())?;
+    let (width, height) = reader.info().size();
+    if u64::from(width) * u64::from(height) > MAX_COPY_PIXELS {
+        return Err(
+            "The edited image must be 16 million pixels or smaller to copy. Download it instead."
+                .into(),
+        );
+    }
+    let size = reader.output_buffer_size().ok_or(UNREADABLE)?;
+    let mut data = vec![0; size];
+    let frame = reader.next_frame(&mut data).map_err(|_| UNREADABLE)?;
+    data.truncate(frame.buffer_size());
+    let rgba = match frame.color_type {
+        png::ColorType::Rgba => data,
+        png::ColorType::Rgb => data
+            .chunks_exact(3)
+            .flat_map(|p| [p[0], p[1], p[2], 255])
+            .collect(),
+        png::ColorType::GrayscaleAlpha => data
+            .chunks_exact(2)
+            .flat_map(|p| [p[0], p[0], p[0], p[1]])
+            .collect(),
+        png::ColorType::Grayscale => data.iter().flat_map(|&g| [g, g, g, 255]).collect(),
+        // normalize_to_color8 turns a palette into RGB or RGBA.
+        png::ColorType::Indexed => return Err(UNREADABLE.into()),
+    };
+    Ok((rgba, width, height))
+}
+
+/// Copies a PNG as an image. The page sends the encoded file, as `result_save` takes it: raw pixels
+/// would cross as JSON, one number at a time, and freeze the window on a phone photo.
+#[tauri::command]
+pub async fn result_copy_image(app: tauri::AppHandle, base64_data: String) -> Result<(), String> {
+    if base64_data.len() > MAX_SAVE_BYTES.div_ceil(3) * 4 {
+        return Err("The edited image is too large to copy. Download it instead.".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(base64_data)
+            .map_err(|_| "Result encoding is invalid".to_string())?;
+        let (rgba, width, height) = png_to_rgba(&bytes)?;
+        app.clipboard()
+            .write_image(&tauri::image::Image::new_owned(rgba, width, height))
+            .map_err(|_| "Clipboard access failed. Download the edited image instead.".to_string())
+    })
+    .await
+    .map_err(|_| "Copying is unavailable".to_string())?
+}
+
 #[tauri::command]
 pub async fn result_save(
     app: tauri::AppHandle,
@@ -3509,6 +3565,67 @@ pub fn show_quick_controls(app: &tauri::AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn png_of(color: png::ColorType, width: u32, height: u32, data: &[u8]) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        let mut encoder = png::Encoder::new(&mut bytes, width, height);
+        encoder.set_color(color);
+        encoder.set_depth(png::BitDepth::Eight);
+        if color == png::ColorType::Indexed {
+            encoder.set_palette(vec![9, 8, 7, 6, 5, 4]);
+        }
+        encoder
+            .write_header()
+            .unwrap()
+            .write_image_data(data)
+            .unwrap();
+        bytes
+    }
+
+    #[test]
+    fn a_copied_png_becomes_rgba_whatever_its_colour_type() {
+        use png::ColorType::*;
+        for (color, data, rgba) in [
+            (Rgba, vec![1, 2, 3, 4, 5, 6, 7, 8], [1, 2, 3, 4, 5, 6, 7, 8]),
+            (Rgb, vec![1, 2, 3, 5, 6, 7], [1, 2, 3, 255, 5, 6, 7, 255]),
+            (Grayscale, vec![1, 2], [1, 1, 1, 255, 2, 2, 2, 255]),
+            (GrayscaleAlpha, vec![1, 9, 2, 8], [1, 1, 1, 9, 2, 2, 2, 8]),
+            (Indexed, vec![1, 0], [6, 5, 4, 255, 9, 8, 7, 255]),
+        ] {
+            assert_eq!(
+                png_to_rgba(&png_of(color, 2, 1, &data)),
+                Ok((rgba.to_vec(), 2, 1)),
+                "{color:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_copied_png_that_is_broken_or_too_large_is_refused_in_plain_words() {
+        for bytes in [
+            &b""[..],
+            b"not a png",
+            &png_of(png::ColorType::Rgb, 2, 1, &[0; 6])[..40],
+        ] {
+            assert_eq!(
+                png_to_rgba(bytes),
+                Err("The image could not be read. Download it instead.".into())
+            );
+        }
+        // Only the header is written: the size is refused before a pixel is decoded.
+        let mut huge = Vec::new();
+        drop(
+            png::Encoder::new(&mut huge, 4001, 4000)
+                .write_header()
+                .unwrap(),
+        );
+        // read_info reads up to the first pixels, so the header is followed by an empty IDAT.
+        huge.truncate(33);
+        huge.extend_from_slice(&[0, 0, 0, 0, b'I', b'D', b'A', b'T', 0x35, 0xaf, 0x06, 0x1e]);
+        assert!(png_to_rgba(&huge)
+            .unwrap_err()
+            .contains("16 million pixels"));
+    }
 
     fn ids(rows: &[QuickAccessRow]) -> Vec<&'static str> {
         rows.iter()
