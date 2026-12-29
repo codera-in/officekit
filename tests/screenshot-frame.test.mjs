@@ -165,8 +165,26 @@ test('opening the Frame tool follows the last choice, not what undo and redo pas
   f.context.officekitOpenScreenshotFrame();
   assert.ok(f.state.frame);
   f.context.officekitRestoreScreenshotFrame(null);
+  // Undone, then a padding click: the last preset comes back with that padding, and stays the remembered one.
+  const preset = JSON.parse(f.store['officekit.screenshot.frame']).preset;
+  assert.notEqual(preset, 'none');
   f.buttons.find(button => button.dataset.framePadding === 'L').fire('click');
-  assert.equal(f.state.frame, null, 'padding alone does not bring a frame back');
+  assert.equal(f.state.frame.preset, preset);
+  assert.equal(f.state.frame.padding, 'L');
+  assert.equal(JSON.parse(f.store['officekit.screenshot.frame']).preset, preset);
+  // After None was chosen, padding alone does not bring a frame back.
+  f.swatch('none').fire('click');
+  f.buttons.find(button => button.dataset.framePadding === 'S').fire('click');
+  assert.equal(f.state.frame, null);
+  // A new image starts from the last choice, whatever undo and redo showed on the one before.
+  const g = frameEditor();
+  g.swatch('sunset').fire('click');
+  const before = g.state.frame;
+  g.buttons.find(button => button.dataset.framePadding === 'L').fire('click');
+  g.context.officekitRestoreScreenshotFrame(before); // Undo
+  assert.equal(g.buttons.find(button => button.dataset.framePadding === 'L').getAttribute('aria-pressed'), 'false');
+  g.context.officekitResetScreenshotFrame();
+  assert.equal(g.buttons.find(button => button.dataset.framePadding === 'L').getAttribute('aria-pressed'), 'true');
 });
 
 test('a frame change makes an earlier saved file out of date and leaves the marks alone', () => {

@@ -974,6 +974,8 @@
   // while its image was still being drawn: then its message and selection are out of date, and the callers skip them.
   async function commit(next, selectedIndex = -1) {
     const state = officekitScreenshot, moves = state.historyMoves;
+    let applied = false;
+    const overtaken = () => applied && (state.operations !== next || state.historyMoves !== moves);
     try {
       if (next.length) officekitValidateScreenshotOperations(next, state.bitmap.width, state.bitmap.height);
       if (new TextEncoder().encode(JSON.stringify(next)).length > 32768) throw new Error('Annotations exceed the 32 KB limit. Remove an annotation or shorten a path.');
@@ -981,6 +983,7 @@
       state.undo.push(state.operations);
       state.redo = [];
       state.operations = next;
+      applied = true;
       state.lastExport = null;
       if (state.exportUrl) { URL.revokeObjectURL(state.exportUrl); state.exportUrl = null; }
       const download = element('screenshot-download-link');
@@ -988,8 +991,9 @@
       select(selectedIndex);
       await officekitRenderScreenshotPreview();
       refreshSelection();
-      return state.operations === next && state.historyMoves === moves ? true : null;
+      return overtaken() ? null : true;
     } catch (error) {
+      if (overtaken()) return null;
       officekitScreenshotStatus(error?.message || 'That annotation could not be changed.');
       return false;
     }

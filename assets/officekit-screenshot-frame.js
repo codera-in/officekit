@@ -181,7 +181,8 @@
   function choose(patch) {
     const editor = editorState();
     if (!editor?.bitmap) return;
-    settings = clean({ ...settings, ...patch });
+    // With no frame on the image (it was undone), a change of padding, corners or shadow starts from the last preset chosen.
+    settings = clean({ ...settings, ...(editor.frame ? {} : { preset: kept.preset }), ...patch });
     kept = settings;
     remember(settings);
     const before = editor.frame ?? null, frame = settings.preset === 'none' ? null : { ...settings };

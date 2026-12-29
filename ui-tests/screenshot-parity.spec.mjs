@@ -433,13 +433,13 @@ test('Undo and Redo say so, and cover the frame as well as the marks, in the ord
   await expect(redo).toBeDisabled();
 });
 
-test('Undo while the mark is still being drawn: its late picture does not say "Pixelate added." again', async ({ page }) => {
+for (const [mark, key, chosen, answer] of [['Pixelate', 'x', 'pixelate', 200], ['Pixelate whose picture fails', 'x', 'pixelate', 500], ['Highlight', 'h', 'highlight', 200]]) test(`Undo while the mark is still being drawn: nothing is said or chosen when its picture comes late · ${mark}`, async ({ page }) => {
   await start(page);
   await openImage(page);
   let release;
   const held = new Promise(resolve => { release = resolve; });
-  await page.route('**/api/screenshot/edit', async route => { await held; await route.fallback(); });
-  await page.keyboard.press('x');
+  await page.route('**/api/screenshot/edit', async route => { await held; if (answer === 200) await route.fallback(); else await route.fulfill({ status: answer, json: { detail: 'late failure' } }); });
+  await page.keyboard.press(key);
   const sent = page.waitForRequest('**/api/screenshot/edit'), answered = page.waitForResponse('**/api/screenshot/edit');
   await drag(page, 10, 10, 60, 40);
   await sent;
@@ -450,7 +450,8 @@ test('Undo while the mark is still being drawn: its late picture does not say "P
   await answered;
   await expect(page.locator('#screenshot-undo-button')).toBeDisabled();
   await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 300)));
-  expect((await page.evaluate(() => window.__said)).filter(text => /added/.test(text))).toEqual([]);
+  expect((await page.evaluate(() => window.__said)).filter(text => text !== 'Undone.')).toEqual([]);
+  expect(await tool(page)).toBe(chosen);
 });
 
 test('with Copy text on, Esc closes only the sheet, and no key reaches the image behind it', async ({ page }) => {

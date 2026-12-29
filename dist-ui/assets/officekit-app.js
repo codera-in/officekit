@@ -27941,6 +27941,8 @@ Object.assign(globalThis,{officekitScreenshotStatus,officekitScreenshotSetTool,o
   // while its image was still being drawn: then its message and selection are out of date, and the callers skip them.
   async function commit(next, selectedIndex = -1) {
     const state = officekitScreenshot, moves = state.historyMoves;
+    let applied = false;
+    const overtaken = () => applied && (state.operations !== next || state.historyMoves !== moves);
     try {
       if (next.length) officekitValidateScreenshotOperations(next, state.bitmap.width, state.bitmap.height);
       if (new TextEncoder().encode(JSON.stringify(next)).length > 32768) throw new Error('Annotations exceed the 32 KB limit. Remove an annotation or shorten a path.');
@@ -27948,6 +27950,7 @@ Object.assign(globalThis,{officekitScreenshotStatus,officekitScreenshotSetTool,o
       state.undo.push(state.operations);
       state.redo = [];
       state.operations = next;
+      applied = true;
       state.lastExport = null;
       if (state.exportUrl) { URL.revokeObjectURL(state.exportUrl); state.exportUrl = null; }
       const download = element('screenshot-download-link');
@@ -27955,8 +27958,9 @@ Object.assign(globalThis,{officekitScreenshotStatus,officekitScreenshotSetTool,o
       select(selectedIndex);
       await officekitRenderScreenshotPreview();
       refreshSelection();
-      return state.operations === next && state.historyMoves === moves ? true : null;
+      return overtaken() ? null : true;
     } catch (error) {
+      if (overtaken()) return null;
       officekitScreenshotStatus(error?.message || 'That annotation could not be changed.');
       return false;
     }
@@ -28853,9 +28857,7 @@ Object.assign(globalThis,{officekitScreenshotStatus,officekitScreenshotSetTool,o
       editor.operations = [];
       editor.lastExport = null;
       deactivate();
-      const moves = editor.historyMoves;
       await root.officekitRenderScreenshotPreview?.();
-      if (editor.original !== file || editor.historyMoves !== moves) return; // undone while it was being drawn
       root.officekitScreenshotStatus?.('Background removed · Undo brings it back');
     } catch (error) {
       if (token === state.token) say(typeof error === 'string' ? error : (error?.message || 'The background could not be removed. Your image is unchanged.'), 6000);
@@ -29124,7 +29126,8 @@ Object.assign(globalThis,{officekitScreenshotStatus,officekitScreenshotSetTool,o
   function choose(patch) {
     const editor = editorState();
     if (!editor?.bitmap) return;
-    settings = clean({ ...settings, ...patch });
+    // With no frame on the image (it was undone), a change of padding, corners or shadow starts from the last preset chosen.
+    settings = clean({ ...settings, ...(editor.frame ? {} : { preset: kept.preset }), ...patch });
     kept = settings;
     remember(settings);
     const before = editor.frame ?? null, frame = settings.preset === 'none' ? null : { ...settings };

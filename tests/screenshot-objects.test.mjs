@@ -139,7 +139,7 @@ test('a slider, checkbox or colour well that keeps focus does not take the edito
 test('an edit undone while its image is still being drawn says nothing afterwards and puts no crop back', async () => {
   const e = editor(), said = [], held = [];
   e.context.officekitScreenshotStatus = text => said.push(text);
-  e.context.officekitRenderScreenshotPreview = () => new Promise(resolve => held.push(resolve));
+  e.context.officekitRenderScreenshotPreview = () => new Promise((resolve, reject) => { held.push(resolve); held.reject = reject; });
   const undo = () => { e.state.operations = e.state.undo.pop(); e.state.historyMoves = (e.state.historyMoves || 0) + 1; said.push('Undone.'); };
   await e.pointer('pointerdown', 15, 15); await e.pointer('pointerup', 15, 15);
   const removed = e.key({ key: 'Delete' });
@@ -151,6 +151,19 @@ test('an edit undone while its image is still being drawn says nothing afterward
   assert.equal(await cropped, false);
   assert.equal(e.state.crop, null);
   assert.deepEqual(said, ['Undone.', 'Undone.']);
+  // Its image fails to draw after it was undone: that error is about nothing on screen, so it is not said either.
+  e.state.crop = { x: 1, y: 1, width: 50, height: 50 };
+  const failed = e.context.officekitApplyScreenshotCrop();
+  undo(); held.reject(new Error('late failure'));
+  assert.equal(await failed, false);
+  assert.equal(e.state.crop, null);
+  assert.deepEqual(said, ['Undone.', 'Undone.', 'Undone.']);
+  // Undoing a frame step leaves the marks as they are, and still moves history on.
+  e.state.crop = { x: 1, y: 1, width: 50, height: 50 };
+  const framed = e.context.officekitApplyScreenshotCrop();
+  e.state.historyMoves += 1; held.pop()();
+  assert.equal(await framed, false);
+  assert.equal(said.length, 3);
   // Left alone, the same edit does say so.
   e.state.crop = { x: 1, y: 1, width: 50, height: 50 };
   const kept = e.context.officekitApplyScreenshotCrop();

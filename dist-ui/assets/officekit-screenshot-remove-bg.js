@@ -224,9 +224,7 @@
       editor.operations = [];
       editor.lastExport = null;
       deactivate();
-      const moves = editor.historyMoves;
       await root.officekitRenderScreenshotPreview?.();
-      if (editor.original !== file || editor.historyMoves !== moves) return; // undone while it was being drawn
       root.officekitScreenshotStatus?.('Background removed · Undo brings it back');
     } catch (error) {
       if (token === state.token) say(typeof error === 'string' ? error : (error?.message || 'The background could not be removed. Your image is unchanged.'), 6000);

@@ -187,6 +187,27 @@ test('Remove background finds the subjects at once; a click keeps or drops one, 
   await expect(hint(page)).toHaveText('2 subjects found, 2 kept · click a subject to keep or drop it');
 });
 
+test('⇧R starts Remove background while a slider keeps the focus, but not from a text field or behind the shortcuts sheet, where Esc closes only the sheet', async ({ page }) => {
+  await start(page, { natives: vision() });
+  await openBig(page, 'subject.png');
+  const button = page.locator('#screenshot-tool-remove-bg'), sheet = page.locator('#screenshot-shortcuts');
+  await expect(button).toBeEnabled();
+  const focus = type => page.evaluate(kind => { document.querySelector('#rbg-key-probe')?.remove(); const input = Object.assign(document.createElement('input'), { type: kind, id: 'rbg-key-probe' }); document.querySelector('#tab-screenshot').append(input); input.focus(); }, type);
+  await focus('text');
+  await page.keyboard.press('Shift+R');
+  await expect(button).toHaveAttribute('aria-pressed', 'false');
+  await focus('range');
+  await page.keyboard.press('Shift+R');
+  await expect(button).toHaveAttribute('aria-pressed', 'true');
+  await expect(hint(page)).toContainText('2 subjects found');
+  await page.keyboard.press('?');
+  await expect(sheet).toBeVisible();
+  await page.keyboard.press('Shift+R');
+  await page.keyboard.press('Escape');
+  await expect(sheet).toBeHidden();
+  await expect(button).toHaveAttribute('aria-pressed', 'true');
+});
+
 test('Remove background replaces the picture as one step that Undo and Redo cross; the kept subject and White are what the Mac is asked for', async ({ page }) => {
   await start(page, { natives: vision() });
   await openBig(page, 'subject.png');
