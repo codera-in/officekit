@@ -1416,7 +1416,8 @@ fn record_front_app(front: i32, own: i32, fresh: bool) {
 const PRESS_KEEPS_APP: Duration = Duration::from_secs(5);
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn record_on_appearance(front: i32, own: i32, pressed_recently: bool) {
-    record_front_app(front, own, !pressed_recently);
+    // Only a read that saw OfficeKit in front keeps the app; a failed read (front 0) always records none.
+    record_front_app(front, own, !pressed_recently || front <= 0);
 }
 #[cfg(all(target_os = "macos", not(test)))]
 fn read_front_app() -> (i32, i32) {
@@ -3949,6 +3950,13 @@ mod tests {
             previous_app_for_return(),
             SAFARI,
             "Coach me keeps the call app"
+        );
+        // The read fails right after a press: no stale app, even inside the 5 s.
+        record_on_appearance(0, 0, true);
+        assert_eq!(
+            previous_app_for_return(),
+            0,
+            "a failed read after a press records none"
         );
         // Opened on its own while the person works in OfficeKit, it still records none.
         record_on_appearance(OWN, OWN, false);
