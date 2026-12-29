@@ -2300,10 +2300,20 @@
    "note": "Phase F: 1.0.190's preference: Light or Dark kept in localStorage officekit.theme, Follow macOS removes it and tracks the system (ui/wire/settings.js setTheme)."
   },
   {
+   "id": "setting.general.temperature",
+   "kind": "setting",
+   "name": "Temperature",
+   "prod_source": "assets/officekit-settings-index.js:32",
+   "new_home": "settings:general#Temperature",
+   "phase": "F",
+   "status": "real",
+   "note": "Added 2026-12-29 (review/temperature-unit): °C, °F or Follow macOS, saved by the shell (app_settings.rs), the unit the Weather widget and Home show (ui/wire/settings.js)."
+  },
+  {
    "id": "setting.general.glass",
    "kind": "setting",
    "name": "Glass",
-   "prod_source": "assets/officekit-settings-index.js:32",
+   "prod_source": "assets/officekit-settings-index.js:33",
    "new_home": "settings:general#Glass",
    "phase": "F",
    "status": "real",

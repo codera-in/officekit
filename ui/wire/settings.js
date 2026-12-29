@@ -539,7 +539,8 @@ if(OfficeKitData.source==='real'){
       // Off by default: the Home opening stays one colour until the person picks Weather (officekit.home.weather).
       if(k==='seg'&&l==='Home background') return R.seg(r,[['off','Off'],['weather','Weather']],homeWeatherOn()?1:0,'gen.home_weather');
       // Saved by the shell, which also gives the Weather widget its unit, so the widget and Home always agree.
-      if(k==='seg'&&l==='Temperature'){ const u=TEMPS.findIndex(([v])=>v===(SR.saved&&SR.saved.temperature)); return u<0?'':R.seg(r,TEMPS,u,'gen.temperature'); }
+      // Hidden on a locked Mac, also when it was read before the Mac was deactivated (SR.saved keeps the old reading).
+      if(k==='seg'&&l==='Temperature'){ const u=locked?-1:TEMPS.findIndex(([v])=>v===(SR.saved&&SR.saved.temperature)); return u<0?'':R.seg(r,TEMPS,u,'gen.temperature'); }
       if(k==='seg'&&l==='Theme'){ const pref=themePref(); return srow0(['seg',l,r[2],THEMES.map(([v,n])=>[n,`data-ht="${v==='system'?'auto':v}"`]),Math.max(0,THEMES.findIndex(t=>t[0]===pref))]); }
       // Glass shows only where the shell keeps a level (macOS), as in 1.0.190.
       // The window itself may not be at the saved level (macOS reducing transparency, or no glass): the row says so.
@@ -723,7 +724,11 @@ if(OfficeKitData.source==='real'){
     if(key==='gen.finder'){ try{ await f('finder_open_in_set',{enabled:!SR.finder}); say(sec,''); }catch(e){ say(sec,errText(e,'That change could not be saved.'),true); } SR.finder=await call('finder_open_in_status'); redraw(sec); return; }
     if(key==='gen.crash'){ SR.crashErr=''; try{ await f('crash_restart_set',{enabled:!SR.crash}); }catch(e){ SR.crashErr=errText(e,'Could not change this. Nothing was changed.'); } SR.crash=await call('crash_restart_status'); redraw(sec); return; }
     if(key==='gen.home_weather'){ try{ localStorage.setItem('officekit.home.weather',el.dataset.sv==='weather'?'on':'off'); }catch(_){} redraw(sec); return; }
-    if(key==='gen.temperature'){ const v=el.dataset.sv; if(!SR.saved||SR.saved.temperature===v||!TEMPS.some(([t])=>t===v)) return; const saved=await SU.saveSettings({temperature:v});
+    // One save at a time; a choice made while one is saving is kept and saved after it, so the last click wins.
+    if(key==='gen.temperature'){ const v=el.dataset.sv; if(!SR.saved||!unlocked()||!TEMPS.some(([t])=>t===v)) return; SR.tempWant=v; if(SR.tempSaving) return;
+      SR.tempSaving=true; let saved=SR.saved;
+      try{ while(saved&&typeof saved==='object'&&SR.tempWant&&SR.saved.temperature!==SR.tempWant){ saved=await SU.saveSettings({temperature:SR.tempWant}); if(saved&&typeof saved==='object') SR.saved=saved; } }
+      finally{ SR.tempSaving=false; SR.tempWant=null; }
       // Home shows the new unit when it is next opened: coming back to Home always asks for a fresh reading (look.js show()).
       if(saved&&typeof saved==='object'){ SR.saved=saved; say(sec,''); } else say(sec,'The temperature unit could not be changed. Try again.',true); redraw(sec); return; }
     if(key==='gen.glass'){ const v=el.dataset.sv; if(!SR.saved||SR.saved.glass===v) return; const saved=await SU.saveSettings({glass:v});

@@ -12,7 +12,7 @@ const ALL = { ...NATIVE,
   global_desktop_status: { available: true, registrationFailures: [], settings: { enabled: true, openAtLogin: true, snippetsEnabled: true, launcherEnabled: true, launcherShowApps: true, launcherShowTools: true, launcherShowSnippets: true,
     quickCalculator: true, quickUuid: true, quickPassword: true, quickPasswordLength: 20, quickPasswordSymbols: '!', launcherFilters: {}, windowsEnabled: true, edgeDrag: false, windowGap: 8, windowSkipApps: [], shortcuts: {} } },
   capture_bar_settings: { version: 1, enabled: true, sources: { shortcut: true, folder: true, clipboard: true }, autoAction: { kind: 'none' }, closeAfterSeconds: 60, keepOriginalsDays: 30, corner: 'top-left', trimCopiedText: true, privacy: { maskStyle: 'blur', maskFaces: false, maskBarcodes: false, maskNew: false } },
-  quick_controls_status: { desktops: true }, app_settings_status: { setupDone: true, glass: 'clear' }, finder_open_in_status: true, crash_restart_status: false,
+  quick_controls_status: { desktops: true }, app_settings_status: { setupDone: true, glass: 'clear', temperature: 'auto' }, finder_open_in_status: true, crash_restart_status: false,
   storage_settings_get: {}, agent_helper_status: { available: true, path: '/x' }, agent_settings_read: { settings: { version: 1 }, defaults: { allowed_dirs: ['/d'], output_dir: '/o' } },
   agent_skill_status: { targets: [{ id: 'codex', label: 'Codex', path: '/s', present: true, state: 'not-installed' }] },
   ergonomics_get_state: { settings: { version: 1, corner: 'top-left', reducedMotion: false, quietHours: { enabled: true, startMinutes: 1320, endMinutes: 480 }, breaks: { enabled: true, intervalMinutes: 45, durationSeconds: 120, snoozeMinutes: 5 },
@@ -32,6 +32,11 @@ test('⌘K ranks settings by 1.0.190\'s list and opens Settings at the row', asy
   await page.keyboard.press('Meta+k');
   await page.locator('#pin').fill('raycast');
   await expect(page.locator('#presults')).toContainText('Launcher');
+  // CodeRabbit on #130: the Temperature choice is found by its units, not only by its name (the next test opens its row).
+  for (const word of ['fahrenheit', 'celsius']) {
+    await page.locator('#pin').fill(word);
+    await expect(page.locator('#presults .res').filter({ hasText: 'Settings › General' }).first()).toContainText('Temperature');
+  }
 });
 
 test('every entry in the list opens its pane from the launcher, and the row is found', async ({ page }) => {

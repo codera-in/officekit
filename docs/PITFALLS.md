@@ -23,6 +23,15 @@
 - Linear: <issue id — ticket updated with root cause + prevention>
 -->
 
+### P-293 — A new setting row was missed by search, kept after deactivation, and dropped a quick second click
+- Date: 2026-12-29 · Feature: temperature-unit · Caught in: CodeRabbit on PR #130 (after the board signed off)
+- Missed by: se-senior-engineer, se-review board · Caught by: CodeRabbit (3 × Minor)
+- What happened: Settings › General › Temperature was not in `assets/officekit-settings-index.js`, so ⌘K and the launcher could not find it. The row checked only `SR.saved`, which keeps the last reading after the Mac is deactivated, so it stayed and every click failed. A click made while a save was running was ignored, so the earlier choice won.
+- Root cause (retro): implementation. The row copied Glass, which has the same three gaps; the board compared it with Glass and took that as the standard.
+- Prevention: a new Settings row gets an index entry (the inventory test now fails without one), a `locked` check of its own, and serialised saves where the last click wins. Copying a neighbour copies its bugs too: check the neighbour against these three.
+- Test: `ui-tests/settings-general-real.spec.mjs` "Temperature keeps the last choice made while a save runs, and hides when the Mac is deactivated"; `ui-tests/settings-search-real.spec.mjs` (fahrenheit, celsius); `tests/app-parity-inventory.test.mjs`.
+- Linear: none (owner-reported, no ticket).
+
 ### P-292 — Two surfaces that must agree computed the same number in two languages
 - Date: 2026-12-29 · Feature: temperature-unit · Caught in: review round 1
 - Missed by: se-senior-engineer · Caught by: se-code-reviewer (CR-1, MAJOR), se-architect (ARCH-1), se-qa (QA-1, QA-2, MAJOR)
