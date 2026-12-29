@@ -1402,7 +1402,7 @@
       } else {
         if (Math.abs(end.x - gesture.start.x) >= 2 || Math.abs(end.y - gesture.start.y) >= 2) {
           const drawn = await officekitApplyScreenshotRegion(Math.min(gesture.start.x,end.x),Math.min(gesture.start.y,end.y),Math.max(1,Math.abs(end.x-gesture.start.x)),Math.max(1,Math.abs(end.y-gesture.start.y)));
-          if (drawn === null) return; // undone while it was being drawn
+          if (drawn === null) return; // undone while it was being drawn, or it could not be drawn
           if (SELECT_AFTER.includes(gesture.kind)) {
             officekitScreenshotSetTool('select');
           }

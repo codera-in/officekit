@@ -454,22 +454,30 @@ for (const [mark, key, chosen, answer] of [['Pixelate', 'x', 'pixelate', 200], [
   expect(await tool(page)).toBe(chosen);
 });
 
-test('a mark whose picture fails is still told when only a frame was undone meanwhile', async ({ page }) => {
-  await start(page);
+for (const undone of [true, false]) test(`a mark whose picture fails is told and comes off the image, when a frame was ${undone ? 'put on and undone' : 'put on'} meanwhile`, async ({ page }) => {
+  const { api } = await start(page);
   await openImage(page);
-  let release;
+  const undo = page.locator('#screenshot-undo-button'), size = page.locator('#screenshot-dimensions');
+  let release, failing = true;
   const held = new Promise(resolve => { release = resolve; });
-  await page.route('**/api/screenshot/edit', async route => { await held; await route.fulfill({ status: 500, json: { detail: 'late failure' } }); });
+  await page.route('**/api/screenshot/edit', async route => { if (!failing) return route.fallback(); await held; return route.fulfill({ status: 500, json: { detail: 'late failure' } }); });
   await page.keyboard.press('x');
   const sent = page.waitForRequest('**/api/screenshot/edit');
   await drag(page, 10, 10, 60, 40);
   await sent;
   await page.locator('#screenshot-tool-frame').click();
-  await page.keyboard.press('ControlOrMeta+z');
-  await expect(hint(page)).toHaveText('Undone.');
+  await expect(size).toContainText('framed');
+  if (undone) { await page.keyboard.press('ControlOrMeta+z'); await expect(hint(page)).toHaveText('Undone.'); }
   release();
-  await expect(hint(page)).not.toHaveText('Undone.');
-  await expect(hint(page)).not.toHaveText(/added/);
+  // The words of the failure: "Undone." goes away by itself, so its absence would prove nothing.
+  await expect(hint(page)).toHaveText(/late failure/);
+  if (!undone) { await expect(undo).toBeEnabled(); await undo.click(); await expect(size).not.toContainText('framed'); }
+  await expect(undo).toBeDisabled();
+  failing = false;
+  await page.keyboard.press('h');
+  await drag(page, 20, 20, 40, 30);
+  await expect(hint(page)).toHaveText('Highlight added.');
+  expect(kinds(api)).toEqual(['highlight']); // the failed mark is not sent again
 });
 
 test('with Copy text on, Esc closes only the sheet, and no key reaches the image behind it', async ({ page }) => {

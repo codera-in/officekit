@@ -7211,9 +7211,9 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                     operation.outer_width = style.outer_width;
                     if (operation.type === 'text') operation.font_size = style.font_size;
                 }
-                const next = [...officekitScreenshot.operations, operation];
+                const before = officekitScreenshot.operations, next = [...before, operation];
                 if (officekitScreenshot.undo.length >= 20) officekitScreenshot.undo.shift();
-                officekitScreenshot.undo.push(officekitScreenshot.operations);
+                officekitScreenshot.undo.push(before);
                 officekitScreenshot.redo = [];
                 const moves = officekitScreenshot.historyMoves, imageMoves = officekitScreenshot.imageMoves;
                 let applied = false;
@@ -7230,8 +7230,13 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                     officekitScreenshotStatus(`${officekitScreenshotToolName(operation.type)} added.`);
                 } catch (error) {
                     if (replaced()) return null;
-                    officekitScreenshot.undo.pop();
+                    // The mark comes off again, with its own undo step: a frame step may have been added after it.
+                    const undo = officekitScreenshot.undo, step = undo.lastIndexOf(before);
+                    if (step >= 0) undo.splice(step, 1);
+                    officekitScreenshot.operations = before;
+                    document.getElementById('screenshot-undo-button').disabled = !undo.length;
                     officekitScreenshotStatus(error?.message || 'That edit could not be applied.');
+                    return null;
                 }
         }
 

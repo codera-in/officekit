@@ -26766,9 +26766,9 @@ const document=new Proxy(globalThis.document,{get(doc,key){
                     operation.outer_width = style.outer_width;
                     if (operation.type === 'text') operation.font_size = style.font_size;
                 }
-                const next = [...officekitScreenshot.operations, operation];
+                const before = officekitScreenshot.operations, next = [...before, operation];
                 if (officekitScreenshot.undo.length >= 20) officekitScreenshot.undo.shift();
-                officekitScreenshot.undo.push(officekitScreenshot.operations);
+                officekitScreenshot.undo.push(before);
                 officekitScreenshot.redo = [];
                 const moves = officekitScreenshot.historyMoves, imageMoves = officekitScreenshot.imageMoves;
                 let applied = false;
@@ -26785,8 +26785,13 @@ const document=new Proxy(globalThis.document,{get(doc,key){
                     officekitScreenshotStatus(`${officekitScreenshotToolName(operation.type)} added.`);
                 } catch (error) {
                     if (replaced()) return null;
-                    officekitScreenshot.undo.pop();
+                    // The mark comes off again, with its own undo step: a frame step may have been added after it.
+                    const undo = officekitScreenshot.undo, step = undo.lastIndexOf(before);
+                    if (step >= 0) undo.splice(step, 1);
+                    officekitScreenshot.operations = before;
+                    document.getElementById('screenshot-undo-button').disabled = !undo.length;
                     officekitScreenshotStatus(error?.message || 'That edit could not be applied.');
+                    return null;
                 }
         }
 
@@ -28371,7 +28376,7 @@ Object.assign(globalThis,{officekitScreenshotStatus,officekitScreenshotSetTool,o
       } else {
         if (Math.abs(end.x - gesture.start.x) >= 2 || Math.abs(end.y - gesture.start.y) >= 2) {
           const drawn = await officekitApplyScreenshotRegion(Math.min(gesture.start.x,end.x),Math.min(gesture.start.y,end.y),Math.max(1,Math.abs(end.x-gesture.start.x)),Math.max(1,Math.abs(end.y-gesture.start.y)));
-          if (drawn === null) return; // undone while it was being drawn
+          if (drawn === null) return; // undone while it was being drawn, or it could not be drawn
           if (SELECT_AFTER.includes(gesture.kind)) {
             officekitScreenshotSetTool('select');
           }
