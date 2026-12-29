@@ -1,6 +1,6 @@
 # Screenshot editor: click-to-place stamps and gradient frames (HLD)
 
-Version: 1.2.0 · A frame change is one undo step, 2026-12-29. Earlier: 1.1.1 · 2026-12-12 · Review round 1: placed stamps move and resize from their centre and size; the frame preview clears the canvas panel; the work-limit message; follow-up noted for the preview room. Earlier: 1.1.0 · Adds Auto crop (approved mock `screenshot-auto-crop`, SF-10 … SF-12) and the shared current-image helper. Earlier: 1.0.0 · Approved mock `screenshot-frames-stamps` (removed after approval); acceptance SF-1 … SF-9 in `docs/PRD.md` → Screenshot frames and click-to-place stamps acceptance; decision record in `docs/ARCHITECTURE.md` (2026-12-12).
+Version: 1.2.1 · A padding, corners or shadow click after an undone frame brings the last preset back, 2026-12-29. Earlier: 1.2.0 · A frame change is one undo step, 2026-12-29. Earlier: 1.1.1 · 2026-12-12 · Review round 1: placed stamps move and resize from their centre and size; the frame preview clears the canvas panel; the work-limit message; follow-up noted for the preview room. Earlier: 1.1.0 · Adds Auto crop (approved mock `screenshot-auto-crop`, SF-10 … SF-12) and the shared current-image helper. Earlier: 1.0.0 · Approved mock `screenshot-frames-stamps` (removed after approval); acceptance SF-1 … SF-9 in `docs/PRD.md` → Screenshot frames and click-to-place stamps acceptance; decision record in `docs/ARCHITECTURE.md` (2026-12-12).
 
 ## 1. Problem and scope
 

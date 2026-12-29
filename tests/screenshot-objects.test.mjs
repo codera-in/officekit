@@ -170,6 +170,12 @@ test('an edit undone while its image is still being drawn says nothing afterward
   held.pop()();
   assert.equal(await kept, true);
   assert.match(said.at(-1), /^Crop applied/);
+  // And its failure is told when nobody undid it.
+  e.state.crop = { x: 1, y: 1, width: 50, height: 50 };
+  const refused = e.context.officekitApplyScreenshotCrop();
+  held.reject(new Error('The picture could not be drawn.'));
+  assert.equal(await refused, false);
+  assert.equal(said.at(-1), 'The picture could not be drawn.');
 });
 
 test('select, drag, nudge and delete preserve undo history; input keys never mutate annotations', async () => {

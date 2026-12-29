@@ -1,5 +1,6 @@
 # Version history
 
+| 2026-12-29 | docs/hld/screenshot-frames-stamps.md | 1.2.0 → 1.2.1 | A padding, corners or shadow click after an undone frame brings the last preset back (review round 2). |
 | 2026-12-29 | API-CONTRACT.md | 1.142.0 → 1.143.0 | Native command `result_copy_image` copies an encoded PNG; the clipboard write permission is gone (P-296). |
 | 2026-12-29 | docs/hld/screenshot-frames-stamps.md | 1.1.1 → 1.2.0 | A frame change is one undo step: the history entry and the restore path. |
 | 2026-12-29 | docs/TOOL-GUIDE.md | 1.199.166 → 1.199.167 | Image copy goes through `result_copy_image`. |

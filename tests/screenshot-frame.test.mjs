@@ -176,6 +176,14 @@ test('opening the Frame tool follows the last choice, not what undo and redo pas
   f.swatch('none').fire('click');
   f.buttons.find(button => button.dataset.framePadding === 'S').fire('click');
   assert.equal(f.state.frame, null);
+  // With a frame on the image, padding changes that frame: Ocean, Sunset, Undo, Padding stays on Ocean.
+  const h = frameEditor();
+  h.swatch('ocean').fire('click');
+  const ocean = h.state.frame;
+  h.swatch('sunset').fire('click');
+  h.context.officekitRestoreScreenshotFrame(ocean);
+  h.buttons.find(button => button.dataset.framePadding === 'L').fire('click');
+  assert.equal(h.state.frame.preset, 'ocean');
   // A new image starts from the last choice, whatever undo and redo showed on the one before.
   const g = frameEditor();
   g.swatch('sunset').fire('click');
