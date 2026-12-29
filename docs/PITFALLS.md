@@ -23,6 +23,15 @@
 - Linear: <issue id — ticket updated with root cause + prevention>
 -->
 
+### P-294 — The app to return to was used up by the first press on a reminder
+- Date: 2026-12-29 · Feature: break-upnext-pill · Caught in: owner report ("when I'm trying to close it, it opens the app")
+- Missed by: earlier fixes, which only stopped macOS reopen events from showing the main window · Caught by: owner
+- What happened: a press on a reminder activates OfficeKit, so the reminder hands the person back to the app they were in. `return_to_previous_app` cleared the remembered app (`swap(0)`), so only the first press worked: Start break returned, but ✕ or Done later in the same reminder had nothing to return to and left OfficeKit's window in front.
+- Root cause (retro): implementation. "Return once" assumed one press per reminder; a break takes two or three. The earlier fixes guarded the reopen path and were never checked against a second press.
+- Prevention: the remembered app is kept and refreshed every tick while a reminder is on screen; each press returns to it. The warning before a break is now a pill that covers nothing.
+- Test: `src-tauri/src/ergonomics.rs` `every_press_on_a_reminder_returns_to_the_app_in_use_not_only_the_first`; `ui-tests/ergonomics.spec.mjs` "the warning before a break is a small pill…".
+- Linear: none (owner-reported, no ticket).
+
 ### P-293 — A new setting row was missed by search, kept after deactivation, and dropped a quick second click
 - Date: 2026-12-29 · Feature: temperature-unit · Caught in: CodeRabbit on PR #130 (after the board signed off)
 - Missed by: se-senior-engineer, se-review board · Caught by: CodeRabbit (3 × Minor)

@@ -881,6 +881,10 @@ const COMPANION_WIDTH: f64 = 380.0;
 const COMPANION_HEIGHT: f64 = 240.0;
 /// The side presentation's column, in logical pixels.
 const SIDE_WIDTH: f64 = 380.0;
+/// The upcoming-break pill's window, in logical pixels: wide enough for "Stretch break in 10:00" and ✕ with room to
+/// spare, the pill centred in it. Only the pill takes clicks (it reports its own box as the hit area).
+const PILL_WINDOW_WIDTH: f64 = 320.0;
+const PILL_WINDOW_HEIGHT: f64 = 52.0;
 /// The window box last applied to the companion (x, y, width, height in physical pixels).
 static COMPANION_BOX: std::sync::Mutex<Option<(i32, i32, u32, u32)>> = std::sync::Mutex::new(None);
 /// The corner the card was last placed under; saved positions are only written and used for it.
@@ -1266,6 +1270,18 @@ fn view<R: TauriRuntime>(app: &AppHandle<R>, s: &Snapshot) -> Result<(), String>
         let target: (i32, i32, u32, u32) = match style {
             // Full screen covers the whole display, menu bar included.
             "full" => (origin.x, origin.y, full.width, full.height),
+            // The upcoming-break pill sits just under the menu bar, centred (approved mock
+            // break-fullscreen-countdown, 2026-12-29).
+            "pill" => {
+                let width = (PILL_WINDOW_WIDTH * scale).round() as u32;
+                let height = (PILL_WINDOW_HEIGHT * scale).round() as u32;
+                (
+                    a.position.x + (a.size.width.saturating_sub(width) / 2) as i32,
+                    a.position.y,
+                    width,
+                    height,
+                )
+            }
             // Side is a full-height column on the right edge.
             "side" => {
                 let width = (SIDE_WIDTH * scale).round() as u32;
@@ -1334,6 +1350,8 @@ fn view<R: TauriRuntime>(app: &AppHandle<R>, s: &Snapshot) -> Result<(), String>
         .map_err(|_| "Cannot read companion window state")?
     {
         show_without_activation(app, &w)?;
+    } else {
+        note_front_app_while_shown(app);
     }
     Ok(())
 }
@@ -1395,10 +1413,22 @@ pub(crate) fn remember_frontmost_app() {
 }
 #[cfg(any(not(target_os = "macos"), test))]
 pub(crate) fn remember_frontmost_app() {}
+/// The app to bring back after a press. It is kept, not used up: a reminder takes more than one press (Start
+/// break, then ✕ or Done when the countdown ends), and each press activates OfficeKit. When the first press cleared
+/// it, the second had nothing to return to and left OfficeKit's window in front (owner report 2026-12-29).
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn previous_app_for_return() -> i32 {
+    PREVIOUS_FRONT_PID.load(Ordering::SeqCst)
+}
+/// While a reminder is on screen, the app in front is noted every tick (OfficeKit itself never is), so a press
+/// returns to the app the person is using now, not the one they used when the reminder appeared.
+fn note_front_app_while_shown<R: TauriRuntime>(app: &AppHandle<R>) {
+    let _ = app.run_on_main_thread(remember_frontmost_app);
+}
 /// Brings back the app recorded when the reminder appeared, if it is still running.
 #[cfg(all(target_os = "macos", not(test)))]
 pub(crate) fn return_to_previous_app<R: TauriRuntime>(app: &AppHandle<R>) {
-    let pid = PREVIOUS_FRONT_PID.swap(0, Ordering::SeqCst);
+    let pid = previous_app_for_return();
     if pid <= 0 {
         return;
     }
@@ -1486,18 +1516,30 @@ fn with_calendar(snapshot: Snapshot, calendar: &CalendarCore, wall: u64, minute:
         ..snapshot
     };
     snapshot = with_prompts(snapshot, calendar, wall, minute);
-    // Only the break reminders take the full screen or the side panel. A meeting or call prompt stays a corner card,
-    // because it is about something happening now and is not a break.
-    let wellness = !matches!(
-        snapshot.prompt.as_ref().map(|prompt| prompt.kind.as_str()),
-        Some("meeting") | Some("call")
+    snapshot.presentation = prompt_presentation(
+        snapshot.prompt.as_ref(),
+        &snapshot.settings,
+        mic_busy,
+        mic_unknown,
     );
-    snapshot.presentation = if wellness {
-        wellness_presentation(&snapshot.settings, mic_busy, mic_unknown)
-    } else {
-        "corner"
-    };
     snapshot
+}
+
+/// How the current prompt is shown. Only the break reminders take the full screen or the side panel. A meeting or
+/// call prompt stays a corner card, because it is about something happening now and is not a break. The warning
+/// before a break (the teaser) is the small pill under the menu bar in every style, so nothing is covered while
+/// the person works (owner, 2026-12-29).
+fn prompt_presentation(
+    prompt: Option<&Prompt>,
+    settings: &Settings,
+    mic_busy: bool,
+    mic_unknown: bool,
+) -> &'static str {
+    match prompt {
+        Some(p) if matches!(p.kind.as_str(), "meeting" | "call") => "corner",
+        Some(p) if p.phase == "teaser" => "pill",
+        _ => wellness_presentation(settings, mic_busy, mic_unknown),
+    }
 }
 
 fn with_prompts(
@@ -3838,6 +3880,75 @@ mod tests {
         assert_eq!(wellness_presentation(&settings, false, true), "corner");
         assert_eq!(wellness_presentation(&settings, false, false), "full");
         assert_eq!(wellness_presentation(&settings, true, false), "corner");
+    }
+
+    #[test]
+    fn every_press_on_a_reminder_returns_to_the_app_in_use_not_only_the_first() {
+        // Start break, then ✕ during the countdown: both presses activate OfficeKit, so both must hand the
+        // person back to their app. The first press used to clear it, and the second left OfficeKit in front.
+        PREVIOUS_FRONT_PID.store(4242, Ordering::SeqCst);
+        assert_eq!(previous_app_for_return(), 4242, "first press");
+        assert_eq!(previous_app_for_return(), 4242, "second press");
+        PREVIOUS_FRONT_PID.store(0, Ordering::SeqCst);
+        let source = include_str!("ergonomics.rs");
+        let body = &source[source
+            .find("pub(crate) fn return_to_previous_app<R: TauriRuntime>(app: &AppHandle<R>) {")
+            .unwrap()..];
+        let body = &body[..body.find("\n}\n").unwrap()];
+        assert!(body.contains("let pid = previous_app_for_return();"));
+        assert!(
+            !body.contains(".swap("),
+            "the remembered app is not used up"
+        );
+        // While the reminder is on screen the app in front is noted each tick.
+        let view = &source[source.find("fn view<R: TauriRuntime>").unwrap()..];
+        let view = &view[..view.find("\n}\n").unwrap()];
+        assert!(view.contains("note_front_app_while_shown(app);"));
+    }
+
+    #[test]
+    fn the_warning_before_a_break_is_the_pill_in_every_style_and_the_break_keeps_its_style() {
+        let prompt = |kind: &str, phase: &str| Prompt {
+            id: format!("{phase}-{kind}"),
+            kind: kind.into(),
+            phase: phase.into(),
+            remaining_seconds: Some(100),
+            preview: false,
+            record_offer: false,
+            call_app: None,
+            deadline: 0,
+        };
+        let mut settings = Settings::default();
+        for style in ["full", "side", "corner"] {
+            settings.reminder_style = style.into();
+            for kind in KINDS {
+                // The teaser is the pill whatever the style or the microphone state.
+                for (busy, unknown) in [(false, false), (true, false), (false, true)] {
+                    assert_eq!(
+                        prompt_presentation(
+                            Some(&prompt(kind, "teaser")),
+                            &settings,
+                            busy,
+                            unknown
+                        ),
+                        "pill",
+                        "{style} {kind} teaser"
+                    );
+                }
+                // Once it is due, the reminder takes the chosen style, as before.
+                assert_eq!(
+                    prompt_presentation(Some(&prompt(kind, "ready")), &settings, false, false),
+                    style
+                );
+            }
+            // Meeting and call prompts stay the corner card.
+            for kind in ["meeting", "call"] {
+                assert_eq!(
+                    prompt_presentation(Some(&prompt(kind, "ready")), &settings, false, false),
+                    "corner"
+                );
+            }
+        }
     }
 
     #[test]

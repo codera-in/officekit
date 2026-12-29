@@ -155,6 +155,44 @@ test('a wellness teaser fades in over two minutes with only a fully visible clos
   expect(await page.locator('#ergonomics-companion').evaluate(el=>parseFloat(el.style.opacity))).toBe(1);
 });
 
+test('the warning before a break is a small pill with a countdown, only the pill takes clicks, and ✕ skips it',async({page})=>{
+  // The native window for the pill is 320 x 52 pt under the menu bar (PILL_WINDOW_WIDTH and PILL_WINDOW_HEIGHT).
+  await page.setViewportSize({width:320,height:52});
+  await mount(page,{companion:true,prompt:{id:'teaser-break',kind:'break',phase:'teaser',remainingSeconds:102,preview:false}});
+  await page.evaluate(()=>{window.testState.presentation='pill';document.dispatchEvent(new Event('visibilitychange'));});
+  const pill = page.locator('#companion-upnext');
+  await expect(pill).toBeVisible();
+  await expect(pill).toHaveText(/Stretch break\s+in\s+1:42/);
+  // Nothing of the card shows: no dim, no mascot, no card close button. The pill's ✕ is the only control
+  // (an icon close, not one of the three counted buttons).
+  await expect(page.locator('#ergonomics-companion')).toBeHidden();
+  await expect(page.locator('#companion-close')).toBeHidden();
+  await expect(page.locator('body button:visible')).toHaveCount(1);
+  // The pill fits its window, and it is the only click area (the rest of the window passes clicks through).
+  const box = await pill.boundingBox();
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.y).toBeGreaterThanOrEqual(0);
+  expect(box.x+box.width).toBeLessThanOrEqual(320);
+  expect(box.y+box.height).toBeLessThanOrEqual(52);
+  await expect.poll(()=>page.evaluate(()=>window.hitAreas.at(-1)?.rects?.length ?? 0)).toBe(1);
+  const rect = await page.evaluate(()=>window.hitAreas.at(-1).rects[0]);
+  for (const [key,value] of [['x',box.x],['y',box.y],['width',box.width],['height',box.height]]) expect(rect[key]).toBeCloseTo(value,0);
+  // It counts down with the native state, with the right name for each reminder.
+  for (const [kind,name,seconds,text] of [['eyes','Eye rest',9,'0:09'],['water','Water break',60,'1:00']]) {
+    await page.evaluate(({kind,seconds})=>{window.testState.prompt={id:`teaser-${kind}`,kind,phase:'teaser',remainingSeconds:seconds,preview:false};document.dispatchEvent(new Event('visibilitychange'));},{kind,seconds});
+    await expect(pill).toHaveText(new RegExp(`${name}\\s+in\\s+${text}`));
+  }
+  // ✕ skips this one: the same dismiss as the fading card's ✕, so the next comes at its normal interval.
+  await page.getByRole('button',{name:'Skip this reminder'}).click();
+  expect(await page.evaluate(()=>window.calls.at(-1))).toEqual({command:'ergonomics_reminder_action',args:{reminderId:'teaser-water',action:'dismiss'}});
+  await expect(pill).toBeHidden();
+  // When the reminder is due it takes its chosen style with its own buttons, and the pill is gone.
+  await page.setViewportSize({width:380,height:240});
+  await page.evaluate(()=>{window.testState.presentation='corner';window.testState.prompt={id:'water-real',kind:'water',phase:'ready',remainingSeconds:null,preview:false};document.dispatchEvent(new Event('visibilitychange'));});
+  await expect(page.locator('#companion-primary')).toBeVisible();
+  await expect(pill).toBeHidden();
+});
+
 test('a preview starts transparent and fades in, and reduced motion shows it at once',async({page})=>{
   await mount(page,{companion:true,prompt:{id:'preview-water',kind:'water',phase:'ready',remainingSeconds:null,preview:true}});
   await expect(page.locator('#companion-close')).toBeVisible();

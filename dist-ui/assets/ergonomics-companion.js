@@ -128,8 +128,11 @@
     } catch { if (generation === token) el('feedback').textContent = 'Animation unavailable. Your reminder controls still work.'; }
   }
   function buttons() {
-    for (const button of [...root.querySelectorAll('button'),el('close')]) button.disabled = busy;
+    for (const button of [...root.querySelectorAll('button'),el('close'),el('upnext-close')]) button.disabled = busy;
   }
+  // The warning before a break is a small pill under the menu bar in every style (owner, 2026-12-29).
+  const UPNEXT = {water:'Water break',break:'Stretch break',eyes:'Eye rest'};
+  const clockText = seconds => `${Math.floor(seconds/60)}:${String(seconds%60).padStart(2,'0')}`;
   // The close button sits outside the fading bubble, so it is placed over the bubble's top-right corner.
   function placeClose() {
     const bubble = root.querySelector('.ergonomics-bubble'), close = el('close');
@@ -145,9 +148,10 @@
   function reportHitAreas() {
     try {
       // Full screen: the dim takes every click, so the whole window is one area (the card's buttons are inside it).
+      // The pill: only the pill itself, so the rest of its window passes clicks through.
       const rects = root.dataset.style === 'full'
         ? global.OfficeKitHitTiles.fullScreen(global.innerWidth, global.innerHeight)
-        : [root.querySelector('.ergonomics-bubble'), el('close'), el('character')]
+        : (root.dataset.style === 'pill' ? [el('upnext')] : [root.querySelector('.ergonomics-bubble'), el('close'), el('character')])
         .filter(node => node && !node.hidden)
         .map(node => node.getBoundingClientRect())
         .filter(box => box.width > 0 && box.height > 0)
@@ -169,6 +173,18 @@
     // full, side or corner, after the microphone rule (the window's size and place follow the same value).
     root.dataset.style = next.presentation || 'corner';
     root.dataset.kind = prompt?.kind || '';
+    const pill = Boolean(prompt) && next.presentation === 'pill' && prompt.phase === 'teaser' && Boolean(UPNEXT[prompt.kind]);
+    // The ✕ is hidden with the pill, so nothing counts it as a control while the card is showing.
+    el('upnext').hidden = !pill; el('upnext-close').hidden = !pill;
+    if (pill) {
+      // Only the pill shows: the card, its mascot and its own close button wait for the reminder itself.
+      root.hidden = true; el('close').hidden = true; token++; image = null; global.cancelAnimationFrame(frameRequest); stopRoutine();
+      el('upnext').dataset.kind = prompt.kind;
+      el('upnext-name').textContent = UPNEXT[prompt.kind];
+      el('upnext-time').textContent = clockText(Math.max(0, prompt.remainingSeconds || 0));
+      buttons(); reportHitAreas();
+      return;
+    }
     if (!prompt || !definitions[prompt.kind]) { root.hidden = true; el('close').hidden = true; token++; image = null; global.cancelAnimationFrame(frameRequest); return; }
     const definition = definitions[prompt.kind];
     const meeting = prompt.kind === 'meeting';
@@ -265,6 +281,8 @@
   // anything else is dismissed so the next one comes at its normal interval.
   const closeAction = () => prompt.preview ? 'close-preview' : prompt.kind === 'meeting' ? 'done' : 'dismiss';
   el('close').addEventListener('click',()=>{ if (prompt) void action(closeAction()); });
+  // ✕ on the pill skips this reminder, as ✕ on the fading card did: the next one comes at its normal interval.
+  el('upnext-close').addEventListener('click',()=>{ if (prompt) void action('dismiss'); });
   el('replay').addEventListener('click',()=>{ if (prompt?.preview) previewFade(); play(); });
   reduced.addEventListener('change',()=>{if (prompt) play();});
   global.addEventListener('keydown',event=>{if (event.key === 'Escape' && prompt) void action(closeAction());});

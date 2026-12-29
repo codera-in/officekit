@@ -195,3 +195,13 @@ button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:poin
 .pcfb:empty{display:none}
 .companion-close{position:fixed;z-index:2;top:16px;right:16px;opacity:1;color:var(--ink-2)}
 .companion-close:hover{color:var(--ink)}
+/* The warning before a break (approved mock break-fullscreen-countdown, 2026-12-29): a small pill centred in its
+   320 x 52 pt window under the menu bar. Nothing else is drawn, and only the pill takes clicks. */
+.upnext{position:fixed;top:8px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:8px;height:34px;padding:0 6px 0 8px;border-radius:17px;background:var(--glass);-webkit-backdrop-filter:blur(24px);backdrop-filter:blur(24px);box-shadow:var(--shadow-pop);color:var(--ink);font-size:13px;white-space:nowrap}
+.upnext-dot{width:20px;height:20px;flex:none;border-radius:50%;display:grid;place-items:center;background:color-mix(in oklch,#38c28f 18%,transparent)}
+.upnext-dot::after{content:"";width:11px;height:11px;border-radius:50%;background:#38c28f}
+.upnext[data-kind=water] .upnext-dot{background:color-mix(in oklch,#2e9cdb 16%,transparent)}
+.upnext[data-kind=water] .upnext-dot::after{background:#2e9cdb}
+.upnext b{font-weight:600}
+.upnext time{font-variant-numeric:tabular-nums;color:var(--ink-2)}
+.upnext .pox{width:20px;height:20px;color:var(--ink-2)}

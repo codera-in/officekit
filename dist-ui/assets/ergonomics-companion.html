@@ -49,6 +49,13 @@
       <p id="companion-feedback" class="pcfb" role="status" aria-live="polite"></p>
     </section>
   </main>
+  <!-- The warning before a break: a small pill under the menu bar, in every style (approved mock
+       break-fullscreen-countdown, 2026-12-29). Only the pill takes clicks; ✕ skips this reminder. -->
+  <div id="companion-upnext" class="upnext" hidden>
+    <span class="upnext-dot" aria-hidden="true"></span>
+    <span class="upnext-text"><b id="companion-upnext-name">Break</b> in <time id="companion-upnext-time" aria-live="off"></time></span>
+    <button type="button" class="pox" id="companion-upnext-close" hidden aria-label="Skip this reminder" title="Skip · Esc"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+  </div>
   <!-- Outside the fading card so the close button stays fully visible while a reminder fades in. -->
   <button type="button" class="pox companion-close" id="companion-close" aria-label="Close reminder" title="Close · Esc" hidden><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
 </body>

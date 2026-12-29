@@ -1,5 +1,6 @@
 # Version history
 
+| 2026-12-29 | DESIGN_SYSTEM.md | 1.23.0 → 1.24.0 | The warning before a break is a small pill under the menu bar in every reminder style, instead of the full-screen dim fading in (owner approval, 2026-12-29, mock `break-fullscreen-countdown`). |
 | 2026-12-29 | DESIGN_SYSTEM.md | 1.22.0 → 1.23.0 | Settings › General › Appearance › Temperature (°C, °F, Follow macOS) for the Weather widget and Home's weather heading, which always agree (owner approval, 2026-12-29, mock `temperature-unit`). |
 | 2026-12-29 | .claude/se-rules/personas/reviewer.md | 1.3.0 → 1.4.0 | Rule 6: the se-review board signs off first, on a draft; CodeRabbit reviews after (owner rule, 2026-12-29). |
 | 2026-12-25 | .claude/se-rules/personas/reviewer.md | 1.2.1 → 1.3.0 | Rule 9: what would lose typed input is decided by the fields, not by focus (CodeRabbit on #123). |
