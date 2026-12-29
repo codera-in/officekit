@@ -454,6 +454,24 @@ for (const [mark, key, chosen, answer] of [['Pixelate', 'x', 'pixelate', 200], [
   expect(await tool(page)).toBe(chosen);
 });
 
+test('a mark whose picture fails is still told when only a frame was undone meanwhile', async ({ page }) => {
+  await start(page);
+  await openImage(page);
+  let release;
+  const held = new Promise(resolve => { release = resolve; });
+  await page.route('**/api/screenshot/edit', async route => { await held; await route.fulfill({ status: 500, json: { detail: 'late failure' } }); });
+  await page.keyboard.press('x');
+  const sent = page.waitForRequest('**/api/screenshot/edit');
+  await drag(page, 10, 10, 60, 40);
+  await sent;
+  await page.locator('#screenshot-tool-frame').click();
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(hint(page)).toHaveText('Undone.');
+  release();
+  await expect(hint(page)).not.toHaveText('Undone.');
+  await expect(hint(page)).not.toHaveText(/added/);
+});
+
 test('with Copy text on, Esc closes only the sheet, and no key reaches the image behind it', async ({ page }) => {
   const { api } = await start(page);
   await page.route('**/api/image-texts', route => route.fulfill({ json: { text: 'Invoice 42', engine: 'vision', language: 'en', width: 120, height: 80, lines: [{ text: 'Invoice 42', x: 10, y: 10, width: 80, height: 14 }] } }));

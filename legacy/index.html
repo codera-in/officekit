@@ -6984,6 +6984,8 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 officekitRestoreScreenshotFrame(entry.frame);
                 return true;
             }
+            // Counted apart: only these steps replace the picture, so only they make an earlier drawing's failure stale.
+            state.imageMoves = (state.imageMoves || 0) + 1;
             if (entry && !Array.isArray(entry) && entry.snapshot) {
                 to.push({ snapshot: true, original: state.original, bitmap: state.bitmap, operations: state.operations });
                 state.original = entry.original;
@@ -7213,9 +7215,9 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                 if (officekitScreenshot.undo.length >= 20) officekitScreenshot.undo.shift();
                 officekitScreenshot.undo.push(officekitScreenshot.operations);
                 officekitScreenshot.redo = [];
-                const moves = officekitScreenshot.historyMoves;
+                const moves = officekitScreenshot.historyMoves, imageMoves = officekitScreenshot.imageMoves;
                 let applied = false;
-                const overtaken = () => applied && (officekitScreenshot.operations !== next || officekitScreenshot.historyMoves !== moves);
+                const replaced = () => applied && (officekitScreenshot.operations !== next || officekitScreenshot.imageMoves !== imageMoves);
                 try {
                     officekitValidateScreenshotOperations(next, officekitScreenshot.bitmap.width, officekitScreenshot.bitmap.height);
                     officekitScreenshot.operations = next;
@@ -7224,10 +7226,10 @@ Asia/Tokyo</textarea></label></div><datalist id="calc-time-zones-list"></datalis
                     if (typeof officekitRefreshScreenshotObjectSelection === 'function') {
                         officekitRefreshScreenshotObjectSelection();
                     }
-                    if (overtaken()) return null;
+                    if (replaced() || officekitScreenshot.historyMoves !== moves) return null;
                     officekitScreenshotStatus(`${officekitScreenshotToolName(operation.type)} added.`);
                 } catch (error) {
-                    if (overtaken()) return null;
+                    if (replaced()) return null;
                     officekitScreenshot.undo.pop();
                     officekitScreenshotStatus(error?.message || 'That edit could not be applied.');
                 }

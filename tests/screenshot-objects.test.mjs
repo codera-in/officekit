@@ -164,6 +164,18 @@ test('an edit undone while its image is still being drawn says nothing afterward
   e.state.historyMoves += 1; held.pop()();
   assert.equal(await framed, false);
   assert.equal(said.length, 3);
+  // But when that edit's image then fails to draw, it is told, and the crop is there to try again.
+  e.state.crop = { x: 1, y: 1, width: 50, height: 50 };
+  const current = e.context.officekitApplyScreenshotCrop();
+  e.state.historyMoves += 1; held.reject(new Error('The crop could not be drawn.'));
+  assert.equal(await current, false);
+  assert.equal(said.pop(), 'The crop could not be drawn.');
+  assert.deepEqual(JSON.parse(JSON.stringify(e.state.crop)), { x: 1, y: 1, width: 50, height: 50 });
+  // Undone and redone meanwhile: the same marks again, but drawn anew, so the first drawing's failure is stale.
+  const again = e.context.officekitApplyScreenshotCrop();
+  e.state.historyMoves += 2; e.state.imageMoves = 2; held.reject(new Error('late failure'));
+  assert.equal(await again, false);
+  assert.equal(said.length, 3);
   // Left alone, the same edit does say so.
   e.state.crop = { x: 1, y: 1, width: 50, height: 50 };
   const kept = e.context.officekitApplyScreenshotCrop();

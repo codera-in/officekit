@@ -2939,6 +2939,10 @@ fn copied_image(base64_data: &str) -> Result<(Vec<u8>, u32, u32), String> {
     let bytes = base64::engine::general_purpose::STANDARD
         .decode(base64_data)
         .map_err(|_| "Result encoding is invalid".to_string())?;
+    // The length above is of whole base64 groups, which can hold two bytes more than the limit.
+    if bytes.len() > MAX_SAVE_BYTES {
+        return Err("The edited image is too large to copy. Download it instead.".into());
+    }
     png_to_rgba(&bytes)
 }
 
@@ -3608,6 +3612,12 @@ mod tests {
         assert!(copied_image(&over)
             .unwrap_err()
             .contains("too large to copy"));
+        for (extra, too_large) in [(0, false), (1, true), (2, true)] {
+            let sent =
+                base64::engine::general_purpose::STANDARD.encode(vec![0u8; MAX_SAVE_BYTES + extra]);
+            let refusal = copied_image(&sent).unwrap_err();
+            assert_eq!(refusal.contains("too large to copy"), too_large, "+{extra}");
+        }
         assert_eq!(
             copied_image("%%%"),
             Err("Result encoding is invalid".into())

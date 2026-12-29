@@ -23,6 +23,15 @@
 - Linear: <issue id — ticket updated with root cause + prevention>
 -->
 
+### P-297 — A counter for "history moved" also hid the failure of the edit still on screen
+- Date: 2026-12-29 · Feature: image-editor-freeze · Caught in: CodeRabbit on PR #132 (after the board signed off)
+- Missed by: se-senior-engineer, se-review board · Caught by: CodeRabbit (Minor)
+- What happened: to keep an undone edit quiet, a late result was dropped whenever history had moved. A frame step moves history without replacing the picture, so with a frame undone meanwhile, a mark or crop that then failed to draw said nothing, and the crop was not put back.
+- Root cause (retro): implementation and review. One flag answered two questions: is this message out of date, and is this edit gone. The tests covered a late success after a frame step and a late failure after an undo, not a late failure after a frame step.
+- Prevention: a guard that swallows an error asks only whether the thing that failed is gone, never whether anything else happened since. Test the guard for every kind of step against both outcomes.
+- Test: `tests/screenshot-objects.test.mjs` "an edit undone while its image is still being drawn…"; `ui-tests/screenshot-parity.spec.mjs` "a mark whose picture fails is still told…". Same pull request, same reviewer: `result_copy_image` measured its 64 MiB limit on the base64 text only, which lets two bytes more through; `result_save` beside it checks the decoded bytes too. A limit is tested at the exact size and one over: `src-tauri/src/workspace_native.rs` `a_copied_image_is_refused_over_the_size_limit…`.
+- Linear: none.
+
 ### P-296 — Copy froze the window on a phone photo, and Undo looked dead
 - Date: 2026-12-29 · Feature: image-editor-freeze · Caught in: production (owner report: "its getting stuck", "undo is also not working", "app is frozen now")
 - Missed by: se-senior-engineer · Caught by: owner

@@ -26539,6 +26539,8 @@ const document=new Proxy(globalThis.document,{get(doc,key){
                 officekitRestoreScreenshotFrame(entry.frame);
                 return true;
             }
+            // Counted apart: only these steps replace the picture, so only they make an earlier drawing's failure stale.
+            state.imageMoves = (state.imageMoves || 0) + 1;
             if (entry && !Array.isArray(entry) && entry.snapshot) {
                 to.push({ snapshot: true, original: state.original, bitmap: state.bitmap, operations: state.operations });
                 state.original = entry.original;
@@ -26768,9 +26770,9 @@ const document=new Proxy(globalThis.document,{get(doc,key){
                 if (officekitScreenshot.undo.length >= 20) officekitScreenshot.undo.shift();
                 officekitScreenshot.undo.push(officekitScreenshot.operations);
                 officekitScreenshot.redo = [];
-                const moves = officekitScreenshot.historyMoves;
+                const moves = officekitScreenshot.historyMoves, imageMoves = officekitScreenshot.imageMoves;
                 let applied = false;
-                const overtaken = () => applied && (officekitScreenshot.operations !== next || officekitScreenshot.historyMoves !== moves);
+                const replaced = () => applied && (officekitScreenshot.operations !== next || officekitScreenshot.imageMoves !== imageMoves);
                 try {
                     officekitValidateScreenshotOperations(next, officekitScreenshot.bitmap.width, officekitScreenshot.bitmap.height);
                     officekitScreenshot.operations = next;
@@ -26779,10 +26781,10 @@ const document=new Proxy(globalThis.document,{get(doc,key){
                     if (typeof officekitRefreshScreenshotObjectSelection === 'function') {
                         officekitRefreshScreenshotObjectSelection();
                     }
-                    if (overtaken()) return null;
+                    if (replaced() || officekitScreenshot.historyMoves !== moves) return null;
                     officekitScreenshotStatus(`${officekitScreenshotToolName(operation.type)} added.`);
                 } catch (error) {
-                    if (overtaken()) return null;
+                    if (replaced()) return null;
                     officekitScreenshot.undo.pop();
                     officekitScreenshotStatus(error?.message || 'That edit could not be applied.');
                 }
@@ -27939,10 +27941,11 @@ Object.assign(globalThis,{officekitScreenshotStatus,officekitScreenshotSetTool,o
 
   // Answers true when the edit is shown, false when it was refused, and null when it was undone (or another edit came)
   // while its image was still being drawn: then its message and selection are out of date, and the callers skip them.
+  // Undoing only the frame leaves the edit on the image, so if drawing it then fails, that is still told.
   async function commit(next, selectedIndex = -1) {
-    const state = officekitScreenshot, moves = state.historyMoves;
+    const state = officekitScreenshot, moves = state.historyMoves, imageMoves = state.imageMoves;
     let applied = false;
-    const overtaken = () => applied && (state.operations !== next || state.historyMoves !== moves);
+    const replaced = () => applied && (state.operations !== next || state.imageMoves !== imageMoves);
     try {
       if (next.length) officekitValidateScreenshotOperations(next, state.bitmap.width, state.bitmap.height);
       if (new TextEncoder().encode(JSON.stringify(next)).length > 32768) throw new Error('Annotations exceed the 32 KB limit. Remove an annotation or shorten a path.');
@@ -27958,9 +27961,9 @@ Object.assign(globalThis,{officekitScreenshotStatus,officekitScreenshotSetTool,o
       select(selectedIndex);
       await officekitRenderScreenshotPreview();
       refreshSelection();
-      return overtaken() ? null : true;
+      return replaced() || state.historyMoves !== moves ? null : true;
     } catch (error) {
-      if (overtaken()) return null;
+      if (replaced()) return null;
       officekitScreenshotStatus(error?.message || 'That annotation could not be changed.');
       return false;
     }
