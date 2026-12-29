@@ -138,7 +138,8 @@
   function showPillNote() {
     const on = global.performance.now() < pillNoteUntil;
     el('upnext-note').textContent = on ? 'Could not skip. Try again.' : '';
-    el('upnext-note').hidden = !on; el('upnext-text').hidden = on;
+    // The live region stays in the page and only its text changes, so screen readers announce it; empty, it is not drawn.
+    el('upnext-text').hidden = on;
     reportHitAreas();
   }
   // The close button sits outside the fading bubble, so it is placed over the bubble's top-right corner.

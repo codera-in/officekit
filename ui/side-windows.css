@@ -116,6 +116,7 @@ button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:poin
 .upnext[data-kind=eyes] .upnext-dot{background:var(--accent-soft)}
 .upnext[data-kind=eyes] .upnext-dot::after{background:var(--accent)}
 .upnext-note{color:var(--ink)}
+.upnext-note:empty{display:none}
 .upnext b{font-weight:600}
 .upnext time{font-variant-numeric:tabular-nums;color:var(--ink-2)}
 .upnext .pox{width:20px;height:20px;color:var(--ink-2)}

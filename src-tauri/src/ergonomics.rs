@@ -1421,9 +1421,9 @@ fn read_front_app(fresh: bool) {
             .unwrap_or(0);
         (front, own)
     });
-    if let Ok((front, own)) = apps {
-        record_front_app(front, own, fresh);
-    }
+    // A failed read counts as "no other app": on appearance that records none, so no stale app comes back.
+    let (front, own) = apps.unwrap_or((0, 0));
+    record_front_app(front, own, fresh);
 }
 /// Called when a reminder window or the Live Workspace appears.
 #[cfg(all(target_os = "macos", not(test)))]

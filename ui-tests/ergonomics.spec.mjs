@@ -195,6 +195,9 @@ test('the warning before a break is a small pill with a countdown, only the pill
   await page.evaluate(()=>{window.failNext=true;document.querySelector('#companion-upnext-close').click();});
   await expect(page.locator('#companion-upnext-note')).toHaveText('Could not skip. Try again.');
   await expect(pill).toBeVisible();
+  // The note is for a few seconds (PILL_NOTE_MS, 4 s): the countdown comes back on a later refresh.
+  await expect(page.locator('#companion-upnext-note')).toBeHidden({timeout:7000});
+  await expect(pill).toHaveText(/Water break\s+in\s+1:00/);
   // ✕ skips this one: the same dismiss as the fading card's ✕, so the next comes at its normal interval.
   await page.getByRole('button',{name:'Skip this reminder'}).click();
   expect(await page.evaluate(()=>window.calls.at(-1))).toEqual({command:'ergonomics_reminder_action',args:{reminderId:'teaser-water',action:'dismiss'}});
