@@ -165,6 +165,8 @@ test('the warning before a break is a small pill with a countdown, only the pill
   const pill = page.locator('#companion-upnext');
   await expect(pill).toBeVisible();
   await expect(pill).toHaveText(/Stretch break\s+in\s+1:42/);
+  // A screen reader hears it once when it appears, from a live region that is always in the page.
+  await expect(page.locator('#companion-upnext-announce')).toHaveText('Reminder: Stretch break in 2 min');
   // Nothing of the card shows: no dim, no mascot, no card close button. The pill's ✕ is the only control
   // (an icon close, not one of the three counted buttons).
   await expect(page.locator('#ergonomics-companion')).toBeHidden();
@@ -198,6 +200,13 @@ test('the warning before a break is a small pill with a countdown, only the pill
   // The note is for a few seconds (PILL_NOTE_MS, 4 s): the countdown comes back on a later refresh.
   await expect(page.locator('#companion-upnext-note')).toBeHidden({timeout:7000});
   await expect(pill).toHaveText(/Water break\s+in\s+1:00/);
+  // The note belongs to the reminder that failed: a skip fails, then the next pill shows its own countdown.
+  await page.evaluate(()=>{window.failNext=true;document.querySelector('#companion-upnext-close').click();});
+  await expect(page.locator('#companion-upnext-note')).toHaveText('Could not skip. Try again.');
+  await page.evaluate(()=>{window.testState.prompt={id:'teaser-eyes',kind:'eyes',phase:'teaser',remainingSeconds:30,preview:false};document.dispatchEvent(new Event('visibilitychange'));});
+  await expect(pill).toHaveText(/Eye rest\s+in\s+0:30/);
+  await expect(page.locator('#companion-upnext-note')).toBeHidden();
+  await page.evaluate(()=>{window.testState.prompt={id:'teaser-water',kind:'water',phase:'teaser',remainingSeconds:60,preview:false};document.dispatchEvent(new Event('visibilitychange'));});
   // ✕ skips this one: the same dismiss as the fading card's ✕, so the next comes at its normal interval.
   await page.getByRole('button',{name:'Skip this reminder'}).click();
   expect(await page.evaluate(()=>window.calls.at(-1))).toEqual({command:'ergonomics_reminder_action',args:{reminderId:'teaser-water',action:'dismiss'}});

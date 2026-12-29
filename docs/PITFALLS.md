@@ -23,6 +23,15 @@
 - Linear: <issue id — ticket updated with root cause + prevention>
 -->
 
+### P-295 — A fix for one path broke a second path that shares the same state
+- Date: 2026-12-29 · Feature: break-upnext-pill · Caught in: CodeRabbit on PR #131 (after the board signed off)
+- Missed by: se-senior-engineer, se-review board · Caught by: CodeRabbit (3 × Minor)
+- What happened: (1) recording "no app" when a window appears over OfficeKit also hit Coach me, which opens the Live Workspace right after a reminder press, so Done there left OfficeKit in front instead of returning to the call. (2) The pill's "Could not skip" note was timed but not tied to its reminder, so the next pill could show it. (3) The pill had no live region of its own, so its first appearance was never announced; the card's region is hidden with the card.
+- Root cause (retro): implementation and review. `PREVIOUS_FRONT_PID` is shared by the reminder and the Live Workspace, and the board checked the reminder paths only; transient UI state (the note) was keyed by time alone; hiding the card also hid its announcer.
+- Prevention: when a fix changes shared state, list every caller of it (here `remember_frontmost_app`: reminder show, Live Workspace open, including from Coach me) and walk each through the new rule. State shown for an action carries the id it belongs to. A view that hides a container checks what live regions go with it.
+- Test: `src-tauri/src/ergonomics.rs` `every_press_on_a_reminder_returns_to_the_app_in_use_not_only_the_first` (Coach me case, seen red with the press ignored); `ui-tests/ergonomics.spec.mjs` "the warning before a break is a small pill…" (note scoped to its reminder, announcement).
+- Linear: none.
+
 ### P-294 — The app to return to was used up by the first press on a reminder
 - Date: 2026-12-29 · Feature: break-upnext-pill · Caught in: owner report ("when I'm trying to close it, it opens the app")
 - Missed by: earlier fixes, which only stopped macOS reopen events from showing the main window · Caught by: owner

@@ -1,5 +1,5 @@
 ---
-version: 1.4.0
+version: 1.5.0
 ---
 
 # Reviewer persona rules (read by se-code-reviewer)
@@ -59,3 +59,9 @@ version: 1.4.0
 9. **A key or action that can lose typed input** (Escape, Back, a re-render).
    Decide from what is in the fields, not from where focus is, and test it with
    focus both in a field and on a control.
+10. **A fix that changes shared state or a shared helper.** List every caller of
+    it (grep), and walk each one through the new rule in the comment file, with
+    file:line, including the paths that reach it from another feature (a reminder
+    button that opens the Live Workspace). State shown for one action (a note, an
+    error) carries the id of what it belongs to, and a view that hides a
+    container says where its live regions go (CodeRabbit on #131, P-295).

@@ -134,9 +134,10 @@
   const UPNEXT = {water:'Water break',break:'Stretch break',eyes:'Eye rest'};
   const clockText = seconds => `${Math.floor(seconds/60)}:${String(seconds%60).padStart(2,'0')}`;
   const PILL_NOTE_MS = 4000;
-  let pillNoteUntil = 0;
+  // The note belongs to the reminder whose skip failed; a later pill never shows it (CodeRabbit on #131).
+  let pillNoteUntil = 0, pillNoteFor = '';
   function showPillNote() {
-    const on = global.performance.now() < pillNoteUntil;
+    const on = global.performance.now() < pillNoteUntil && prompt?.id === pillNoteFor;
     el('upnext-note').textContent = on ? 'Could not skip. Try again.' : '';
     // The live region stays in the page and only its text changes, so screen readers announce it; empty, it is not drawn.
     el('upnext-text').hidden = on;
@@ -185,6 +186,8 @@
     // Rust decides the pill; a kind without a name of its own still gets the pill, never the card in the pill's window.
     const pill = !!prompt && next.presentation === 'pill' && prompt.phase === 'teaser';
     // The ✕ is hidden with the pill, so nothing counts it as a control while the card is showing.
+    // Which reminder the pill showed before this update, if it was showing: a pill that appears is announced once.
+    const pillWas = !el('upnext').hidden && el('upnext').dataset.id;
     el('upnext').hidden = !pill; el('upnext-close').hidden = !pill;
     // No card: nothing to show, or only the pill (the card, its mascot and its close button wait for the reminder).
     if (pill || !prompt || !definitions[prompt.kind]) {
@@ -194,6 +197,12 @@
       el('upnext').dataset.kind = prompt.kind;
       el('upnext-name').textContent = UPNEXT[prompt.kind] || 'Break';
       el('upnext-time').textContent = clockText(Math.max(0, prompt.remainingSeconds || 0));
+      // Announced once when a pill appears (the card's live region is hidden with the card); the countdown is not.
+      if (pillWas !== prompt.id) {
+        el('upnext').dataset.id = prompt.id;
+        const minutes = Math.max(1, Math.round((prompt.remainingSeconds || 0) / 60));
+        el('upnext-announce').textContent = `Reminder: ${el('upnext-name').textContent} in ${minutes} min`;
+      }
       buttons(); showPillNote();
       return;
     }
@@ -265,7 +274,7 @@
       // Native errors are short sentences written for the person (for example, the speech model is not ready).
       el('feedback').textContent = typeof error === 'string' && error && error.length < 160 ? error : 'Could not update this reminder. Try again.';
       // The pill has no room for the native sentence; it says it could not skip, for a few seconds.
-      if (!el('upnext').hidden) { pillNoteUntil = global.performance.now() + PILL_NOTE_MS; showPillNote(); }
+      if (!el('upnext').hidden) { pillNoteUntil = global.performance.now() + PILL_NOTE_MS; pillNoteFor = reminderId; showPillNote(); }
     }
     finally { busy = false; buttons(); }
   }

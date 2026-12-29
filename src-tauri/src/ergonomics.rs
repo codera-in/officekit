@@ -1410,8 +1410,16 @@ fn record_front_app(front: i32, own: i32, fresh: bool) {
         PREVIOUS_FRONT_PID.store(0, Ordering::SeqCst);
     }
 }
+/// A window appearing right after a press on a reminder (Coach me opening the Live Workspace, the next prompt
+/// after ✕) finds OfficeKit in front only because of that press, so it keeps the app the person was in rather
+/// than recording "none" (CodeRabbit on #131: Coach me, then Done, left OfficeKit in front).
+const PRESS_KEEPS_APP: Duration = Duration::from_secs(5);
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn record_on_appearance(front: i32, own: i32, pressed_recently: bool) {
+    record_front_app(front, own, !pressed_recently);
+}
 #[cfg(all(target_os = "macos", not(test)))]
-fn read_front_app(fresh: bool) {
+fn read_front_app() -> (i32, i32) {
     let apps = guard_appkit(|| {
         let workspace = objc2_app_kit::NSWorkspace::sharedWorkspace();
         let own = objc2_app_kit::NSRunningApplication::currentApplication().processIdentifier();
@@ -1422,17 +1430,18 @@ fn read_front_app(fresh: bool) {
         (front, own)
     });
     // A failed read counts as "no other app": on appearance that records none, so no stale app comes back.
-    let (front, own) = apps.unwrap_or((0, 0));
-    record_front_app(front, own, fresh);
+    apps.unwrap_or((0, 0))
 }
 /// Called when a reminder window or the Live Workspace appears.
 #[cfg(all(target_os = "macos", not(test)))]
 pub(crate) fn remember_frontmost_app() {
-    read_front_app(true);
+    let (front, own) = read_front_app();
+    record_on_appearance(front, own, within(&LAST_COMPANION_PRESS, PRESS_KEEPS_APP));
 }
 #[cfg(all(target_os = "macos", not(test)))]
 fn refresh_frontmost_app() {
-    read_front_app(false);
+    let (front, own) = read_front_app();
+    record_front_app(front, own, false);
 }
 #[cfg(any(not(target_os = "macos"), test))]
 pub(crate) fn remember_frontmost_app() {}
@@ -3931,6 +3940,18 @@ mod tests {
         // The front app could not be read when it appeared: no stale app either.
         record_front_app(SAFARI, OWN, true);
         record_front_app(0, OWN, true);
+        assert_eq!(previous_app_for_return(), 0);
+        // A call reminder over Zoom (Safari here), then Coach me: the press puts OfficeKit in front and the Live
+        // Workspace appears. It keeps Zoom, so Done there returns to the call (CodeRabbit on #131).
+        record_on_appearance(SAFARI, OWN, false);
+        record_on_appearance(OWN, OWN, true);
+        assert_eq!(
+            previous_app_for_return(),
+            SAFARI,
+            "Coach me keeps the call app"
+        );
+        // Opened on its own while the person works in OfficeKit, it still records none.
+        record_on_appearance(OWN, OWN, false);
         assert_eq!(previous_app_for_return(), 0);
     }
 
