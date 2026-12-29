@@ -334,6 +334,8 @@ func launcherCard(from value: Any?) -> LauncherCard? {
 struct LauncherWidgetSet: Equatable {
     var shown: [String] = []
     var cards: [LauncherCard] = []
+    /// Settings › General › Temperature, resolved by the app (nil from an older app: this Mac's own unit).
+    var fahrenheit: Bool? = nil
     static let most = 2
 
     var shownCards: [LauncherCard] { shown.compactMap { id in cards.first { $0.id == id } } }
@@ -353,7 +355,16 @@ func launcherWidgets(from value: Any?) -> LauncherWidgetSet? {
     guard let raw = value as? [String: Any], let cards = raw["cards"] as? [Any], cards.count <= 16 else { return nil }
     let known = cards.compactMap(launcherCard)
     let shown = (raw["shown"] as? [String] ?? []).filter { id in known.contains { $0.id == id } }
-    return LauncherWidgetSet(shown: Array(shown.prefix(LauncherWidgetSet.most)), cards: known)
+    return LauncherWidgetSet(shown: Array(shown.prefix(LauncherWidgetSet.most)), cards: known, fahrenheit: raw["fahrenheit"] as? Bool)
+}
+
+/// The unit the Weather widget shows, set from the panel each time it opens.
+var launcherFahrenheit: Bool? = nil
+
+/// A Celsius reading as the widget shows it: rounded, in the chosen unit, without the letter.
+func launcherDegreesText(_ celsius: Double, fahrenheit: Bool) -> String {
+    let value = fahrenheit ? celsius * 9 / 5 + 32 : celsius
+    return "\(Int(value.rounded()))°"
 }
 
 /// Where the cards sit, from the top: side by side under the search field, or all of them in rows of three with a name over each.

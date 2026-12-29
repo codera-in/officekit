@@ -23,6 +23,22 @@
 - Linear: <issue id — ticket updated with root cause + prevention>
 -->
 
+### P-293 — A new setting row was missed by search, kept after deactivation, and dropped a quick second click
+- Date: 2026-12-29 · Feature: temperature-unit · Caught in: CodeRabbit on PR #130 (after the board signed off)
+- Missed by: se-senior-engineer, se-review board · Caught by: CodeRabbit (3 × Minor)
+- What happened: Settings › General › Temperature was not in `assets/officekit-settings-index.js`, so ⌘K and the launcher could not find it. The row checked only `SR.saved`, which keeps the last reading after the Mac is deactivated, so it stayed and every click failed. A click made while a save was running was ignored, so the earlier choice won.
+- Root cause (retro): implementation. The row copied Glass, which has the same three gaps; the board compared it with Glass and took that as the standard.
+- Prevention: a new Settings row gets an index entry (the inventory test now fails without one), a `locked` check of its own, and serialised saves where the last click wins. Copying a neighbour copies its bugs too: check the neighbour against these three.
+- Test: `ui-tests/settings-general-real.spec.mjs` "Temperature keeps the last choice made while a save runs, and hides when the Mac is deactivated"; `ui-tests/settings-search-real.spec.mjs` (fahrenheit, celsius); `tests/app-parity-inventory.test.mjs`.
+- Linear: none (owner-reported, no ticket).
+
+### P-292 — Two surfaces that must agree computed the same number in two languages
+- Date: 2026-12-29 · Feature: temperature-unit · Caught in: review round 1
+- Missed by: se-senior-engineer · Caught by: se-code-reviewer (CR-1, MAJOR), se-architect (ARCH-1), se-qa (QA-1, QA-2, MAJOR)
+- What happened: the launcher widget (Swift `rounded()`, halves away from zero) and Home (`Math.round`, halves up) showed −1° and 0° for −0.5 °C. Follow macOS used "not metric" for the default unit, which is not macOS's rule (Liberia, Myanmar). The calls that give both surfaces the unit had no test.
+- Root cause (retro): implementation. "They always agree" was met by sending one flag, but each side still rounded on its own, and the tests used round numbers (25 → 77) where the two rules agree.
+- Prevention: when two surfaces must show the same value, test the boundary where their languages differ (negative halves for rounding) on both sides with the same cases, and put the decision in a pure function with a test of every arm.
+- Test: `tests/home-weather.test.mjs` and `tests/macos-launcher-logic-tests.swift` (−0.5, 0.5, −0.4, −22.5 in °F); `app_settings::tests::follow_macos_takes_the_chosen_unit_and_otherwise_the_region_default`; `launcher_widgets_tests::the_panel_and_home_carry_the_same_temperature_unit`.
 ### P-291 — Tests that accepted a wrong answer: a later rule, a bar running ahead, an older frame's callback
 - Date: 2026-12-29 · Feature: weather-bar-storage-progress (PR #129) · Caught in: review (CodeRabbit, after the board signed off)
 - Missed by: se-senior-engineer and the review board · Caught by: CodeRabbit (three minor threads on #129)

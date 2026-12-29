@@ -637,6 +637,7 @@ final class GlobalPickerController: NSObject, NSTextFieldDelegate, NSWindowDeleg
         widgetTimer?.invalidate()
         citySearch.drop()
         (widgets, widgetPage) = (newContent.widgets, .none)
+        launcherFahrenheit = newContent.widgets?.fahrenheit
         // Chosen before the rows are laid out: `layoutPanel` sizes and places the panel inside it.
         area = screenArea()
         apply(newContent, keepState: false)

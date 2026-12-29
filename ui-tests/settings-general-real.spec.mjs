@@ -10,7 +10,7 @@ const NATIVE = {
   global_desktop_status: 'fn:(a,w)=>({ available: true, settings: w.__desk, registrationFailures: [] })',
   global_desktop_configure: 'fn:(a,w)=>{ w.__desk = a.settings; return { available: true, settings: a.settings, registrationFailures: [] }; }',
   app_settings_status: 'fn:(a,w)=>w.__app',
-  app_settings_save: 'fn:(a,w)=>{ w.__app = { ...w.__app, ...a.update }; return w.__app; }',
+  app_settings_save: 'fn:async (a,w)=>{ if (w.__appHold) await w.__appHold; if (w.__appRefuse) throw "Could not save settings"; w.__app = { ...w.__app, ...a.update }; return w.__app; }',
   finder_open_in_status: 'fn:(a,w)=>w.__finder', finder_open_in_set: 'fn:(a,w)=>{ w.__finder = a.enabled; return null; }',
   crash_restart_status: false, crash_restart_set: 'fn:()=>{ throw "Could not install the restart helper."; }',
   storage_settings_get: 'fn:(a,w)=>w.__st',
@@ -71,6 +71,56 @@ test('Theme is remembered as 1.0.190 kept it, and the ? menu shows the choice', 
   await expect.poll(() => page.evaluate(() => localStorage.getItem('officekit.theme'))).toBe('light');
   await page.locator('#helpbtn').click();
   await expect(page.locator('#helptheme [data-ht="light"]')).toHaveAttribute('aria-pressed', 'true');
+});
+
+// Settings › General › Temperature (review/temperature-unit, approved 2026-12-29): °C, °F or Follow macOS, saved by the
+// shell, which gives the Weather widget and Home the same unit.
+test('Temperature shows the saved unit, Follow macOS by default, and saves the one picked', async ({ page }) => {
+  const problems = await start(page);
+  await page.evaluate(() => { window.__app = { ...window.__app, temperature: 'auto' }; });
+  await openSettings(page, 'general');
+  const p = pane(page), unit = p.locator('[data-sk="gen.temperature"]');
+  await expect(unit).toHaveText(['°C', '°F', 'Follow macOS']);
+  await expect(p.locator('[data-sk="gen.temperature"][aria-pressed="true"]')).toHaveText('Follow macOS');
+  await expect(p).toContainText('How the Weather widget and Home show the temperature.');
+  expect(await buttonCount(page)).toBeLessThanOrEqual(3);
+  await p.locator('[data-sk="gen.temperature"][data-sv="fahrenheit"]').click();
+  await expect(p.locator('[data-sk="gen.temperature"][aria-pressed="true"]')).toHaveText('°F');
+  expect((await calls(page, 'app_settings_save')).at(-1)).toEqual({ update: { temperature: 'fahrenheit' } });
+  await p.locator('[data-sk="gen.temperature"][data-sv="celsius"]').click();
+  await expect(p.locator('[data-sk="gen.temperature"][aria-pressed="true"]')).toHaveText('°C');
+  expect((await calls(page, 'app_settings_save')).at(-1)).toEqual({ update: { temperature: 'celsius' } });
+  // The choice already made sends nothing; a refused save says so and keeps the old choice pressed.
+  const saves = (await calls(page, 'app_settings_save')).length;
+  await p.locator('[data-sk="gen.temperature"][data-sv="celsius"]').click();
+  expect(await calls(page, 'app_settings_save')).toHaveLength(saves);
+  await page.evaluate(() => { window.__appRefuse = true; });
+  await p.locator('[data-sk="gen.temperature"][data-sv="fahrenheit"]').click();
+  await expect(p).toContainText('The temperature unit could not be changed. Try again.');
+  await expect(p.locator('[data-sk="gen.temperature"][aria-pressed="true"]')).toHaveText('°C');
+  expect(problems).toEqual([]);
+});
+
+// CodeRabbit on #130: a choice made while a save is running is not lost, and the row goes when the Mac is deactivated.
+test('Temperature keeps the last choice made while a save runs, and hides when the Mac is deactivated', async ({ page }) => {
+  const problems = await start(page);
+  // Follow macOS → °F → back to Follow macOS while the °F save is held: the return to the saved unit is the one an
+  // unserialised handler drops (it compares with the saved value, still Follow macOS) and ends at °F (CodeRabbit on #130).
+  await page.evaluate(() => { window.__app = { ...window.__app, temperature: 'auto' }; window.__appHold = new Promise(r => { window.__release = r; }); });
+  await openSettings(page, 'general');
+  const p = pane(page), pressed = p.locator('[data-sk="gen.temperature"][aria-pressed="true"]');
+  await expect(pressed).toHaveText('Follow macOS');
+  await p.locator('[data-sk="gen.temperature"][data-sv="fahrenheit"]').click();
+  await p.locator('[data-sk="gen.temperature"][data-sv="auto"]').click({ force: true });
+  expect((await calls(page, 'app_settings_save')).map(c => c.update.temperature)).toEqual(['fahrenheit']);
+  await page.evaluate(() => { window.__appHold = null; window.__release(); });
+  // The second choice is saved once the first save is done, not dropped.
+  await expect.poll(async () => (await calls(page, 'app_settings_save')).map(c => c.update.temperature)).toEqual(['fahrenheit', 'auto']);
+  await expect.poll(() => page.evaluate(() => window.__app.temperature)).toBe('auto');
+  await expect(pressed).toHaveText('Follow macOS');
+  await page.evaluate(() => { window.__lic = 'locked'; for (const fn of window.__listeners['license-state-changed'] || []) fn({ payload: 'locked' }); });
+  await expect(p.locator('[data-sk="gen.temperature"]')).toHaveCount(0);
+  expect(problems).toEqual([]);
 });
 
 test('a locked Mac reads no General setting and the free list matches the notice', async ({ page }) => {

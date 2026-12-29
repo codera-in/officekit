@@ -2069,7 +2069,10 @@ impl Worker {
             Ok((mut panel, entries)) => {
                 let widgets = (self.mode == PanelMode::Launcher).then(|| self.widgets());
                 if let Some(chosen) = &widgets {
-                    panel["widgets"] = crate::launcher_widgets::panel(chosen);
+                    panel["widgets"] = crate::launcher_widgets::panel(
+                        chosen,
+                        crate::app_settings::fahrenheit(&self.app),
+                    );
                 }
                 self.entries = entries;
                 self.launcher_opens += 1;

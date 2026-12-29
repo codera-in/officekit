@@ -1,5 +1,6 @@
 # Version history
 
+| 2026-12-29 | DESIGN_SYSTEM.md | 1.22.0 → 1.23.0 | Settings › General › Appearance › Temperature (°C, °F, Follow macOS) for the Weather widget and Home's weather heading, which always agree (owner approval, 2026-12-29, mock `temperature-unit`). |
 | 2026-12-29 | .claude/se-rules/personas/reviewer.md | 1.3.0 → 1.4.0 | Rule 6: the se-review board signs off first, on a draft; CodeRabbit reviews after (owner rule, 2026-12-29). |
 | 2026-12-25 | .claude/se-rules/personas/reviewer.md | 1.2.1 → 1.3.0 | Rule 9: what would lose typed input is decided by the fields, not by focus (CodeRabbit on #123). |
 | 2026-12-25 | docs/TESTING.md | 1.20.7 → 1.20.8 | Test files of the 1.0.190 window that moved are indexed, and the tests added with the gap fixes are listed. |

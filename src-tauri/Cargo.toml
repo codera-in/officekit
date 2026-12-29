@@ -55,7 +55,7 @@ rsa = "0.10"
 # "exception" lets AppKit calls made from Rust catch an NSException instead of aborting.
 objc2 = { version = "=0.6.5", features = ["exception"] }
 objc2-app-kit = { version = "=0.3.2", features = ["NSPasteboard", "NSWorkspace", "NSRunningApplication"] }
-objc2-foundation = { version = "=0.3.2", features = ["NSString", "NSException", "NSDictionary", "NSObjCRuntime"] }
+objc2-foundation = { version = "=0.3.2", features = ["NSString", "NSException", "NSDictionary", "NSObjCRuntime", "NSUserDefaults", "NSLocale"] }
 fluidaudio-rs = { path = "vendor/fluidaudio-rs", default-features = false, features = ["asr"] }
 plist = "1.10"
 security-framework = "3.7"
