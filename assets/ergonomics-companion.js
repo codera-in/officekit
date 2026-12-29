@@ -128,7 +128,20 @@
     } catch { if (generation === token) el('feedback').textContent = 'Animation unavailable. Your reminder controls still work.'; }
   }
   function buttons() {
-    for (const button of [...root.querySelectorAll('button'),el('close')]) button.disabled = busy;
+    for (const button of [...root.querySelectorAll('button'),el('close'),el('upnext-close')]) button.disabled = busy;
+  }
+  // The warning before a break is a small pill under the menu bar in every style (owner, 2026-12-29).
+  const UPNEXT = {water:'Water break',break:'Stretch break',eyes:'Eye rest'};
+  const clockText = seconds => `${Math.floor(seconds/60)}:${String(seconds%60).padStart(2,'0')}`;
+  const PILL_NOTE_MS = 4000;
+  // The note belongs to the reminder whose skip failed; a later pill never shows it (CodeRabbit on #131).
+  let pillNoteUntil = 0, pillNoteFor = '';
+  function showPillNote() {
+    const on = global.performance.now() < pillNoteUntil && prompt?.id === pillNoteFor;
+    el('upnext-note').textContent = on ? 'Could not skip. Try again.' : '';
+    // The live region stays in the page and only its text changes, so screen readers announce it; empty, it is not drawn.
+    el('upnext-text').hidden = on;
+    reportHitAreas();
   }
   // The close button sits outside the fading bubble, so it is placed over the bubble's top-right corner.
   function placeClose() {
@@ -145,9 +158,10 @@
   function reportHitAreas() {
     try {
       // Full screen: the dim takes every click, so the whole window is one area (the card's buttons are inside it).
+      // The pill: only the pill itself, so the rest of its window passes clicks through.
       const rects = root.dataset.style === 'full'
         ? global.OfficeKitHitTiles.fullScreen(global.innerWidth, global.innerHeight)
-        : [root.querySelector('.ergonomics-bubble'), el('close'), el('character')]
+        : (root.dataset.style === 'pill' ? [el('upnext')] : [root.querySelector('.ergonomics-bubble'), el('close'), el('character')])
         .filter(node => node && !node.hidden)
         .map(node => node.getBoundingClientRect())
         .filter(box => box.width > 0 && box.height > 0)
@@ -166,10 +180,32 @@
     root.hidden = !prompt;
     el('close').hidden = !prompt;
     root.dataset.corner = next.settings.corner;
-    // full, side or corner, after the microphone rule (the window's size and place follow the same value).
+    // full, side, corner or pill (the warning before a break), after the microphone rule (the window's size and place follow the same value).
     root.dataset.style = next.presentation || 'corner';
     root.dataset.kind = prompt?.kind || '';
-    if (!prompt || !definitions[prompt.kind]) { root.hidden = true; el('close').hidden = true; token++; image = null; global.cancelAnimationFrame(frameRequest); return; }
+    // Rust decides the pill; a kind without a name of its own still gets the pill, never the card in the pill's window.
+    const pill = !!prompt && next.presentation === 'pill' && prompt.phase === 'teaser';
+    // The ✕ is hidden with the pill, so nothing counts it as a control while the card is showing.
+    // Which reminder the pill showed before this update, if it was showing: a pill that appears is announced once.
+    const pillWas = !el('upnext').hidden && el('upnext').dataset.id;
+    el('upnext').hidden = !pill; el('upnext-close').hidden = !pill;
+    // No card: nothing to show, or only the pill (the card, its mascot and its close button wait for the reminder).
+    if (pill || !prompt || !definitions[prompt.kind]) {
+      root.hidden = true; el('close').hidden = true; token++; image = null; global.cancelAnimationFrame(frameRequest);
+      if (!pill) return;
+      stopRoutine();
+      el('upnext').dataset.kind = prompt.kind;
+      el('upnext-name').textContent = UPNEXT[prompt.kind] || 'Break';
+      el('upnext-time').textContent = clockText(Math.max(0, prompt.remainingSeconds || 0));
+      // Announced once when a pill appears (the card's live region is hidden with the card); the countdown is not.
+      if (pillWas !== prompt.id) {
+        el('upnext').dataset.id = prompt.id;
+        const minutes = Math.max(1, Math.round((prompt.remainingSeconds || 0) / 60));
+        el('upnext-announce').textContent = `Reminder: ${el('upnext-name').textContent} in ${minutes} min`;
+      }
+      buttons(); showPillNote();
+      return;
+    }
     const definition = definitions[prompt.kind];
     const meeting = prompt.kind === 'meeting';
     const call = prompt.kind === 'call';
@@ -187,7 +223,7 @@
     if (routineActive()) startRoutine(); else stopRoutine();
     const teaser = prompt.phase === 'teaser';
     const starting = meeting && prompt.phase === 'starting';
-    el('countdown').textContent = prompt.remainingSeconds == null || teaser || prompt.recordOffer ? '' : starting ? 'Now' : `${Math.floor(prompt.remainingSeconds/60)}:${String(prompt.remainingSeconds%60).padStart(2,'0')}${meeting ? '' : ' remaining'}${routineActive() && routineStep >= 0 ? ` · step ${routineStep+1} of ${currentRoutine().steps.length}` : ''}`;
+    el('countdown').textContent = prompt.remainingSeconds == null || teaser || prompt.recordOffer ? '' : starting ? 'Now' : `${clockText(prompt.remainingSeconds)}${meeting ? '' : ' remaining'}${routineActive() && routineStep >= 0 ? ` · step ${routineStep+1} of ${currentRoutine().steps.length}` : ''}`;
     el('countdown').classList.toggle('ergonomics-meeting-countdown',meeting);
     // A meeting's clock sits at the right of the header with a small note; any other countdown runs full width.
     el('clock').classList.toggle('is-meeting',meeting);
@@ -237,6 +273,8 @@
     } catch (error) {
       // Native errors are short sentences written for the person (for example, the speech model is not ready).
       el('feedback').textContent = typeof error === 'string' && error && error.length < 160 ? error : 'Could not update this reminder. Try again.';
+      // The pill has no room for the native sentence; it says it could not skip, for a few seconds.
+      if (!el('upnext').hidden) { pillNoteUntil = global.performance.now() + PILL_NOTE_MS; pillNoteFor = reminderId; showPillNote(); }
     }
     finally { busy = false; buttons(); }
   }
@@ -265,6 +303,8 @@
   // anything else is dismissed so the next one comes at its normal interval.
   const closeAction = () => prompt.preview ? 'close-preview' : prompt.kind === 'meeting' ? 'done' : 'dismiss';
   el('close').addEventListener('click',()=>{ if (prompt) void action(closeAction()); });
+  // ✕ on the pill skips this reminder, as ✕ on the fading card did: the next one comes at its normal interval.
+  el('upnext-close').addEventListener('click',()=>{ if (prompt) void action('dismiss'); });
   el('replay').addEventListener('click',()=>{ if (prompt?.preview) previewFade(); play(); });
   reduced.addEventListener('change',()=>{if (prompt) play();});
   global.addEventListener('keydown',event=>{if (event.key === 'Escape' && prompt) void action(closeAction());});

@@ -247,7 +247,8 @@ pub struct NextDue {
 #[serde(rename_all = "camelCase")]
 pub struct Snapshot {
     settings: Settings,
-    /// The style the reminder is shown in now ("full", "side" or "corner"), after the microphone rule.
+    /// The style the reminder is shown in now ("full", "side" or "corner", after the microphone rule), or "pill"
+    /// for the warning before a break (see `prompt_presentation`).
     presentation: &'static str,
     /// Whether another app holds the microphone right now.
     mic_busy: bool,
@@ -881,6 +882,11 @@ const COMPANION_WIDTH: f64 = 380.0;
 const COMPANION_HEIGHT: f64 = 240.0;
 /// The side presentation's column, in logical pixels.
 const SIDE_WIDTH: f64 = 380.0;
+/// The upcoming-break pill's window, in logical pixels: wide enough for "Stretch break in 10:00" and ✕ with room to
+/// spare, the pill centred in it. Only the pill takes clicks (it reports its own box as the hit area).
+const PILL_WINDOW_WIDTH: f64 = 320.0;
+/// 64 pt: the 34 pt pill 8 pt from the top, and its 16 pt shadow below it.
+const PILL_WINDOW_HEIGHT: f64 = 64.0;
 /// The window box last applied to the companion (x, y, width, height in physical pixels).
 static COMPANION_BOX: std::sync::Mutex<Option<(i32, i32, u32, u32)>> = std::sync::Mutex::new(None);
 /// The corner the card was last placed under; saved positions are only written and used for it.
@@ -918,6 +924,17 @@ fn track_companion_position<R: TauriRuntime>(window: &tauri::WebviewWindow<R>, a
     });
 }
 
+/// The pill's window box (physical pixels): centred in the display's work area, at its top edge, just under the menu bar.
+fn pill_box(work_x: i32, work_y: i32, work_width: u32, scale: f64) -> (i32, i32, u32, u32) {
+    let width = (PILL_WINDOW_WIDTH * scale).round() as u32;
+    let height = (PILL_WINDOW_HEIGHT * scale).round() as u32;
+    (
+        work_x + (work_width.saturating_sub(width) / 2) as i32,
+        work_y,
+        width,
+        height,
+    )
+}
 fn corner_position(
     corner: &str,
     x: i32,
@@ -1266,6 +1283,9 @@ fn view<R: TauriRuntime>(app: &AppHandle<R>, s: &Snapshot) -> Result<(), String>
         let target: (i32, i32, u32, u32) = match style {
             // Full screen covers the whole display, menu bar included.
             "full" => (origin.x, origin.y, full.width, full.height),
+            // The upcoming-break pill sits just under the menu bar, centred (approved mock
+            // break-fullscreen-countdown, 2026-12-29).
+            "pill" => pill_box(a.position.x, a.position.y, a.size.width, scale),
             // Side is a full-height column on the right edge.
             "side" => {
                 let width = (SIDE_WIDTH * scale).round() as u32;
@@ -1334,6 +1354,8 @@ fn view<R: TauriRuntime>(app: &AppHandle<R>, s: &Snapshot) -> Result<(), String>
         .map_err(|_| "Cannot read companion window state")?
     {
         show_without_activation(app, &w)?;
+    } else {
+        note_front_app_while_shown(app);
     }
     Ok(())
 }
@@ -1372,33 +1394,76 @@ fn show_without_activation<R: TauriRuntime>(
     })
     .map_err(|_| "Cannot display reminder companion".into())
 }
-/// The app the user was in when a reminder appeared. Pressing a reminder button activates
-/// OfficeKit, which raises its main window (owner report 2026-12-01); after the press the user's
-/// app is brought back, so the main window stays where it was.
+/// The app the user is in while a reminder (or the Live Workspace) is on screen. Pressing a reminder button
+/// activates OfficeKit, which raises its main window (owner report 2026-12-01); after the press the user's
+/// app is brought back, so the main window stays where it was. 0 means OfficeKit itself: nothing to bring back.
 static PREVIOUS_FRONT_PID: AtomicI32 = AtomicI32::new(0);
+/// Records the app in front. `fresh` is the moment the window appears: the app in front is taken as it is, 0 when
+/// it is OfficeKit, so a person working in OfficeKit stays there and no app from an older reminder comes back.
+/// Later ticks only ever take another app, never OfficeKit, because a press puts OfficeKit in front.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn record_front_app(front: i32, own: i32, fresh: bool) {
+    let other = front > 0 && front != own;
+    if other {
+        PREVIOUS_FRONT_PID.store(front, Ordering::SeqCst);
+    } else if fresh {
+        PREVIOUS_FRONT_PID.store(0, Ordering::SeqCst);
+    }
+}
+/// A window appearing right after a press on a reminder (Coach me opening the Live Workspace, the next prompt
+/// after ✕) finds OfficeKit in front only because of that press, so it keeps the app the person was in rather
+/// than recording "none" (CodeRabbit on #131: Coach me, then Done, left OfficeKit in front).
+const PRESS_KEEPS_APP: Duration = Duration::from_secs(5);
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn record_on_appearance(front: i32, own: i32, pressed_recently: bool) {
+    // Only a read that saw OfficeKit in front keeps the app; a failed read (front 0) always records none.
+    record_front_app(front, own, !pressed_recently || front <= 0);
+}
 #[cfg(all(target_os = "macos", not(test)))]
-pub(crate) fn remember_frontmost_app() {
-    let pid = guard_appkit(|| {
+fn read_front_app() -> (i32, i32) {
+    let apps = guard_appkit(|| {
         let workspace = objc2_app_kit::NSWorkspace::sharedWorkspace();
         let own = objc2_app_kit::NSRunningApplication::currentApplication().processIdentifier();
-        workspace
+        let front = workspace
             .frontmostApplication()
             .map(|app| app.processIdentifier())
-            .filter(|pid| *pid != own)
-            .unwrap_or(0)
-    })
-    .unwrap_or(0);
-    // Keep the app from the first reminder of a run; OfficeKit itself is never recorded.
-    if pid > 0 {
-        PREVIOUS_FRONT_PID.store(pid, Ordering::SeqCst);
-    }
+            .unwrap_or(0);
+        (front, own)
+    });
+    // A failed read counts as "no other app": on appearance that records none, so no stale app comes back.
+    apps.unwrap_or((0, 0))
+}
+/// Called when a reminder window or the Live Workspace appears.
+#[cfg(all(target_os = "macos", not(test)))]
+pub(crate) fn remember_frontmost_app() {
+    let (front, own) = read_front_app();
+    record_on_appearance(front, own, within(&LAST_COMPANION_PRESS, PRESS_KEEPS_APP));
+}
+#[cfg(all(target_os = "macos", not(test)))]
+fn refresh_frontmost_app() {
+    let (front, own) = read_front_app();
+    record_front_app(front, own, false);
 }
 #[cfg(any(not(target_os = "macos"), test))]
 pub(crate) fn remember_frontmost_app() {}
-/// Brings back the app recorded when the reminder appeared, if it is still running.
+#[cfg(any(not(target_os = "macos"), test))]
+fn refresh_frontmost_app() {}
+/// The app to bring back after a press. It is kept, not used up: a reminder takes more than one press (Start
+/// break, then ✕ or Done when the countdown ends), and each press activates OfficeKit. When the first press cleared
+/// it, the second had nothing to return to and left OfficeKit's window in front (owner report 2026-12-29).
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn previous_app_for_return() -> i32 {
+    PREVIOUS_FRONT_PID.load(Ordering::SeqCst)
+}
+/// While a reminder is on screen, the app in front is noted every tick (OfficeKit itself never is), so a press
+/// returns to the app the person is using now, not the one they used when the reminder appeared.
+fn note_front_app_while_shown<R: TauriRuntime>(app: &AppHandle<R>) {
+    let _ = app.run_on_main_thread(refresh_frontmost_app);
+}
+/// Brings back the app the person was using (see `PREVIOUS_FRONT_PID`), if it is still running.
 #[cfg(all(target_os = "macos", not(test)))]
 pub(crate) fn return_to_previous_app<R: TauriRuntime>(app: &AppHandle<R>) {
-    let pid = PREVIOUS_FRONT_PID.swap(0, Ordering::SeqCst);
+    let pid = previous_app_for_return();
     if pid <= 0 {
         return;
     }
@@ -1486,18 +1551,30 @@ fn with_calendar(snapshot: Snapshot, calendar: &CalendarCore, wall: u64, minute:
         ..snapshot
     };
     snapshot = with_prompts(snapshot, calendar, wall, minute);
-    // Only the break reminders take the full screen or the side panel. A meeting or call prompt stays a corner card,
-    // because it is about something happening now and is not a break.
-    let wellness = !matches!(
-        snapshot.prompt.as_ref().map(|prompt| prompt.kind.as_str()),
-        Some("meeting") | Some("call")
+    snapshot.presentation = prompt_presentation(
+        snapshot.prompt.as_ref(),
+        &snapshot.settings,
+        mic_busy,
+        mic_unknown,
     );
-    snapshot.presentation = if wellness {
-        wellness_presentation(&snapshot.settings, mic_busy, mic_unknown)
-    } else {
-        "corner"
-    };
     snapshot
+}
+
+/// How the current prompt is shown. Only the break reminders take the full screen or the side panel. A meeting or
+/// call prompt stays a corner card, because it is about something happening now and is not a break. The warning
+/// before a break (the teaser) is the small pill under the menu bar in every style, so nothing is covered while
+/// the person works (owner, 2026-12-29).
+fn prompt_presentation(
+    prompt: Option<&Prompt>,
+    settings: &Settings,
+    mic_busy: bool,
+    mic_unknown: bool,
+) -> &'static str {
+    match prompt {
+        Some(p) if matches!(p.kind.as_str(), "meeting" | "call") => "corner",
+        Some(p) if p.phase == "teaser" => "pill",
+        _ => wellness_presentation(settings, mic_busy, mic_unknown),
+    }
 }
 
 fn with_prompts(
@@ -3838,6 +3915,109 @@ mod tests {
         assert_eq!(wellness_presentation(&settings, false, true), "corner");
         assert_eq!(wellness_presentation(&settings, false, false), "full");
         assert_eq!(wellness_presentation(&settings, true, false), "corner");
+    }
+
+    #[test]
+    fn every_press_on_a_reminder_returns_to_the_app_in_use_not_only_the_first() {
+        // The reminder's shown / tick / press steps, with OfficeKit (100), Safari (200) and Notes (300). On the Mac
+        // these run through remember_frontmost_app, note_front_app_while_shown and return_to_previous_app.
+        const OWN: i32 = 100;
+        const SAFARI: i32 = 200;
+        const NOTES: i32 = 300;
+        // A reminder appears over Safari. Start break, then ✕ during the countdown: both presses activate
+        // OfficeKit, so both hand the person back to Safari. The first press used to clear it.
+        record_front_app(SAFARI, OWN, true);
+        assert_eq!(previous_app_for_return(), SAFARI, "first press");
+        record_front_app(OWN, OWN, false); // the tick after the press: OfficeKit is in front
+        assert_eq!(previous_app_for_return(), SAFARI, "second press");
+        // The person moves to Notes while the reminder is still up: a press returns there.
+        record_front_app(NOTES, OWN, false);
+        assert_eq!(previous_app_for_return(), NOTES);
+        // A later reminder appears while the person works in OfficeKit: nothing comes back, not Notes from before.
+        record_front_app(OWN, OWN, true);
+        assert_eq!(previous_app_for_return(), 0, "stays in OfficeKit");
+        record_front_app(OWN, OWN, false);
+        assert_eq!(previous_app_for_return(), 0);
+        // The front app could not be read when it appeared: no stale app either.
+        record_front_app(SAFARI, OWN, true);
+        record_front_app(0, OWN, true);
+        assert_eq!(previous_app_for_return(), 0);
+        // A call reminder over Zoom (Safari here), then Coach me: the press puts OfficeKit in front and the Live
+        // Workspace appears. It keeps Zoom, so Done there returns to the call (CodeRabbit on #131).
+        record_on_appearance(SAFARI, OWN, false);
+        record_on_appearance(OWN, OWN, true);
+        assert_eq!(
+            previous_app_for_return(),
+            SAFARI,
+            "Coach me keeps the call app"
+        );
+        // The read fails right after a press: no stale app, even inside the 5 s.
+        record_on_appearance(0, 0, true);
+        assert_eq!(
+            previous_app_for_return(),
+            0,
+            "a failed read after a press records none"
+        );
+        // Opened on its own while the person works in OfficeKit, it still records none.
+        record_on_appearance(OWN, OWN, false);
+        assert_eq!(previous_app_for_return(), 0);
+    }
+
+    #[test]
+    fn the_pill_sits_centred_under_the_menu_bar_on_any_display_and_scale() {
+        // A 1512 pt wide built-in display whose work area starts under a 37 pt menu bar.
+        assert_eq!(pill_box(0, 37, 1512, 1.0), (596, 37, 320, 64));
+        // The same at 2x: physical pixels.
+        assert_eq!(pill_box(0, 74, 3024, 2.0), (1192, 74, 640, 128));
+        // A second display to the right with its own origin.
+        assert_eq!(pill_box(3024, 50, 2560, 2.0), (3024 + 960, 50, 640, 128));
+        // A work area narrower than the window never moves it left of the display.
+        assert_eq!(pill_box(10, 0, 200, 1.0), (10, 0, 320, 64));
+    }
+
+    #[test]
+    fn the_warning_before_a_break_is_the_pill_in_every_style_and_the_break_keeps_its_style() {
+        let prompt = |kind: &str, phase: &str| Prompt {
+            id: format!("{phase}-{kind}"),
+            kind: kind.into(),
+            phase: phase.into(),
+            remaining_seconds: Some(100),
+            preview: false,
+            record_offer: false,
+            call_app: None,
+            deadline: 0,
+        };
+        let mut settings = Settings::default();
+        for style in ["full", "side", "corner"] {
+            settings.reminder_style = style.into();
+            for kind in KINDS {
+                // The teaser is the pill whatever the style or the microphone state.
+                for (busy, unknown) in [(false, false), (true, false), (false, true)] {
+                    assert_eq!(
+                        prompt_presentation(
+                            Some(&prompt(kind, "teaser")),
+                            &settings,
+                            busy,
+                            unknown
+                        ),
+                        "pill",
+                        "{style} {kind} teaser"
+                    );
+                }
+                // Once it is due, the reminder takes the chosen style, as before.
+                assert_eq!(
+                    prompt_presentation(Some(&prompt(kind, "ready")), &settings, false, false),
+                    style
+                );
+            }
+            // Meeting and call prompts stay the corner card.
+            for kind in ["meeting", "call"] {
+                assert_eq!(
+                    prompt_presentation(Some(&prompt(kind, "ready")), &settings, false, false),
+                    "corner"
+                );
+            }
+        }
     }
 
     #[test]

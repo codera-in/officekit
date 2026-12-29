@@ -49,6 +49,17 @@
       <p id="companion-feedback" class="pcfb" role="status" aria-live="polite"></p>
     </section>
   </main>
+  <!-- The warning before a break: a small pill under the menu bar, in every style (approved mock
+       break-fullscreen-countdown, 2026-12-29). Only the pill takes clicks; ✕ skips this reminder. -->
+  <div id="companion-upnext" class="upnext" hidden>
+    <span class="upnext-dot" aria-hidden="true"></span>
+    <span class="upnext-text" id="companion-upnext-text"><b id="companion-upnext-name">Break</b> in <time id="companion-upnext-time" aria-live="off"></time></span>
+    <!-- A ✕ that could not skip says so here for a few seconds (the card's feedback line is hidden with the card). -->
+    <span class="upnext-note" id="companion-upnext-note" role="status" aria-live="polite"></span>
+    <button type="button" class="pox" id="companion-upnext-close" hidden aria-label="Skip this reminder" title="Skip this reminder"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+  </div>
+  <!-- Always in the page (outside the pill and the card), so the pill's first announcement is read out. -->
+  <p class="sr-only" id="companion-upnext-announce" aria-live="polite" aria-atomic="true"></p>
   <!-- Outside the fading card so the close button stays fully visible while a reminder fades in. -->
   <button type="button" class="pox companion-close" id="companion-close" aria-label="Close reminder" title="Close · Esc" hidden><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
 </body>

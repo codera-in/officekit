@@ -23,6 +23,24 @@
 - Linear: <issue id — ticket updated with root cause + prevention>
 -->
 
+### P-295 — A fix for one path broke a second path that shares the same state
+- Date: 2026-12-29 · Feature: break-upnext-pill · Caught in: CodeRabbit on PR #131 (after the board signed off)
+- Missed by: se-senior-engineer, se-review board · Caught by: CodeRabbit (3 × Minor)
+- What happened: (1) recording "no app" when a window appears over OfficeKit also hit Coach me, which opens the Live Workspace right after a reminder press, so Done there left OfficeKit in front instead of returning to the call. (2) The pill's "Could not skip" note was timed but not tied to its reminder, so the next pill could show it. (3) The pill had no live region of its own, so its first appearance was never announced; the card's region is hidden with the card.
+- Root cause (retro): implementation and review. `PREVIOUS_FRONT_PID` is shared by the reminder and the Live Workspace, and the board checked the reminder paths only; transient UI state (the note) was keyed by time alone; hiding the card also hid its announcer.
+- Prevention: when a fix changes shared state, list every caller of it (here `remember_frontmost_app`: reminder show, Live Workspace open, including from Coach me) and walk each through the new rule. State shown for an action carries the id it belongs to. A view that hides a container checks what live regions go with it.
+- Test: `src-tauri/src/ergonomics.rs` `every_press_on_a_reminder_returns_to_the_app_in_use_not_only_the_first` (Coach me case, seen red with the press ignored); `ui-tests/ergonomics.spec.mjs` "the warning before a break is a small pill…" (note scoped to its reminder, announcement).
+- Linear: none.
+
+### P-294 — The app to return to was used up by the first press on a reminder
+- Date: 2026-12-29 · Feature: break-upnext-pill · Caught in: owner report ("when I'm trying to close it, it opens the app")
+- Missed by: earlier fixes, which only stopped macOS reopen events from showing the main window · Caught by: owner
+- What happened: a press on a reminder activates OfficeKit, so the reminder hands the person back to the app they were in. `return_to_previous_app` cleared the remembered app (`swap(0)`), so only the first press worked: Start break returned, but ✕ or Done later in the same reminder had nothing to return to and left OfficeKit's window in front.
+- Root cause (retro): implementation. "Return once" assumed one press per reminder; a break takes two or three. The earlier fixes guarded the reopen path and were never checked against a second press.
+- Prevention: the remembered app is recorded fresh when a reminder (or the Live Workspace) appears, 0 when OfficeKit itself is in front, then refreshed each tick with any other app; each press returns to it and none uses it up. The first version of this fix kept it forever, so a reminder over OfficeKit sent the person to an app from hours before (review round 1, ARCH-1/CR-1/QA-2), and its test matched source text, a repeat of P-287 (QA-1): the decision now lives in `record_front_app`, which the test drives. The warning before a break is now a pill that covers nothing.
+- Test: `src-tauri/src/ergonomics.rs` `every_press_on_a_reminder_returns_to_the_app_in_use_not_only_the_first`; `ui-tests/ergonomics.spec.mjs` "the warning before a break is a small pill…".
+- Linear: none (owner-reported, no ticket).
+
 ### P-293 — A new setting row was missed by search, kept after deactivation, and dropped a quick second click
 - Date: 2026-12-29 · Feature: temperature-unit · Caught in: CodeRabbit on PR #130 (after the board signed off)
 - Missed by: se-senior-engineer, se-review board · Caught by: CodeRabbit (3 × Minor)
