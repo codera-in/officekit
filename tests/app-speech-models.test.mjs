@@ -365,23 +365,23 @@ test('TinyASR: the window lists the packs, sizes and languages the shell has', a
 
 // Settings › Dictation's language row, model rows and actions for TinyASR, on stand-ins.
 function tinySettings(dictation, { lang = 'auto', state = 'not_installed', have = [], hotkey = 'disabled', select = null } = {}) {
-  const from = settingsWire.indexOf('\n  function langRow(r,model){'), to = settingsWire.indexOf('\n  async function readApple()'), acts = settingsWire.indexOf('\n  async function setModel(id){'), end = settingsWire.indexOf('\n  async function dictChange(');
+  const from = settingsWire.indexOf('\n  function langRow(r,model){'), to = settingsWire.indexOf('\n  async function readApple()'), acts = settingsWire.indexOf('\n  async function dictAct(key,el){'), end = settingsWire.indexOf('\n  async function dictChange(');
   assert.ok(from > 0 && to > from && acts > to && end > acts, 'the TinyASR code is where this test cuts it');
-  const calls = [], stored = {}, shell = { state, lang }, d = { lang, model: { model_id: 'tinyasr', state }, hotkey: { state: hotkey } };
+  const calls = [], stored = {}, timers = [], shell = { state, lang }, d = { lang, model: { model_id: 'tinyasr', state }, hotkey: { state: hotkey } };
   const invoke = async (command, args) => { calls.push([command, plain(args)]);
     if (command === 'dictation_set_spoken_language') { if (select) select(args.language); const p = dictation.tinyPack(args.language), was = dictation.tinyPack(shell.lang); if (p !== was) shell.state = p && have.includes(p.id) ? 'installed' : 'not_installed'; shell.lang = args.language; return args.language === 'auto' ? null : args.language; }
     if (command === 'dictation_model_select') { shell.lang = 'auto'; shell.state = 'not_installed'; }
     if (command === 'dictation_prepare_model') shell.state = 'preparing';
     return null; };
   const esc = text => String(text).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const setup = setupOf(), context = { native: () => invoke, D: () => d, esc, ico: () => '', redraw() {}, say(_, text, err) { if (err) calls.push(['said', text]); }, readInventory: async () => {}, errText: (e, fallback) => e.message || fallback, setTimeout: () => 0, clearTimeout() {},
+  const setup = setupOf(), context = { native: () => invoke, D: () => d, esc, ico: () => '', redraw() {}, say(_, text, err) { if (err) calls.push(['said', text]); }, readInventory: async () => {}, errText: (e, fallback) => e.message || fallback, setTimeout: fn => timers.push(fn), clearTimeout() {}, readFeatures: async () => {},
     SR: { inventory: have.map(id => ({ model_id: id, model: id, state: 'installed', size_bytes: 1e6 })), invErr: '', modelMsg: '', modelErr: false, resume: false },
     localStorage: { setItem: (k, v) => { stored[k] = String(v); } }, hist: () => null,
     SU: { MODELS: setup.MODELS, modelSummary: setup.modelSummary, saveSettings: async () => {}, setDictationShortcut: async on => { calls.push(['shortcut', on]); return true; }, keepDictationShortcutWish: () => { calls.push(['wish kept']); } },
     DXA: { TINY: dictation.TINY, tinyPack: dictation.tinyPack, spokenFor: dictation.spokenFor, refreshHotkey: async () => {}, refreshModel: async () => (d.model = { model_id: 'tinyasr', state: shell.state, message: '' }) } };
   vm.createContext(context);
   vm.runInContext(`${SM_TABLE}${waitLine()}${line(settingsWire, /\n  const mb=.*\n/, 'mb')}${settingsWire.slice(from, to)}${settingsWire.slice(acts, end)}`, context);
-  return { calls, stored, state: d, names: () => calls.map(c => c[0]), row: () => vm.runInContext("langRow(['sel','Spoken language',''],'tinyasr')", context), model: () => vm.runInContext('modelRows(D().model)', context), resume: () => context.SR.resume, choose: l => context.setTinyLang(l), setModel: id => context.setModel(id) };
+  return { calls, stored, state: d, names: () => calls.map(c => c[0]), row: () => vm.runInContext("langRow(['sel','Spoken language',''],'tinyasr')", context), model: () => vm.runInContext('modelRows(D().model)', context), resume: () => context.SR.resume, off: () => context.dictAct('dict.on', { getAttribute: () => 'true' }), downloaded: async () => { shell.state = 'installed'; await timers.pop()(); }, choose: l => context.setTinyLang(l), setModel: id => context.setModel(id) };
 }
 const group = (html, label) => { const m = new RegExp(`<optgroup label="${label}">([\\s\\S]*?)</optgroup>`).exec(html); return m ? [...m[1].matchAll(/<option [^>]*>([^<]*)</g)].map(x => x[1]) : null; };
 
@@ -474,6 +474,19 @@ test('TinyASR: choosing the model keeps a language it knows and downloads its pa
   await on.setModel('tinyasr');
   assert.deepEqual(on.names().slice(-2), ['wish kept', 'dictation_prepare_model']);
   assert.equal(tamil.state.lang, 'ta');
+});
+
+test('the shortcut comes back when the download ends, unless it was switched off meanwhile', async () => {
+  const { dictation } = await startDictation(), shortcut = s => s.calls.filter(c => c[0] === 'shortcut').map(c => c[1]);
+  const kept = tinySettings(dictation, { lang: 'ta', state: 'ready', have: ['tinyasr:ta-te-kn-ml'], hotkey: 'ready' });
+  await kept.choose('hi');
+  await kept.downloaded();
+  assert.deepEqual(shortcut(kept), [false, true]);
+  const off = tinySettings(dictation, { lang: 'ta', state: 'ready', have: ['tinyasr:ta-te-kn-ml'], hotkey: 'ready' });
+  await off.choose('hi');
+  await off.off();
+  await off.downloaded();
+  assert.deepEqual(shortcut(off), [false, false]);
 });
 
 test('TinyASR: at launch the saved language is told first, and the state is then read for its pack', async () => {

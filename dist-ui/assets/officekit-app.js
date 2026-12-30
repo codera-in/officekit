@@ -56375,6 +56375,7 @@ if(OfficeKitData.source==='real'){
     const f=native(), S=DXA.stores; if(!f) return;
     if(key==='dict.on'){ const on=el.getAttribute('aria-checked')==='true';
       if(!on&&!pgOk('microphone')){ toast('Needs Microphone access. Allow it in Permissions.'); return; }
+      if(on) SR.resume=false; // Off, chosen while a model downloads, is not undone when the download ends
       const r=await SU.setDictationShortcut(!on);
       say('dictation',!r?'The speech to text shortcut could not be changed.':r==='pending'?'The shortcut will turn on as soon as the speech model is ready and access is allowed.':'',!r);
       await DXA.refreshHotkey(); readFeatures().then(()=>redraw('dictation')); return; }
