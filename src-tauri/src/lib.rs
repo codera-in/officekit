@@ -6524,14 +6524,27 @@ fn dictation_set_translation_mode(
         .0
         .lock()
         .map_err(|_| "Dictation mode is unavailable".to_string())?;
+    change_translation_mode(&mut current, enabled, meeting_recorder::busy())?;
+    Ok(enabled)
+}
+
+#[cfg(target_os = "macos")]
+fn change_translation_mode(
+    current: &mut DictationRuntimeState,
+    enabled: bool,
+    transcribing: bool,
+) -> Result<(), String> {
     if current.capture_active || current.meeting_recording {
         return Err("Stop recording before changing dictation mode".into());
+    }
+    if transcribing && enabled != current.translate_to_english {
+        return Err(STILL_TRANSCRIBING.into());
     }
     if enabled && !current.model.whisper_supports_english_translation() {
         return Err("Speech-to-English translation requires Whisper Medium or Large v3".into());
     }
     current.translate_to_english = enabled;
-    Ok(enabled)
+    Ok(())
 }
 
 /// Every other model hears all its languages with the files it has. TinyASR's next language can
@@ -6543,6 +6556,10 @@ fn change_spoken_language(
     home: Option<&std::path::Path>,
     transcribing: bool,
 ) -> Result<(), String> {
+    // Each stretch still waiting reads the language when its turn comes, whatever the model.
+    if transcribing && language != current.spoken_language {
+        return Err(STILL_TRANSCRIBING.into());
+    }
     let pack = |language: Option<&str>| language.and_then(tiny_asr::pack_for);
     if current.model == DictationModel::TinyAsr
         && pack(language.as_deref()) != pack(current.spoken_language.as_deref())
@@ -6556,9 +6573,6 @@ fn change_spoken_language(
                 "Disable the {} shortcut, stop recording, and wait for setup before switching languages",
                 current.hotkey_key.display_name()
             ));
-        }
-        if transcribing {
-            return Err(STILL_TRANSCRIBING.into());
         }
         current.engine = None;
         current.model_progress = None;
@@ -8441,9 +8455,17 @@ mod tests {
         current.model_state = ModelState::Preparing;
         assert!(change(&mut current, "hi").is_err());
         current.model_state = ModelState::Ready;
+        // Tamil is in the pack of Telugu, but words still waiting would be heard as the wrong one.
+        for language in ["hi", "ta"] {
+            assert_eq!(
+                change_spoken_language(&mut current, Some(language.into()), Some(&home), true),
+                Err(super::STILL_TRANSCRIBING.into())
+            );
+        }
         assert_eq!(
-            change_spoken_language(&mut current, Some("hi".into()), Some(&home), true),
-            Err(super::STILL_TRANSCRIBING.into())
+            change_spoken_language(&mut current, Some("te".into()), Some(&home), true),
+            Ok(()),
+            "the same language is no change"
         );
         assert_eq!(current.spoken_language.as_deref(), Some("te"));
         assert!(current.engine.is_some());
@@ -8460,10 +8482,30 @@ mod tests {
         current.hotkey_state = HotkeyState::Ready;
         assert_eq!(
             change_spoken_language(&mut current, Some("ta".into()), Some(&home), true),
-            Ok(())
+            Err(super::STILL_TRANSCRIBING.into())
         );
+        assert_eq!(current.spoken_language.as_deref(), Some("ko"));
+        assert_eq!(change(&mut current, "ta"), Ok(()));
         assert_eq!(current.model_state, ModelState::Ready);
         std::fs::remove_dir_all(&home).unwrap();
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn translation_is_not_changed_while_a_stopped_recording_is_being_transcribed() {
+        use super::{change_translation_mode, DictationModel};
+        let runtime = super::DictationRuntime::new(None, true);
+        let mut current = runtime.0.lock().unwrap();
+        current.model = DictationModel::WhisperMedium;
+        assert_eq!(
+            change_translation_mode(&mut current, true, true),
+            Err(super::STILL_TRANSCRIBING.into())
+        );
+        assert!(!current.translate_to_english);
+        assert_eq!(change_translation_mode(&mut current, false, true), Ok(()));
+        assert_eq!(change_translation_mode(&mut current, true, false), Ok(()));
+        assert!(current.translate_to_english);
+        assert!(change_translation_mode(&mut current, false, true).is_err());
     }
 
     /// A home folder of the test's own. macOS reaches the temporary folder through a symlink, and

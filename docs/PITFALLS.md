@@ -23,6 +23,15 @@
 - Linear: <issue id — ticket updated with root cause + prevention>
 -->
 
+### P-300 — A guard stopped one way to spoil the last words and let the other through
+- Date: 2026-12-30 · Feature: tinyasr · Caught in: CodeRabbit on PR #133 (after the board closed)
+- Missed by: se-senior-engineer, se-review board · Caught by: CodeRabbit (Minor)
+- What happened: a model or pack change was refused while a stopped recording was still being transcribed, because it unloads the engine. A language change that keeps the engine was not, so the stretches still waiting would have been heard as the new language. For every other model that gap was older. The board had seen that the comment promised more than the code did (CR-8), and the comment was changed instead of the code.
+- Root cause (retro): implementation and review. The guard was written for "the engine is dropped", not for everything a waiting stretch reads when its turn comes: the engine, the language, the translation setting.
+- Prevention: before guarding work that is still queued, list what each queued piece reads when it starts, and guard the change of each. When a comment and the code disagree, first ask whether the comment is the correct one.
+- Test: `src-tauri/src/lib.rs` `a_tinyasr_language_in_another_pack_is_a_model_switch…` (same pack, and Whisper, while transcribing) and `translation_is_not_changed_while_a_stopped_recording_is_being_transcribed` (found while writing this entry).
+- Linear: none.
+
 ### P-299 — An early return skipped the step every other exit does
 - Date: 2026-12-30 · Feature: tinyasr · Caught in: review round 1
 - Missed by: se-senior-engineer · Caught by: se-code-reviewer (CR-1, MAJOR)
@@ -30,6 +39,7 @@
 - Root cause (retro): implementation. The test for the new exit ran with the shortcut off, the one setup where nothing needs putting back.
 - Prevention: before adding a return to a function that changes something and undoes it later, list what its other exits put back. Test the new exit with that thing switched on.
 - Test: `tests/app-speech-models.test.mjs` "TinyASR: choosing the model keeps a language it knows…" (the shortcut on).
+- Same pull request, CodeRabbit: the exit that starts a download kept the wish only in memory, for every model, so quitting during the download lost it too. The fix for one exit is checked against all of them: `keepDictationShortcutWish`, same test file.
 - Linear: none.
 
 ### P-298 — A new kind of id reached one screen's list and not the places that compare it

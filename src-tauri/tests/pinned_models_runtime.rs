@@ -387,6 +387,23 @@ fn cpu_seconds() -> f64 {
     seconds(usage.ru_utime) + seconds(usage.ru_stime)
 }
 
+/// A folder of the test's own, removed also when the test panics.
+struct TestFolder(std::path::PathBuf);
+
+impl TestFolder {
+    fn new(name: &str) -> Self {
+        let folder = std::env::temp_dir().join(format!("{name}-{}", uuid::Uuid::new_v4()));
+        fs::create_dir(&folder).expect("test folder");
+        Self(folder)
+    }
+}
+
+impl Drop for TestFolder {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
 /// Every pack must hold the languages OfficeKit says it has, under the codes it is asked by.
 /// OFFICEKIT_TINYASR_PACKS is a folder with all the pinned `.tzf.gz` files.
 #[test]
@@ -395,10 +412,10 @@ fn local_tinyasr_packs_have_their_languages() {
     let source = std::path::PathBuf::from(
         std::env::var("OFFICEKIT_TINYASR_PACKS").expect("set OFFICEKIT_TINYASR_PACKS"),
     );
-    let root = std::env::temp_dir().join(format!("tinyasr-packs-{}", std::process::id()));
+    let root = TestFolder::new("tinyasr-packs");
     let mut wrong = Vec::new();
     for pack in officekit_lib::tiny_asr::PACKS {
-        let folder = pack.folder(&root);
+        let folder = pack.folder(&root.0);
         fs::create_dir_all(&folder).expect("folder");
         let name = pack.files.files[0].local;
         fs::hard_link(source.join(name), folder.join(name))
@@ -418,7 +435,6 @@ fn local_tinyasr_packs_have_their_languages() {
             Err(error) => wrong.push(format!("{name}: {error}")),
         }
     }
-    let _ = fs::remove_dir_all(&root);
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
 

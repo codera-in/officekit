@@ -337,7 +337,7 @@ if(OfficeKitData.source==='real'){
     if(SR.resume) await SU.setDictationShortcut(true); SR.resume=false; await DXA.refreshHotkey(); redraw('dictation');
   }
   function startDownload(){
-    const f=native(); SR.modelErr=false; SR.modelMsg='Starting the download…';
+    const f=native(); SR.modelErr=false; SR.modelMsg='Starting the download…'; if(SR.resume) SU.keepDictationShortcutWish();
     D().model={...(D().model||{}),state:'preparing',message:'Starting the download…',progress:null}; redraw('dictation');
     f('dictation_prepare_model').catch(e=>{ D().model={...(D().model||{}),state:'failed',message:errText(e,'The download failed. Try again.')}; SR.modelErr=true; SR.modelMsg=D().model.message; redraw('dictation'); });
     clearTimeout(SR.dl);

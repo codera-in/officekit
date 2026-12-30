@@ -384,8 +384,8 @@ impl Busy {
     }
 }
 
-/// Whether a recording runs or its last words are still being transcribed. Those words need the loaded model, so
-/// nothing that would unload it is done until this is false.
+/// Whether a recording runs or its last words are still being transcribed. Those words need the loaded model and
+/// the language they were spoken in, so neither changes until this is false.
 pub fn busy() -> bool {
     BUSY.load(Ordering::SeqCst)
 }

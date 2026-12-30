@@ -19665,6 +19665,12 @@ const g={document:{...doc,readyState:'loading'},addEventListener(){},location:{s
     }
   }
 
+  // Turning the shortcut off for a model change also saves it as off. While a download runs it is still wanted: saved
+  // here, it comes back when the model is ready, also after a quit. Nothing is asked of the shell, which would refuse.
+  function keepDictationShortcutWish() {
+    if (typeof global.persistDictationHotkeyEnabled === 'function') global.persistDictationHotkeyEnabled(true);
+  }
+
   function dictationWished() {
     try { return global.localStorage.getItem(HOTKEY_WISH_KEY) === 'true'; } catch (_) { return false; }
   }
@@ -20036,7 +20042,7 @@ const g={document:{...doc,readyState:'loading'},addEventListener(){},location:{s
 
   global.officekitSetup = {
     open, close, isOpen: () => !!state.root || state.deciding === true, isDone, markDone, refreshBanners, PERMISSIONS, TOOLS,
-    readSaved, saveSettings, refreshAccess, accessAction, requestAccess, readPermission, setDictationShortcut,
+    readSaved, saveSettings, refreshAccess, accessAction, requestAccess, readPermission, setDictationShortcut, keepDictationShortcutWish,
     MODELS, today, readModel, modelSummary, readTools,
     accessState: () => ({ ...state.access }),
     // What to press in System Settings, in the words this version of macOS uses (only App control has any).
@@ -56520,7 +56526,7 @@ if(OfficeKitData.source==='real'){
     if(SR.resume) await SU.setDictationShortcut(true); SR.resume=false; await DXA.refreshHotkey(); redraw('dictation');
   }
   function startDownload(){
-    const f=native(); SR.modelErr=false; SR.modelMsg='Starting the download…';
+    const f=native(); SR.modelErr=false; SR.modelMsg='Starting the download…'; if(SR.resume) SU.keepDictationShortcutWish();
     D().model={...(D().model||{}),state:'preparing',message:'Starting the download…',progress:null}; redraw('dictation');
     f('dictation_prepare_model').catch(e=>{ D().model={...(D().model||{}),state:'failed',message:errText(e,'The download failed. Try again.')}; SR.modelErr=true; SR.modelMsg=D().model.message; redraw('dictation'); });
     clearTimeout(SR.dl);

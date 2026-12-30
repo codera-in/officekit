@@ -64,7 +64,7 @@ Implements `docs/hld/speech-model-lifecycle.md`.
     On 24 minutes of synthetic English that took missing words from 257 to 0 of 4,580.
     Live preview decodes 1.5 s windows. At launch the window sends the saved language
     and reads the model status again, since that decides which pack is meant.
-    Neither the model nor the pack changes, and the pack in use is not removed, while a
+    Neither the model nor the language changes, and the pack in use is not removed, while a
     stopped recording is still being transcribed (`meeting_recorder::busy`): its last words
     need the engine and the language they were spoken for.
     Risk: every pack comes from one personal GitHub repository. The pins protect what is

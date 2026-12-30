@@ -717,7 +717,7 @@ test('the open local speech models, translation and the spoken language are rout
   assert.match(backend, /ensure_pinned_model_files\(model, spoken_language\.as_deref\(\), &app\)\s*\.and_then\(\|directory\| tiny_asr::Engine::open\(&directory\)\)/);
   assert.match(backend, /DictationEngine::Tiny\(engine\) => engine\.transcribe\(samples, spoken_language\)/);
   // Neither the model, its language's pack nor its files change while a stopped recording is still being transcribed.
-  for (const call of ['select_speech_model', 'change_spoken_language', 'remove_speech_model']) {
+  for (const call of ['select_speech_model', 'change_spoken_language', 'change_translation_mode', 'remove_speech_model']) {
     assert.match(backend, new RegExp(`    ${call}\\((?:[^;]*?),\\s*meeting_recorder::busy\\(\\),?\\s*\\)\\?;`), call);
   }
   // SenseVoice is told the spoken language; long sound goes to it in pieces.
@@ -791,4 +791,16 @@ test('turning the shortcut on before the model is ready is remembered as pending
   assert.equal(await settingsWindow.officekitSetup.setDictationShortcut(true), 'pending');
   settingsWindow.enablePreparedDictationHotkey = async () => ({ state: 'ready' });
   assert.equal(await settingsWindow.officekitSetup.setDictationShortcut(true), true);
+});
+
+test('a shortcut that is off only while a model downloads is saved as wanted, without asking the shell', () => {
+  const saved = [], sent = [];
+  const settingsWindow = {
+    document: { readyState: 'loading', addEventListener() {} },
+    __TAURI__: { core: { invoke: async command => { sent.push(command); } } },
+    persistDictationHotkeyEnabled: on => saved.push(on),
+  };
+  vm.runInNewContext(read('assets/officekit-setup.js'), { window: settingsWindow });
+  settingsWindow.officekitSetup.keepDictationShortcutWish();
+  assert.deepEqual([saved, sent], [[true], []]);
 });

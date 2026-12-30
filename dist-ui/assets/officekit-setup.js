@@ -284,6 +284,12 @@
     }
   }
 
+  // Turning the shortcut off for a model change also saves it as off. While a download runs it is still wanted: saved
+  // here, it comes back when the model is ready, also after a quit. Nothing is asked of the shell, which would refuse.
+  function keepDictationShortcutWish() {
+    if (typeof global.persistDictationHotkeyEnabled === 'function') global.persistDictationHotkeyEnabled(true);
+  }
+
   function dictationWished() {
     try { return global.localStorage.getItem(HOTKEY_WISH_KEY) === 'true'; } catch (_) { return false; }
   }
@@ -655,7 +661,7 @@
 
   global.officekitSetup = {
     open, close, isOpen: () => !!state.root || state.deciding === true, isDone, markDone, refreshBanners, PERMISSIONS, TOOLS,
-    readSaved, saveSettings, refreshAccess, accessAction, requestAccess, readPermission, setDictationShortcut,
+    readSaved, saveSettings, refreshAccess, accessAction, requestAccess, readPermission, setDictationShortcut, keepDictationShortcutWish,
     MODELS, today, readModel, modelSummary, readTools,
     accessState: () => ({ ...state.access }),
     // What to press in System Settings, in the words this version of macOS uses (only App control has any).

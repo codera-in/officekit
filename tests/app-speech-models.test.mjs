@@ -377,7 +377,7 @@ function tinySettings(dictation, { lang = 'auto', state = 'not_installed', have 
   const setup = setupOf(), context = { native: () => invoke, D: () => d, esc, ico: () => '', redraw() {}, say(_, text, err) { if (err) calls.push(['said', text]); }, readInventory: async () => {}, errText: (e, fallback) => e.message || fallback, setTimeout: () => 0, clearTimeout() {},
     SR: { inventory: have.map(id => ({ model_id: id, model: id, state: 'installed', size_bytes: 1e6 })), invErr: '', modelMsg: '', modelErr: false, resume: false },
     localStorage: { setItem: (k, v) => { stored[k] = String(v); } }, hist: () => null,
-    SU: { MODELS: setup.MODELS, modelSummary: setup.modelSummary, saveSettings: async () => {}, setDictationShortcut: async on => { calls.push(['shortcut', on]); return true; } },
+    SU: { MODELS: setup.MODELS, modelSummary: setup.modelSummary, saveSettings: async () => {}, setDictationShortcut: async on => { calls.push(['shortcut', on]); return true; }, keepDictationShortcutWish: () => { calls.push(['wish kept']); } },
     DXA: { TINY: dictation.TINY, tinyPack: dictation.tinyPack, spokenFor: dictation.spokenFor, refreshHotkey: async () => {}, refreshModel: async () => (d.model = { model_id: 'tinyasr', state: shell.state, message: '' }) } };
   vm.createContext(context);
   vm.runInContext(`${SM_TABLE}${waitLine()}${line(settingsWire, /\n  const mb=.*\n/, 'mb')}${settingsWire.slice(from, to)}${settingsWire.slice(acts, end)}`, context);
@@ -435,7 +435,7 @@ test('TinyASR: choosing a language downloads its pack once; a language of the sa
   const { dictation } = await startDictation();
   const first = tinySettings(dictation, { hotkey: 'ready' });
   await first.choose('ta');
-  assert.deepEqual(first.names(), ['shortcut', 'dictation_set_spoken_language', 'dictation_prepare_model'], 'the shortcut goes off for a new model file');
+  assert.deepEqual(first.names(), ['shortcut', 'dictation_set_spoken_language', 'wish kept', 'dictation_prepare_model'], 'the shortcut goes off for a new model file, and stays wanted if the app quits during the download');
   assert.equal(first.stored['officekit.dictation.language'], 'ta');
   const same = tinySettings(dictation, { lang: 'ta', state: 'ready', have: ['tinyasr:ta-te-kn-ml'], hotkey: 'ready' });
   await same.choose('te');
@@ -469,7 +469,10 @@ test('TinyASR: choosing the model keeps a language it knows and downloads its pa
   assert.equal(wanted.resume(), false, 'nothing is left to turn on a shortcut the person switches off meanwhile');
   const tamil = tinySettings(dictation, { lang: 'ta' });
   await tamil.setModel('tinyasr');
-  assert.deepEqual(tamil.names().slice(-2), ['dictation_set_spoken_language', 'dictation_prepare_model']);
+  assert.deepEqual(tamil.names().slice(-2), ['dictation_set_spoken_language', 'dictation_prepare_model'], 'a shortcut that was off is not wanted');
+  const on = tinySettings(dictation, { lang: 'ta', hotkey: 'ready' });
+  await on.setModel('tinyasr');
+  assert.deepEqual(on.names().slice(-2), ['wish kept', 'dictation_prepare_model']);
   assert.equal(tamil.state.lang, 'ta');
 });
 
