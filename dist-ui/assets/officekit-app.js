@@ -55399,15 +55399,18 @@ if(OfficeKitData.source==='real'){
     const info=AU.readyLine(view,panel,A.native||{desktop:!!native()},{recording,language:lang,source:recording?A.rec.source:'microphone'});
     return pgReadyLine(info.tone,info.parts,info.link&&info.link.label);
   };
-  const modelSize=m=>{ const said=/([\d.]+ [MG]B)/.exec((SM[m.id]||[])[2]||''); return said?` · ${said[1]}`:''; };
+  // TinyASR's pack follows from the spoken language: without one there is nothing to download, and each pack has its size.
+  const tinyNow=()=>{ const D=window.OfficeKitDictation; return D?D.tinyPack(D.state.lang):null; };
+  const modelSize=m=>{ if(m.id==='tinyasr'){ const p=tinyNow(); return p?` · ${p.mb} MB`:''; } const said=/([\d.]+ [MG]B)/.exec((SM[m.id]||[])[2]||''); return said?` · ${said[1]}`:''; };
   // The setup steps (1.0.190 renderSetup): the model, the microphone, this Mac's audio for a call, Accessibility to type.
   function stepsHTML(view,panel){
     if(A.rec&&!A.rec.stopping) return '';
     const N=A.native, steps=AU.setupSteps(view,panel,N), miss=steps.filter(s=>s.required&&!s.done).length; if(!miss) return '';
     let n=0; const m=N.model||{}, frac=m.progress&&Number.isFinite(m.progress.fraction)?Math.round(Math.max(0,Math.min(1,m.progress.fraction))*100):null;
+    const noLang=m.id==='tinyasr'&&m.state==='not_installed'&&!tinyNow();
     const how=k=>N[k]==='denied'?'Open System Settings':'Allow';
     const row=s=>{ const mark=s.done?ico('check'):s.required?String(++n):'';
-      const [title,sub,act]=s.id==='model'?['Download a speech model',!m.state?(s.done?'Model ready. Speech to text works offline.':'Checking what is on this Mac…'):m.state==='not_installed'?`${m.model||'The speech model'}${modelSize(m)}. Downloaded once, then it works offline.`:m.state==='preparing'&&PG_WAIT[m.id]?`${m.message||''} ${PG_WAIT[m.id]}`.trim():m.message,s.done||!m.state||m.state==='preparing'||m.state==='unsupported'?'':`<a class="link acc" data-aud="model">${m.state==='failed'?'Retry setup':'Download'}</a>`]
+      const [title,sub,act]=s.id==='model'?['Download a speech model',!m.state?(s.done?'Model ready. Speech to text works offline.':'Checking what is on this Mac…'):noLang?m.message:m.state==='not_installed'?`${m.model||'The speech model'}${modelSize(m)}. Downloaded once, then it works offline.`:m.state==='preparing'&&PG_WAIT[m.id]?`${m.message||''} ${PG_WAIT[m.id]}`.trim():m.message,s.done||!m.state||m.state==='preparing'||m.state==='unsupported'?'':noLang?'<a class="link acc" data-act="gotoset" data-s="dictation">Open Settings</a>':`<a class="link acc" data-aud="model">${m.state==='failed'?'Retry setup':'Download'}</a>`]
         :s.id==='microphone'?['Allow the microphone',N.inputMissing?'No microphone detected. Connect one, or choose an input in macOS System Settings → Sound → Input.':'macOS asks once',s.done?'':`<a class="link acc" data-audperm="microphone">${how('microphone')}</a>`]
         :s.id==='screen'?['Allow this Mac’s audio','Screen & System Audio Recording, to hear the other people on a call',s.done?'':`<a class="link acc" data-audperm="screen">${how('screen')}</a>`]
         :['App control (optional)','Only needed to type dictation into other apps',s.done?'':`<a class="link acc" data-audperm="accessibility">${how('accessibility')}</a>`];
@@ -56337,11 +56340,11 @@ if(OfficeKitData.source==='real'){
     const names=[...new Set(p.languages.map(l=>l[1].replace(/ \(.*/,'')))]; return `${p.mb} MB model download for ${names.length<2?names[0]:`${names.slice(0,-1).join(', ')} and ${names.at(-1)}`}`; }
   const histPolicy=()=>{ try{ const h=hist(); return h?h.retention():{enabled:false,days:30}; }catch(_){ return {enabled:false,days:30}; } };
   function modelRows(m){
-    const id=m.model_id||'parakeet_v3', sum=SU.modelSummary(m.state?m:null), busy=sum.busy, tiny=id==='tinyasr', noLang=tiny&&!DXA.tinyPack(D().lang);
+    const id=m.model_id||'parakeet_v3', sum=SU.modelSummary(m.state?m:null), busy=sum.busy, tiny=id==='tinyasr', pack=tiny?DXA.tinyPack(D().lang):null, noLang=tiny&&!pack, inUse=tiny?pack&&pack.id:id;
     const info=tiny?[SM.tinyasr[0],SM.tinyasr[1],tinySize(),SM.tinyasr[3]]:SM[id]||SM.parakeet_v3;
     const chip=sum.ready?'<span class="chip-ok">Downloaded</span>':busy?`<span class="chip-n">Downloading ${sum.fraction||0}%</span>`:m.state==='failed'?'<span class="chip-warn">Download failed</span>':m.state==='unsupported'?'<span class="chip-warn">Unavailable on this Mac</span>':'<span class="chip-n">Not downloaded</span>';
     const inst=(SR.inventory||[]).filter(x=>x.state==='installed'||x.state==='ready'), speech=inst.filter(x=>x.removable!==false);
-    const lib=inst.length?`<div class="ssub">Downloaded models · ${speech.length} ${speech.length===1?'model':'models'} · ${mb(inst.reduce((s,x)=>s+(Number(x.size_bytes)||0),0))}</div>${inst.map(x=>`<div class="srow pitem"><span class="pic">${ico('mic')}</span><span class="t"><b>${esc(x.model)} · ${mb(x.size_bytes)}</b><span>${x.removable===false?'Removed with the last Parakeet model':x.model_id===id?'In use':''}</span></span>${x.removable===false?'':`<a class="link red" data-sk="dict.rmmodel" data-id="${esc(x.model_id)}">Remove model</a>`}</div>`).join('')}<p class="snote">Removing a model only frees its local model files. Saved transcripts stay on this Mac.</p>`
+    const lib=inst.length?`<div class="ssub">Downloaded models · ${speech.length} ${speech.length===1?'model':'models'} · ${mb(inst.reduce((s,x)=>s+(Number(x.size_bytes)||0),0))}</div>${inst.map(x=>`<div class="srow pitem"><span class="pic">${ico('mic')}</span><span class="t"><b>${esc(x.model)} · ${mb(x.size_bytes)}</b><span>${x.removable===false?'Removed with the last Parakeet model':x.model_id===inUse?'In use':''}</span></span>${x.removable===false?'':`<a class="link red" data-sk="dict.rmmodel" data-id="${esc(x.model_id)}">Remove model</a>`}</div>`).join('')}<p class="snote">Removing a model only frees its local model files. Saved transcripts stay on this Mac.</p>`
       :SR.invErr?`<p class="snote ps-warn" role="alert">${esc(SR.invErr)} <a class="link acc" data-sk="dict.inv">Retry model list</a></p>`:'';
     const wait=PG_WAIT[id]||'', line=SR.modelMsg||(busy?`${sum.text} It keeps going if you leave this page.${wait?' '+wait:''}`:m.state==='failed'?m.message||'':'');
     return `<div class="srow"><span class="t"><b>Speech model</b><span>${esc(info[0])}.${info[1]?' '+esc(info[1]):''}</span></span>${chip}<select aria-label="Speech model" data-sk="dict.model" ${busy||m.state==='unsupported'?'disabled':''}>${SU.MODELS.map(x=>`<option value="${esc(x.id)}" ${x.id===id?'selected':''}>${esc(x.label)}${x.size?' · '+esc(x.size):''}</option>`).join('')}${SU.MODELS.some(x=>x.id===id)?'':`<option value="${esc(id)}" selected>${esc(m.model||id)}</option>`}</select></div>
@@ -56498,7 +56501,9 @@ if(OfficeKitData.source==='real'){
     catch(e){ if(wasOn) await SU.setDictationShortcut(true); SR.resume=false; SR.modelErr=true; SR.modelMsg=errText(e,'The model could not be changed right now.'); await DXA.refreshModel(); redraw('dictation'); return; }
     const m=await DXA.refreshModel(), label=(SU.MODELS.find(x=>x.id===id)||{}).label||'The speech model';
     if(m&&SU.modelSummary(m).ready){ SR.modelMsg=`Switched to ${label}.`; if(SR.resume) await SU.setDictationShortcut(true); SR.resume=false; await DXA.refreshHotkey(); redraw('dictation'); return; }
-    if(id==='tinyasr'&&!DXA.tinyPack(D().lang)){ redraw('dictation'); return; } // nothing to download until a language is chosen
+    // Nothing to download until a language is chosen. The shortcut stays wanted, also if the app quits before that: it comes
+    // back by itself when the pack is here (OfficeKitDictation.restoreIfWaiting).
+    if(id==='tinyasr'&&!DXA.tinyPack(D().lang)){ if(SR.resume) await SU.setDictationShortcut(true); SR.resume=false; await DXA.refreshHotkey(); redraw('dictation'); return; }
     startDownload();
   }
   // Another TinyASR language. In the same pack it only changes what the model listens for; in another pack it is another
@@ -56509,7 +56514,7 @@ if(OfficeKitData.source==='real'){
       D().lang=(await f('dictation_set_spoken_language',{language:lang}))||'auto';
       try{ localStorage.setItem('officekit.dictation.language',D().lang); }catch(_){ /* the native side has it */ } say('dictation',''); }
     catch(e){ if(wasOn){ await SU.setDictationShortcut(true); SR.resume=false; } say('dictation',errText(e,'The spoken language could not be changed.'),true); await DXA.refreshHotkey(); redraw('dictation'); return; }
-    if(!other){ redraw('dictation'); return; }
+    if(!other&&SU.modelSummary(D().model||{}).ready){ redraw('dictation'); return; }
     const m=await DXA.refreshModel();
     if(!m||!SU.modelSummary(m).ready){ startDownload(); return; }
     if(SR.resume) await SU.setDictationShortcut(true); SR.resume=false; await DXA.refreshHotkey(); redraw('dictation');

@@ -3,6 +3,8 @@
 //   node scripts/run-speech-model-runtime-check.mjs sensevoice
 //   node scripts/run-speech-model-runtime-check.mjs nemotron
 //   node scripts/run-speech-model-runtime-check.mjs tinyasr   (English, Tamil and Hindi packs)
+//   OFFICEKIT_TINYASR_PACKS=<folder> node scripts/run-speech-model-runtime-check.mjs tinyasr-packs
+//     (each of the 37 packs, as .tzf.gz files in one folder, has the languages OfficeKit lists for it)
 //
 // The model must already be on this Mac unless OFFICEKIT_SPEECH_ALLOW_DOWNLOAD=1 is set. Either
 // way the test checks every file against its pinned size and SHA-256 before loading it.
@@ -37,8 +39,13 @@ const root = path.resolve(import.meta.dirname, '..');
 if (process.platform !== 'darwin' || process.arch !== 'arm64') {
   throw new Error('Speech model runtime verification requires macOS on Apple silicon.');
 }
+if (process.argv[2] === 'tinyasr-packs') {
+  if (!process.env.OFFICEKIT_TINYASR_PACKS) throw new Error('Set OFFICEKIT_TINYASR_PACKS to the folder with the pack files.');
+  const { status } = spawnSync('cargo', ['test', '--manifest-path', 'src-tauri/Cargo.toml', '--test', 'pinned_models_runtime', '--', '--ignored', '--exact', 'local_tinyasr_packs_have_their_languages', '--nocapture'], { cwd: root, stdio: 'inherit' });
+  process.exit(status ?? 1);
+}
 const model = MODELS[process.argv[2]];
-if (!model) throw new Error(`Name the model to check: ${Object.keys(MODELS).join(', ')}.`);
+if (!model) throw new Error(`Name the model to check: ${Object.keys(MODELS).join(', ')}, tinyasr-packs.`);
 
 const modelRoot = path.join(os.homedir(), 'Library', 'Application Support', model.root ?? 'FluidAudio', 'Models', model.folder);
 if (process.env.OFFICEKIT_SPEECH_ALLOW_DOWNLOAD !== '1') {

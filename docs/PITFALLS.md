@@ -23,6 +23,24 @@
 - Linear: <issue id — ticket updated with root cause + prevention>
 -->
 
+### P-299 — An early return skipped the step every other exit does
+- Date: 2026-12-30 · Feature: tinyasr · Caught in: review round 1
+- Missed by: se-senior-engineer · Caught by: se-code-reviewer (CR-1, MAJOR)
+- What happened: a model change switches the dictation shortcut off, saves that, and switches it back on at every exit. The new exit "TinyASR has no language yet" did not, so quitting before choosing a language left the shortcut off for good.
+- Root cause (retro): implementation. The test for the new exit ran with the shortcut off, the one setup where nothing needs putting back.
+- Prevention: before adding a return to a function that changes something and undoes it later, list what its other exits put back. Test the new exit with that thing switched on.
+- Test: `tests/app-speech-models.test.mjs` "TinyASR: choosing the model keeps a language it knows…" (the shortcut on).
+- Linear: none.
+
+### P-298 — A new kind of id reached one screen's list and not the places that compare it
+- Date: 2026-12-30 · Feature: tinyasr · Caught in: review round 1
+- Missed by: se-senior-engineer · Caught by: se-qa (QA-3), se-ux-reviewer (UX-1, UX-2, UX-3), se-code-reviewer (CR-2, CR-6), MAJOR
+- What happened: TinyASR is one model with 37 packs, listed as `tinyasr:<pack>`. The Downloaded models row compared that with `tinyasr`, so no pack ever said "In use", although the approved mock shows it. The audio pages, not in the diff at all, offered a Download that could only be refused, and gave every pack the size 40 MB.
+- Root cause (retro): implementation. The screens were compared with the mock by layout, not line by line, and only the page being changed was searched for uses of the model id, state and size.
+- Prevention: when a value gets a new form or a new "not yet" state, search the whole app for every reader of it and decide what each shows. Compare a build with its mock text by text, in every state the mock has.
+- Test: `tests/app-speech-models.test.mjs` "TinyASR: only the pack of the chosen language is marked In use"; `tests/app-dictation-parity.test.mjs` "TinyASR without a language says to choose one…"; `ui-tests/audio-real.spec.mjs` the same.
+- Linear: none.
+
 ### P-297 — A counter for "history moved" also hid the failure of the edit still on screen
 - Date: 2026-12-29 · Feature: image-editor-freeze · Caught in: CodeRabbit on PR #132 (after the board signed off)
 - Missed by: se-senior-engineer, se-review board · Caught by: CodeRabbit (Minor)
@@ -242,6 +260,11 @@
   seen red under the qa.md mutations), `src-tauri/src/capture_bar/runtime.rs` (MP-3 loop with
   `convert:heic`).
 - Linear: none (owner-reported work, no ticket).
+- Recurred: 2026-12-30 · tinyasr · se-qa QA-1 (BLOCKER), QA-2 (MAJOR): the TinyASR branches inside
+  `dictation_model_delete`, `dictation_set_spoken_language` and `dictation_prepare_model` had no test, and
+  `engine.is_none()` was asserted on a state that never had an engine. Each command is now one call to a
+  function the tests call (`remove_speech_model`, `spoken_language_choice`, `begin_prepare`,
+  `select_speech_model`), and each of QA's mutations was seen red in `src-tauri/src/lib.rs`.
 - Recurred: 2026-12-11 · capture-bar-working-spinner · se-qa QA-1 (BLOCKER): the working-overlay
   spinner's start/stop wiring had no test; deleting `startAnimation`, the re-render guard or the
   hidden-ancestor check left every test green. Fixed by moving the overlay to

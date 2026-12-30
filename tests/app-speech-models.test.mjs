@@ -381,7 +381,7 @@ function tinySettings(dictation, { lang = 'auto', state = 'not_installed', have 
     DXA: { TINY: dictation.TINY, tinyPack: dictation.tinyPack, spokenFor: dictation.spokenFor, refreshHotkey: async () => {}, refreshModel: async () => (d.model = { model_id: 'tinyasr', state: shell.state, message: '' }) } };
   vm.createContext(context);
   vm.runInContext(`${SM_TABLE}${waitLine()}${line(settingsWire, /\n  const mb=.*\n/, 'mb')}${settingsWire.slice(from, to)}${settingsWire.slice(acts, end)}`, context);
-  return { calls, stored, state: d, names: () => calls.map(c => c[0]), row: () => vm.runInContext("langRow(['sel','Spoken language',''],'tinyasr')", context), model: () => vm.runInContext('modelRows(D().model)', context), choose: l => context.setTinyLang(l), setModel: id => context.setModel(id) };
+  return { calls, stored, state: d, names: () => calls.map(c => c[0]), row: () => vm.runInContext("langRow(['sel','Spoken language',''],'tinyasr')", context), model: () => vm.runInContext('modelRows(D().model)', context), resume: () => context.SR.resume, choose: l => context.setTinyLang(l), setModel: id => context.setModel(id) };
 }
 const group = (html, label) => { const m = new RegExp(`<optgroup label="${label}">([\\s\\S]*?)</optgroup>`).exec(html); return m ? [...m[1].matchAll(/<option [^>]*>([^<]*)</g)].map(x => x[1]) : null; };
 
@@ -414,10 +414,21 @@ test('TinyASR: downloaded languages come first, in a group of their own', async 
   assert.match(text(tinySettings(dictation, { lang: 'nn', state: 'ready', have: ['tinyasr:nl-sv-no-da-is-af'] }).model()), /38 MB model download for Dutch, Swedish, Norwegian, Danish, Icelandic and Afrikaans\./);
   assert.match(text(tinySettings(dictation, { lang: 'ko', state: 'ready' }).model()), /38 MB model download for Korean\./);
   // While a pack downloads the menu is locked; a failed one offers Download again.
-  assert.match(tinySettings(dictation, { lang: 'hi', state: 'preparing' }).row(), /data-sk="dict\.lang" disabled>/);
+  const preparing = tinySettings(dictation, { lang: 'hi', state: 'preparing' }).row();
+  assert.match(preparing, /data-sk="dict\.lang" disabled>/);
+  assert.deepEqual(group(preparing, 'Downloaded'), ['Hindi', 'Marathi', 'Urdu'], 'the pack on its way is listed first');
+  assert.equal(group(tinySettings(dictation, { lang: 'hi', state: 'failed' }).row(), 'Downloaded'), null, 'a failed one is not');
   const failed = tinySettings(dictation, { lang: 'hi', state: 'failed' }).model();
   assert.match(failed, /The download did not finish\. Try Download again\.<\/b><span>32 MB model download for Hindi, Marathi and Urdu<\/span>/);
   assert.match(failed, /data-sk="dict\.download"/);
+});
+
+test('TinyASR: only the pack of the chosen language is marked In use', async () => {
+  const { dictation } = await startDictation(), have = ['tinyasr:ta-te-kn-ml', 'tinyasr:hi-mr-ur'];
+  const inUse = lang => tinySettings(dictation, { lang, state: lang === 'auto' ? 'not_installed' : 'ready', have }).model().split('<div class="srow pitem">').slice(1).map(row => [/data-id="([^"]+)"/.exec(row)[1], row.includes('In use')]);
+  assert.deepEqual(inUse('te'), [[have[0], true], [have[1], false]]);
+  assert.deepEqual(inUse('hi'), [[have[0], false], [have[1], true]]);
+  assert.deepEqual(inUse('auto'), [[have[0], false], [have[1], false]]);
 });
 
 test('TinyASR: choosing a language downloads its pack once; a language of the same pack downloads nothing', async () => {
@@ -429,6 +440,12 @@ test('TinyASR: choosing a language downloads its pack once; a language of the sa
   const same = tinySettings(dictation, { lang: 'ta', state: 'ready', have: ['tinyasr:ta-te-kn-ml'], hotkey: 'ready' });
   await same.choose('te');
   assert.deepEqual(same.calls, [['dictation_set_spoken_language', { language: 'te' }]]);
+  // Unless the pack was removed or its download failed: then choosing any of its languages downloads it.
+  for (const state of ['not_installed', 'failed']) {
+    const gone = tinySettings(dictation, { lang: 'ta', state });
+    await gone.choose('te');
+    assert.deepEqual(gone.names(), ['dictation_set_spoken_language', 'dictation_prepare_model'], state);
+  }
   const both = tinySettings(dictation, { lang: 'ta', state: 'ready', have: ['tinyasr:ta-te-kn-ml', 'tinyasr:hi-mr-ur'], hotkey: 'ready' });
   await both.choose('hi');
   assert.deepEqual(both.calls, [['shortcut', false], ['dictation_set_spoken_language', { language: 'hi' }], ['shortcut', true]], 'a pack already here is only switched to');
@@ -445,6 +462,11 @@ test('TinyASR: choosing the model keeps a language it knows and downloads its pa
   await none.setModel('tinyasr');
   assert.ok(!none.names().includes('dictation_prepare_model'));
   assert.equal(none.state.lang, 'auto');
+  // The shortcut goes off for the switch, and is wanted again at once: quitting before a language is chosen must not lose it.
+  const wanted = tinySettings(dictation, { hotkey: 'ready' });
+  await wanted.setModel('tinyasr');
+  assert.deepEqual(wanted.calls.filter(c => c[0] === 'shortcut'), [['shortcut', false], ['shortcut', true]]);
+  assert.equal(wanted.resume(), false, 'nothing is left to turn on a shortcut the person switches off meanwhile');
   const tamil = tinySettings(dictation, { lang: 'ta' });
   await tamil.setModel('tinyasr');
   assert.deepEqual(tamil.names().slice(-2), ['dictation_set_spoken_language', 'dictation_prepare_model']);

@@ -716,6 +716,10 @@ test('the open local speech models, translation and the spoken language are rout
   // TinyASR runs in its own engine, on the pack of the spoken language.
   assert.match(backend, /ensure_pinned_model_files\(model, spoken_language\.as_deref\(\), &app\)\s*\.and_then\(\|directory\| tiny_asr::Engine::open\(&directory\)\)/);
   assert.match(backend, /DictationEngine::Tiny\(engine\) => engine\.transcribe\(samples, spoken_language\)/);
+  // Neither the model, its language's pack nor its files change while a stopped recording is still being transcribed.
+  for (const call of ['select_speech_model', 'change_spoken_language', 'remove_speech_model']) {
+    assert.match(backend, new RegExp(`    ${call}\\((?:[^;]*?),\\s*meeting_recorder::busy\\(\\),?\\s*\\)\\?;`), call);
+  }
   // SenseVoice is told the spoken language; long sound goes to it in pieces.
   assert.match(backend, /dictation::transcribe_sensevoice_chunks\(samples, \|chunk\| \{[\s\S]*?sensevoice_transcribe\(chunk, language\)/);
 });

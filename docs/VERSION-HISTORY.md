@@ -1,5 +1,8 @@
 # Version history
 
+| 2026-12-30 | API-CONTRACT.md | 1.143.0 → 1.144.0 | Speech model commands: all model ids, TinyASR's packs and the rows for language, inventory and removal (review round 1). |
+| 2026-12-30 | docs/lld/speech-model-lifecycle.md | 1.2.0 → 1.2.1 | TinyASR: no switch while a stopped recording is transcribed; the single download source and its fallback. |
+| 2026-12-30 | docs/THIRD-PARTY-LICENSE-AUDIT.md | 1.2.0 → 1.2.1 | The TinyASR and Silero VAD licences ship in the app. |
 | 2026-12-30 | docs/APPROVED-DICTATION-MODEL-CATALOG.md | 1.3.0 → 1.4.0 | TinyASR: 73 languages, one at a time, a pack per download (owner approval, 2026-12-30, mock `tinyasr-model`). |
 | 2026-12-30 | docs/lld/speech-model-lifecycle.md | 1.1.0 → 1.2.0 | TinyASR packs: folder, checks, language change, inventory; the second download host. |
 | 2026-12-30 | docs/THIRD-PARTY-LICENSE-AUDIT.md | 1.1.0 → 1.2.0 | TinyASR (Apache-2.0) and Silero VAD (MIT, inside the app). |

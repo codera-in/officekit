@@ -1,6 +1,6 @@
 # On-demand speech model implementation
 
-version: 1.2.0
+version: 1.2.1
 
 Implements `docs/hld/speech-model-lifecycle.md`.
 
@@ -64,6 +64,14 @@ Implements `docs/hld/speech-model-lifecycle.md`.
     On 24 minutes of synthetic English that took missing words from 257 to 0 of 4,580.
     Live preview decodes 1.5 s windows. At launch the window sends the saved language
     and reads the model status again, since that decides which pack is meant.
+    Neither the model nor the pack changes, and the pack in use is not removed, while a
+    stopped recording is still being transcribed (`meeting_recorder::busy`): its last words
+    need the engine and the language they were spoken for.
+    Risk: every pack comes from one personal GitHub repository. The pins protect what is
+    downloaded, not whether it can be: if the repository goes away, no new pack can be
+    downloaded, while packs already on a Mac keep working. Fallback: publish the same files
+    on a mirror (Apache-2.0 allows it, and the SHA-256 values stay valid), add that host to
+    `model_download.rs` and release the app. There is no mirror today.
 
 Lock order is unchanged: runtime → engine for final decoding. Lazy initialization
 must not reacquire runtime or capture an AppHandle; cached loaders return directly

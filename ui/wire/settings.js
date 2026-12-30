@@ -157,11 +157,11 @@ if(OfficeKitData.source==='real'){
     const names=[...new Set(p.languages.map(l=>l[1].replace(/ \(.*/,'')))]; return `${p.mb} MB model download for ${names.length<2?names[0]:`${names.slice(0,-1).join(', ')} and ${names.at(-1)}`}`; }
   const histPolicy=()=>{ try{ const h=hist(); return h?h.retention():{enabled:false,days:30}; }catch(_){ return {enabled:false,days:30}; } };
   function modelRows(m){
-    const id=m.model_id||'parakeet_v3', sum=SU.modelSummary(m.state?m:null), busy=sum.busy, tiny=id==='tinyasr', noLang=tiny&&!DXA.tinyPack(D().lang);
+    const id=m.model_id||'parakeet_v3', sum=SU.modelSummary(m.state?m:null), busy=sum.busy, tiny=id==='tinyasr', pack=tiny?DXA.tinyPack(D().lang):null, noLang=tiny&&!pack, inUse=tiny?pack&&pack.id:id;
     const info=tiny?[SM.tinyasr[0],SM.tinyasr[1],tinySize(),SM.tinyasr[3]]:SM[id]||SM.parakeet_v3;
     const chip=sum.ready?'<span class="chip-ok">Downloaded</span>':busy?`<span class="chip-n">Downloading ${sum.fraction||0}%</span>`:m.state==='failed'?'<span class="chip-warn">Download failed</span>':m.state==='unsupported'?'<span class="chip-warn">Unavailable on this Mac</span>':'<span class="chip-n">Not downloaded</span>';
     const inst=(SR.inventory||[]).filter(x=>x.state==='installed'||x.state==='ready'), speech=inst.filter(x=>x.removable!==false);
-    const lib=inst.length?`<div class="ssub">Downloaded models · ${speech.length} ${speech.length===1?'model':'models'} · ${mb(inst.reduce((s,x)=>s+(Number(x.size_bytes)||0),0))}</div>${inst.map(x=>`<div class="srow pitem"><span class="pic">${ico('mic')}</span><span class="t"><b>${esc(x.model)} · ${mb(x.size_bytes)}</b><span>${x.removable===false?'Removed with the last Parakeet model':x.model_id===id?'In use':''}</span></span>${x.removable===false?'':`<a class="link red" data-sk="dict.rmmodel" data-id="${esc(x.model_id)}">Remove model</a>`}</div>`).join('')}<p class="snote">Removing a model only frees its local model files. Saved transcripts stay on this Mac.</p>`
+    const lib=inst.length?`<div class="ssub">Downloaded models · ${speech.length} ${speech.length===1?'model':'models'} · ${mb(inst.reduce((s,x)=>s+(Number(x.size_bytes)||0),0))}</div>${inst.map(x=>`<div class="srow pitem"><span class="pic">${ico('mic')}</span><span class="t"><b>${esc(x.model)} · ${mb(x.size_bytes)}</b><span>${x.removable===false?'Removed with the last Parakeet model':x.model_id===inUse?'In use':''}</span></span>${x.removable===false?'':`<a class="link red" data-sk="dict.rmmodel" data-id="${esc(x.model_id)}">Remove model</a>`}</div>`).join('')}<p class="snote">Removing a model only frees its local model files. Saved transcripts stay on this Mac.</p>`
       :SR.invErr?`<p class="snote ps-warn" role="alert">${esc(SR.invErr)} <a class="link acc" data-sk="dict.inv">Retry model list</a></p>`:'';
     const wait=PG_WAIT[id]||'', line=SR.modelMsg||(busy?`${sum.text} It keeps going if you leave this page.${wait?' '+wait:''}`:m.state==='failed'?m.message||'':'');
     return `<div class="srow"><span class="t"><b>Speech model</b><span>${esc(info[0])}.${info[1]?' '+esc(info[1]):''}</span></span>${chip}<select aria-label="Speech model" data-sk="dict.model" ${busy||m.state==='unsupported'?'disabled':''}>${SU.MODELS.map(x=>`<option value="${esc(x.id)}" ${x.id===id?'selected':''}>${esc(x.label)}${x.size?' · '+esc(x.size):''}</option>`).join('')}${SU.MODELS.some(x=>x.id===id)?'':`<option value="${esc(id)}" selected>${esc(m.model||id)}</option>`}</select></div>
@@ -318,7 +318,9 @@ if(OfficeKitData.source==='real'){
     catch(e){ if(wasOn) await SU.setDictationShortcut(true); SR.resume=false; SR.modelErr=true; SR.modelMsg=errText(e,'The model could not be changed right now.'); await DXA.refreshModel(); redraw('dictation'); return; }
     const m=await DXA.refreshModel(), label=(SU.MODELS.find(x=>x.id===id)||{}).label||'The speech model';
     if(m&&SU.modelSummary(m).ready){ SR.modelMsg=`Switched to ${label}.`; if(SR.resume) await SU.setDictationShortcut(true); SR.resume=false; await DXA.refreshHotkey(); redraw('dictation'); return; }
-    if(id==='tinyasr'&&!DXA.tinyPack(D().lang)){ redraw('dictation'); return; } // nothing to download until a language is chosen
+    // Nothing to download until a language is chosen. The shortcut stays wanted, also if the app quits before that: it comes
+    // back by itself when the pack is here (OfficeKitDictation.restoreIfWaiting).
+    if(id==='tinyasr'&&!DXA.tinyPack(D().lang)){ if(SR.resume) await SU.setDictationShortcut(true); SR.resume=false; await DXA.refreshHotkey(); redraw('dictation'); return; }
     startDownload();
   }
   // Another TinyASR language. In the same pack it only changes what the model listens for; in another pack it is another
@@ -329,7 +331,7 @@ if(OfficeKitData.source==='real'){
       D().lang=(await f('dictation_set_spoken_language',{language:lang}))||'auto';
       try{ localStorage.setItem('officekit.dictation.language',D().lang); }catch(_){ /* the native side has it */ } say('dictation',''); }
     catch(e){ if(wasOn){ await SU.setDictationShortcut(true); SR.resume=false; } say('dictation',errText(e,'The spoken language could not be changed.'),true); await DXA.refreshHotkey(); redraw('dictation'); return; }
-    if(!other){ redraw('dictation'); return; }
+    if(!other&&SU.modelSummary(D().model||{}).ready){ redraw('dictation'); return; }
     const m=await DXA.refreshModel();
     if(!m||!SU.modelSummary(m).ready){ startDownload(); return; }
     if(SR.resume) await SU.setDictationShortcut(true); SR.resume=false; await DXA.refreshHotkey(); redraw('dictation');

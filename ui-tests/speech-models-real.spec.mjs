@@ -175,7 +175,7 @@ test('TinyASR: nothing downloads until a language is chosen, one pack serves its
   await expect.poll(async () => (await groups(lang))[0]).toEqual(['Downloaded', ['Kannada', 'Malayalam', 'Tamil', 'Telugu']]);
   await expect(lang).toHaveValue('ta');
   await expect(p).toContainText('39 MB model download for Tamil, Telugu, Kannada and Malayalam. Model: TinyASR by dkaraush (github.com/dkaraush/tinyasr). License: Apache License 2.0. Quality varies');
-  await expect(p).toContainText('TinyASR · Tamil, Telugu, Kannada, Malayalam');
+  await expect(p.locator('.pitem').filter({ hasText: 'TinyASR · Tamil, Telugu, Kannada, Malayalam' })).toContainText('In use');
   expect(await prepared()).toHaveLength(1);
   await sound();
 

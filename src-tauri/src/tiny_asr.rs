@@ -208,6 +208,24 @@ mod engine {
         .ok_or_else(|| "Could not load this TinyASR language pack on this Mac".to_string())
     }
 
+    /// Runs `decode` with the loaded models, loading them first when they are gone. After a panic
+    /// they are dropped, since the library may have left them half changed: the next call loads
+    /// them again.
+    fn decode_with<M, T>(
+        models: &mut Option<M>,
+        load: impl FnOnce() -> Result<M, String>,
+        decode: impl FnOnce(&M) -> Result<T, String>,
+    ) -> Result<T, String> {
+        let loaded = match models.take() {
+            Some(loaded) => loaded,
+            None => load()?,
+        };
+        let result = catch_unwind(AssertUnwindSafe(|| decode(&loaded)))
+            .map_err(|_| "Local TinyASR transcription failed".to_string())?;
+        *models = Some(loaded);
+        result
+    }
+
     impl Engine {
         /// Loads the pack in `folder`, whose name says which pack it is.
         pub fn open(folder: &Path) -> Result<Self, String> {
@@ -229,25 +247,24 @@ mod engine {
             let code = language
                 .and_then(|language| self.pack.model_code(language))
                 .ok_or_else(|| "Choose a spoken language for TinyASR first".to_string())?;
-            let models = match self.models.take() {
-                Some(models) => models,
-                None => load(&self.folder, self.pack)?,
-            };
-            let failed = || "Local TinyASR transcription failed".to_string();
-            let decode = |piece: &[f32]| {
-                let mut run = ::tinyasr::Transcription::new(&models, code, ::tinyasr::DEFAULT_BEAM)
-                    .map_err(|_| failed())?;
-                run.push(piece);
-                run.finish();
-                let words: Vec<_> = run.flatten().collect();
-                Ok(join_words(
-                    words.iter().map(|word| (word.text.as_str(), word.join)),
-                ))
-            };
-            let text = catch_unwind(AssertUnwindSafe(|| transcribe_in_pieces(samples, decode)))
-                .map_err(|_| failed())?;
-            self.models = Some(models);
-            text
+            let (folder, pack) = (&self.folder, self.pack);
+            decode_with(
+                &mut self.models,
+                || load(folder, pack),
+                |models| {
+                    transcribe_in_pieces(samples, |piece: &[f32]| {
+                        let mut run =
+                            ::tinyasr::Transcription::new(models, code, ::tinyasr::DEFAULT_BEAM)
+                                .map_err(|_| "Local TinyASR transcription failed".to_string())?;
+                        run.push(piece);
+                        run.finish();
+                        let words: Vec<_> = run.flatten().collect();
+                        Ok(join_words(
+                            words.iter().map(|word| (word.text.as_str(), word.join)),
+                        ))
+                    })
+                },
+            )
         }
 
         /// The language codes the loaded file itself says it has.
@@ -269,6 +286,32 @@ mod engine {
             let onnx = unpack(SILERO_VAD).expect("unpack");
             assert_eq!(onnx.capacity(), onnx.len() + 1, "the buffer never grew");
             assert!(::tinyasr::Vad::from_onnx(&onnx).is_ok());
+        }
+
+        #[test]
+        fn a_panic_in_the_library_is_an_error_and_the_next_decode_loads_the_model_again() {
+            let loads = std::cell::Cell::new(0);
+            let load = || {
+                loads.set(loads.get() + 1);
+                Ok(loads.get())
+            };
+            let mut models = Some(0);
+            assert_eq!(decode_with(&mut models, load, |model| Ok(*model)), Ok(0));
+            assert!(decode_with(&mut models, load, |_| -> Result<i32, String> {
+                panic!("in the library")
+            })
+            .is_err());
+            assert_eq!((models, loads.get()), (None, 0));
+            assert_eq!(decode_with(&mut models, load, |model| Ok(*model)), Ok(1));
+            // An ordinary error keeps the model, and a load that fails is said.
+            assert!(
+                decode_with(&mut models, load, |_| Err::<i32, _>("no words".to_string())).is_err()
+            );
+            assert_eq!((models, loads.get()), (Some(1), 1));
+            assert_eq!(
+                decode_with(&mut None::<i32>, || Err("gone".into()), |model| Ok(*model)),
+                Err("gone".into())
+            );
         }
 
         #[test]

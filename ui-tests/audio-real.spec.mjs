@@ -32,6 +32,18 @@ test('missing setup shows the steps; Download and Allow call the native commands
   await expect(v(page).locator('.recbtn')).toBeEnabled();
 });
 
+test('TinyASR without a language: the step says to choose one and its link opens Settings › Dictation', async ({ page }) => {
+  const { problems } = await start(page, { native: { ...READY, model: { model_id: 'tinyasr', state: 'not_installed', model: 'TinyASR · 73 languages', message: 'Choose a spoken language in Settings › Dictation. TinyASR downloads only that language\'s pack.' } } });
+  await open(page, 'Voice Transcription');
+  await expect(v(page).locator('.pg-setup')).toContainText('Choose a spoken language in Settings › Dictation.');
+  await expect(v(page).locator('[data-aud="model"]')).toHaveCount(0);
+  expect(await buttonCount(page)).toBeLessThanOrEqual(3);
+  await v(page).locator('.pg-setup').getByText('Open Settings', { exact: true }).click();
+  await expect(page.locator('#v-settings [data-sk="dict.lang"]')).toBeVisible();
+  expect(await calls(page, 'dictation_prepare_model')).toEqual([]);
+  expect(problems).toEqual([]);
+});
+
 test('a recording streams its words, saves to History on stop, and asks before Quit while it runs', async ({ page }) => {
   const { problems } = await start(page);
   await open(page, 'Voice Transcription');

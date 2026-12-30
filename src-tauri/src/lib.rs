@@ -5614,15 +5614,18 @@ fn current_model_status(current: &DictationRuntimeState) -> DictationModelStatus
 
 /// Whether the model in use can run on this Mac, and whether its files are here.
 #[cfg(target_os = "macos")]
-fn selected_model_state(model: DictationModel, spoken_language: Option<&str>) -> ModelState {
+fn selected_model_state(
+    model: DictationModel,
+    spoken_language: Option<&str>,
+    home: Option<&std::path::Path>,
+) -> ModelState {
     if !cfg!(target_arch = "aarch64")
         || (model == DictationModel::Qwen3Asr && !qwen3_supported_on_current_os())
     {
         return ModelState::Unsupported;
     }
-    let installed = std::env::var_os("HOME")
-        .map(std::path::PathBuf::from)
-        .and_then(|home| model.files_directory(&home, spoken_language))
+    let installed = home
+        .and_then(|home| model.files_directory(home, spoken_language))
         .is_some_and(|directory| model_files_present_for(&directory, model));
     if installed {
         ModelState::Installed
@@ -6287,24 +6290,41 @@ fn model_cache_size(root: &std::path::Path) -> u64 {
 }
 
 #[cfg(target_os = "macos")]
+fn home_folder() -> Option<std::path::PathBuf> {
+    std::env::var_os("HOME").map(std::path::PathBuf::from)
+}
+
+#[cfg(target_os = "macos")]
 #[tauri::command]
 fn dictation_model_delete(
     model_id: String,
     runtime: State<'_, DictationRuntime>,
 ) -> Result<Vec<DictationModelInventoryEntry>, String> {
-    // TinyASR is removed pack by pack, never as a whole.
-    let pack = tiny_asr::pack_by_inventory_id(&model_id);
-    let model = match pack {
-        Some(_) => Some(DictationModel::TinyAsr),
-        None => {
-            DictationModel::from_id(&model_id).filter(|model| *model != DictationModel::TinyAsr)
-        }
-    }
-    .ok_or_else(|| "Choose one of the supported local speech models".to_string())?;
+    let home = home_folder().ok_or_else(|| "The local model folder is unavailable".to_string())?;
     let mut current = runtime
         .0
         .lock()
         .map_err(|_| "Dictation model storage is unavailable".to_string())?;
+    remove_speech_model(&mut current, &home, &model_id, meeting_recorder::busy())?;
+    drop(current);
+    dictation_model_inventory()
+}
+
+/// Removes the files of one inventory entry. The model in use is only removed while nothing needs it.
+#[cfg(target_os = "macos")]
+fn remove_speech_model(
+    current: &mut DictationRuntimeState,
+    home: &std::path::Path,
+    model_id: &str,
+    transcribing: bool,
+) -> Result<(), String> {
+    // TinyASR is removed pack by pack, never as a whole.
+    let pack = tiny_asr::pack_by_inventory_id(model_id);
+    let model = match pack {
+        Some(_) => Some(DictationModel::TinyAsr),
+        None => DictationModel::from_id(model_id).filter(|model| *model != DictationModel::TinyAsr),
+    }
+    .ok_or_else(|| "Choose one of the supported local speech models".to_string())?;
     let in_use = current.model == model
         && (pack.is_none()
             || pack
@@ -6317,7 +6337,7 @@ fn dictation_model_delete(
         current.model_state,
         current.capture_active,
         current.hotkey_state != HotkeyState::Disabled,
-        current.meeting_recording,
+        current.meeting_recording || transcribing,
     ) {
         return Err(format!(
             "{} is the model in use. Stop recording and turn off the {} shortcut, or switch to another model, before removing it",
@@ -6325,34 +6345,27 @@ fn dictation_model_delete(
             current.hotkey_key.display_name()
         ));
     }
-    let home = std::env::var_os("HOME")
-        .map(std::path::PathBuf::from)
-        .ok_or_else(|| "The local model folder is unavailable".to_string())?;
     let model_path = pack.map_or_else(
-        || model_cache_directory(&home, model),
-        |pack| pack.folder(&model_cache_directory(&home, model)),
+        || model_cache_directory(home, model),
+        |pack| pack.folder(&model_cache_directory(home, model)),
     );
-    let cache_root = model_cache_root(&home, model);
+    let cache_root = model_cache_root(home, model);
     remove_model_folder(&cache_root, &model_path)?;
     let other_parakeet_installed = DictationModel::ALL.into_iter().any(|other| {
         other != model
             && other.is_parakeet()
-            && model_files_present_for(&model_cache_directory(&home, other), other)
+            && model_files_present_for(&model_cache_directory(home, other), other)
     });
     if dictation::removes_parakeet_vocabulary(model, other_parakeet_installed) {
         // Best effort: Parakeet is already gone, and a leftover folder is only disk space.
-        let _ = remove_model_folder(
-            &cache_root,
-            &dictation::parakeet_vocabulary_directory(&home),
-        );
+        let _ = remove_model_folder(&cache_root, &dictation::parakeet_vocabulary_directory(home));
     }
     if in_use {
         current.engine = None;
         current.model_state = ModelState::NotInstalled;
         current.model_progress = None;
     }
-    drop(current);
-    dictation_model_inventory()
+    Ok(())
 }
 
 #[cfg(target_os = "macos")]
@@ -6452,8 +6465,29 @@ fn dictation_model_select(
         .0
         .lock()
         .map_err(|_| "Dictation model selection is unavailable".to_string())?;
+    select_speech_model(
+        &mut current,
+        model,
+        home_folder().as_deref(),
+        meeting_recorder::busy(),
+    )?;
+    Ok(current_model_status(&current))
+}
+
+/// Said when the words of a stopped recording still need the model it was made with.
+#[cfg(target_os = "macos")]
+const STILL_TRANSCRIBING: &str =
+    "The last recording is still being transcribed. Try again when it has finished";
+
+#[cfg(target_os = "macos")]
+fn select_speech_model(
+    current: &mut DictationRuntimeState,
+    model: DictationModel,
+    home: Option<&std::path::Path>,
+    transcribing: bool,
+) -> Result<(), String> {
     if current.model == model {
-        return Ok(current_model_status(&current));
+        return Ok(());
     }
     if !model_switch_allowed(
         current.model_state,
@@ -6465,13 +6499,16 @@ fn dictation_model_select(
             current.hotkey_key.display_name()
         ));
     }
+    if transcribing {
+        return Err(STILL_TRANSCRIBING.into());
+    }
     current.model = model;
     current.translate_to_english = false;
     current.spoken_language = None;
     current.engine = None;
-    current.model_state = selected_model_state(model, None);
+    current.model_state = selected_model_state(model, None, home);
     current.model_progress = None;
-    Ok(current_model_status(&current))
+    Ok(())
 }
 
 #[cfg(target_os = "macos")]
@@ -6500,6 +6537,8 @@ fn dictation_set_translation_mode(
 fn change_spoken_language(
     current: &mut DictationRuntimeState,
     language: Option<String>,
+    home: Option<&std::path::Path>,
+    transcribing: bool,
 ) -> Result<(), String> {
     let pack = |language: Option<&str>| language.and_then(tiny_asr::pack_for);
     if current.model == DictationModel::TinyAsr
@@ -6515,12 +6554,35 @@ fn change_spoken_language(
                 current.hotkey_key.display_name()
             ));
         }
+        if transcribing {
+            return Err(STILL_TRANSCRIBING.into());
+        }
         current.engine = None;
         current.model_progress = None;
-        current.model_state = selected_model_state(current.model, language.as_deref());
+        current.model_state = selected_model_state(current.model, language.as_deref(), home);
     }
     current.spoken_language = language;
     Ok(())
+}
+
+/// The language a page asked for: None for Auto-detect, an error for one no model has.
+#[cfg(target_os = "macos")]
+fn spoken_language_choice(language: String) -> Result<Option<String>, String> {
+    const LANGUAGES: &[&str] = &[
+        "ar", "bn", "de", "en", "es", "fr", "gu", "hi", "id", "ja", "kn", "ko", "ml", "mr", "ms",
+        "pt", "ru", "si", "ta", "te", "th", "ur", "zh",
+    ];
+    if language == "auto" {
+        Ok(None)
+    } else if LANGUAGES.contains(&language.as_str())
+        || dictation::SENSEVOICE_LANGUAGES.contains(&language.as_str())
+        || dictation::nemotron_language(Some(&language)) != "auto"
+        || tiny_asr::pack_for(&language).is_some()
+    {
+        Ok(Some(language))
+    } else {
+        Err("Choose a supported spoken language or Auto-detect".into())
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -6529,21 +6591,7 @@ fn dictation_set_spoken_language(
     language: String,
     runtime: State<'_, DictationRuntime>,
 ) -> Result<Option<String>, String> {
-    const LANGUAGES: &[&str] = &[
-        "ar", "bn", "de", "en", "es", "fr", "gu", "hi", "id", "ja", "kn", "ko", "ml", "mr", "ms",
-        "pt", "ru", "si", "ta", "te", "th", "ur", "zh",
-    ];
-    let selected = if language == "auto" {
-        None
-    } else if LANGUAGES.contains(&language.as_str())
-        || dictation::SENSEVOICE_LANGUAGES.contains(&language.as_str())
-        || dictation::nemotron_language(Some(&language)) != "auto"
-        || tiny_asr::pack_for(&language).is_some()
-    {
-        Some(language)
-    } else {
-        return Err("Choose a supported spoken language or Auto-detect".into());
-    };
+    let selected = spoken_language_choice(language)?;
     let mut current = runtime
         .0
         .lock()
@@ -6552,7 +6600,12 @@ fn dictation_set_spoken_language(
         return Err("Stop recording before changing the spoken language".into());
     }
     spoken_language_allowed(current.model, selected.as_deref())?;
-    change_spoken_language(&mut current, selected.clone())?;
+    change_spoken_language(
+        &mut current,
+        selected.clone(),
+        home_folder().as_deref(),
+        meeting_recorder::busy(),
+    )?;
     Ok(selected)
 }
 
@@ -6774,30 +6827,25 @@ fn dictation_model_select(_model_id: String) -> Result<DictationModelStatus, Str
     Err(dictation_status_for(ModelState::Unsupported, DictationModel::ParakeetV3).message)
 }
 
+/// Marks the model in use as preparing. A status is the answer when there is nothing to start.
 #[cfg(target_os = "macos")]
-#[tauri::command]
-fn dictation_prepare_model(
-    app: tauri::AppHandle,
-    runtime: State<'_, DictationRuntime>,
-) -> Result<DictationModelStatus, String> {
-    let mut current = runtime
-        .0
-        .lock()
-        .map_err(|_| "Dictation model setup is unavailable".to_string())?;
+fn begin_prepare(
+    current: &mut DictationRuntimeState,
+) -> Result<Option<DictationModelStatus>, String> {
     if current.model == DictationModel::TinyAsr && current.spoken_language.is_none() {
         return Err(CHOOSE_LANGUAGE.into());
     }
     match request_prepare(current.model_state) {
         PrepareDecision::Unsupported => {
-            return Err(dictation_status_for(ModelState::Unsupported, current.model).message);
+            Err(dictation_status_for(ModelState::Unsupported, current.model).message)
         }
         PrepareDecision::AlreadyPreparing => {
             let mut status = dictation_status_for(ModelState::Preparing, current.model);
             status.progress = current.model_progress.clone();
-            return Ok(status);
+            Ok(Some(status))
         }
         PrepareDecision::AlreadyReady => {
-            return Ok(dictation_status_for(ModelState::Ready, current.model))
+            Ok(Some(dictation_status_for(ModelState::Ready, current.model)))
         }
         PrepareDecision::Start => {
             current.model_state = ModelState::Preparing;
@@ -6809,7 +6857,23 @@ fn dictation_prepare_model(
                 completed_files: None,
                 total_files: None,
             });
+            Ok(None)
         }
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[tauri::command]
+fn dictation_prepare_model(
+    app: tauri::AppHandle,
+    runtime: State<'_, DictationRuntime>,
+) -> Result<DictationModelStatus, String> {
+    let mut current = runtime
+        .0
+        .lock()
+        .map_err(|_| "Dictation model setup is unavailable".to_string())?;
+    if let Some(status) = begin_prepare(&mut current)? {
+        return Ok(status);
     }
     let model = current.model;
     let spoken_language = current.spoken_language.clone();
@@ -8342,54 +8406,190 @@ mod tests {
     #[test]
     fn a_tinyasr_language_in_another_pack_is_a_model_switch_and_one_in_the_same_pack_is_not() {
         use super::{change_spoken_language, DictationModel, HotkeyState, ModelState};
+        let home = tiny_home();
+        fake_tiny_pack(&home, "hi");
         let runtime = super::DictationRuntime::new(None, true);
         let mut current = runtime.0.lock().unwrap();
+        let change = |current: &mut super::DictationRuntimeState, language: &str| {
+            change_spoken_language(current, Some(language.into()), Some(&home), false)
+        };
         current.model = DictationModel::TinyAsr;
         current.model_state = ModelState::NotInstalled;
-        assert_eq!(
-            super::current_model_status(&current).message,
-            super::CHOOSE_LANGUAGE
-        );
-        assert_eq!(
-            change_spoken_language(&mut current, Some("ta".into())),
-            Ok(())
-        );
-        assert_ne!(
-            super::current_model_status(&current).message,
-            super::CHOOSE_LANGUAGE
-        );
+        let message =
+            |current: &super::DictationRuntimeState| super::current_model_status(current).message;
+        assert_eq!(message(&current), super::CHOOSE_LANGUAGE);
+        assert_eq!(change(&mut current, "ta"), Ok(()));
+        assert_ne!(message(&current), super::CHOOSE_LANGUAGE);
+        assert_eq!(current.model_state, ModelState::NotInstalled);
 
         // Telugu is in Tamil's pack: nothing else changes, even with the shortcut on.
+        let tamil = unloaded_engine();
+        current.engine = Some(tamil.clone());
         current.model_state = ModelState::Ready;
         current.hotkey_state = HotkeyState::Ready;
-        assert_eq!(
-            change_spoken_language(&mut current, Some("te".into())),
-            Ok(())
-        );
+        assert_eq!(change(&mut current, "te"), Ok(()));
         assert_eq!(current.model_state, ModelState::Ready);
-        // Hindi is another file: refused while the shortcut is on or a download runs.
-        assert!(change_spoken_language(&mut current, Some("hi".into())).is_err());
+        let kept = current.engine.as_ref().expect("the engine stays");
+        assert!(std::sync::Arc::ptr_eq(kept, &tamil));
+        // Hindi is another file: refused while the shortcut is on, a download runs, or a stopped
+        // recording still needs Tamil's.
+        assert!(change(&mut current, "hi").is_err());
         current.hotkey_state = HotkeyState::Disabled;
         current.model_state = ModelState::Preparing;
-        assert!(change_spoken_language(&mut current, Some("hi".into())).is_err());
-        assert_eq!(current.spoken_language.as_deref(), Some("te"));
+        assert!(change(&mut current, "hi").is_err());
         current.model_state = ModelState::Ready;
         assert_eq!(
-            change_spoken_language(&mut current, Some("hi".into())),
-            Ok(())
+            change_spoken_language(&mut current, Some("hi".into()), Some(&home), true),
+            Err(super::STILL_TRANSCRIBING.into())
         );
-        assert_ne!(current.model_state, ModelState::Ready);
+        assert_eq!(current.spoken_language.as_deref(), Some("te"));
+        assert!(current.engine.is_some());
+        // Tamil's engine cannot hear Hindi, so it goes, and the state is that of Hindi's pack.
+        assert_eq!(change(&mut current, "hi"), Ok(()));
         assert!(current.engine.is_none());
+        assert_eq!(current.model_state, ModelState::Installed);
+        assert_eq!(change(&mut current, "ko"), Ok(()));
+        assert_eq!(current.model_state, ModelState::NotInstalled);
 
         // Every other model hears all its languages with the files it has.
         current.model = DictationModel::WhisperSmall;
         current.model_state = ModelState::Ready;
         current.hotkey_state = HotkeyState::Ready;
         assert_eq!(
-            change_spoken_language(&mut current, Some("ta".into())),
+            change_spoken_language(&mut current, Some("ta".into()), Some(&home), true),
             Ok(())
         );
         assert_eq!(current.model_state, ModelState::Ready);
+        std::fs::remove_dir_all(&home).unwrap();
+    }
+
+    /// A home folder of the test's own. macOS reaches the temporary folder through a symlink, and
+    /// removal refuses any path with one in it.
+    #[cfg(target_os = "macos")]
+    fn tiny_home() -> std::path::PathBuf {
+        let home = std::env::temp_dir().join(format!("tinyasr-home-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::canonicalize(home).unwrap()
+    }
+
+    #[cfg(target_os = "macos")]
+    fn unloaded_engine(
+    ) -> std::sync::Arc<std::sync::Mutex<super::speech_model::SpeechModel<super::DictationEngine>>>
+    {
+        std::sync::Arc::new(std::sync::Mutex::new(
+            super::speech_model::SpeechModel::deferred(|| Err("not loaded in this test".into())),
+        ))
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn removing_one_tinyasr_pack_leaves_the_others_and_the_one_in_use_is_kept_while_needed() {
+        use super::{remove_speech_model, DictationModel, HotkeyState, ModelState};
+        let home = tiny_home();
+        let (tamil, hindi) = (fake_tiny_pack(&home, "ta"), fake_tiny_pack(&home, "hi"));
+        let runtime = super::DictationRuntime::new(None, true);
+        let mut current = runtime.0.lock().unwrap();
+        current.model = DictationModel::TinyAsr;
+        current.spoken_language = Some("ta".into());
+        current.model_state = ModelState::Ready;
+        current.engine = Some(unloaded_engine());
+        current.hotkey_state = HotkeyState::Ready;
+
+        // The model as a whole is no entry, and neither is a pack that does not exist.
+        for id in ["tinyasr", "tinyasr:xx", ""] {
+            assert!(remove_speech_model(&mut current, &home, id, false).is_err());
+        }
+        // The pack in use stays while the shortcut is on or its words are being transcribed.
+        let in_use = "tinyasr:ta-te-kn-ml";
+        assert!(remove_speech_model(&mut current, &home, in_use, false).is_err());
+        current.hotkey_state = HotkeyState::Disabled;
+        assert!(remove_speech_model(&mut current, &home, in_use, true).is_err());
+        assert!(tamil.exists() && hindi.exists());
+
+        // Another pack goes at any time, and touches nothing of the one in use.
+        current.hotkey_state = HotkeyState::Ready;
+        assert_eq!(
+            remove_speech_model(&mut current, &home, "tinyasr:hi-mr-ur", true),
+            Ok(())
+        );
+        assert!(tamil.exists() && !hindi.exists());
+        assert!(current.engine.is_some());
+        assert_eq!(current.model_state, ModelState::Ready);
+
+        current.hotkey_state = HotkeyState::Disabled;
+        assert_eq!(
+            remove_speech_model(&mut current, &home, in_use, false),
+            Ok(())
+        );
+        assert!(!tamil.exists());
+        assert!(current.engine.is_none());
+        assert_eq!(current.model_state, ModelState::NotInstalled);
+        std::fs::remove_dir_all(&home).unwrap();
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn every_tinyasr_language_can_be_chosen_and_an_unknown_one_cannot() {
+        for pack in crate::tiny_asr::PACKS {
+            for (language, _) in pack.languages {
+                assert_eq!(
+                    super::spoken_language_choice(language.to_string()),
+                    Ok(Some(language.to_string()))
+                );
+            }
+        }
+        assert_eq!(super::spoken_language_choice("auto".into()), Ok(None));
+        assert!(super::spoken_language_choice("tlh".into()).is_err());
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn tinyasr_is_not_prepared_without_a_language() {
+        use super::{begin_prepare, DictationModel, ModelState};
+        let runtime = super::DictationRuntime::new(None, true);
+        let mut current = runtime.0.lock().unwrap();
+        current.model = DictationModel::TinyAsr;
+        current.model_state = ModelState::NotInstalled;
+        assert_eq!(
+            begin_prepare(&mut current).err().as_deref(),
+            Some(super::CHOOSE_LANGUAGE)
+        );
+        assert_eq!(current.model_state, ModelState::NotInstalled);
+        current.spoken_language = Some("ta".into());
+        assert!(matches!(begin_prepare(&mut current), Ok(None)));
+        assert_eq!(current.model_state, ModelState::Preparing);
+        // Asked again while it runs, it answers instead of starting a second download.
+        assert!(matches!(begin_prepare(&mut current), Ok(Some(_))));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_model_is_not_switched_while_a_stopped_recording_is_being_transcribed() {
+        use super::{select_speech_model, DictationModel};
+        let home = tiny_home();
+        let runtime = super::DictationRuntime::new(None, true);
+        let mut current = runtime.0.lock().unwrap();
+        current.model = DictationModel::WhisperSmall;
+        current.model_state = super::ModelState::Ready;
+        current.engine = Some(unloaded_engine());
+        let other = DictationModel::TinyAsr;
+        assert_eq!(
+            select_speech_model(&mut current, other, Some(&home), true),
+            Err(super::STILL_TRANSCRIBING.into())
+        );
+        assert!(current.engine.is_some());
+        // The model already in use is no switch.
+        assert_eq!(
+            select_speech_model(&mut current, DictationModel::WhisperSmall, None, true),
+            Ok(())
+        );
+        assert_eq!(
+            select_speech_model(&mut current, other, Some(&home), false),
+            Ok(())
+        );
+        assert_eq!(current.model, other);
+        assert!(current.engine.is_none());
+        std::fs::remove_dir_all(&home).unwrap();
     }
 
     #[cfg(target_os = "macos")]

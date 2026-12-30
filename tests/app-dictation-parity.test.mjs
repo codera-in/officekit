@@ -469,7 +469,7 @@ test('automatic transcript cleanup is set in Settings, says what it will remove,
 });
 
 const audioWire = read('ui/wire/audio.js');
-function audioSetup(nativeState, { answers = {} } = {}) {
+function audioSetup(nativeState, { answers = {}, dictation } = {}) {
   const audioWindow = {};
   vm.runInNewContext(read('assets/officekit-audio-tools.js'), { window: audioWindow });
   const calls = [], reads = [];
@@ -478,9 +478,10 @@ function audioSetup(nativeState, { answers = {} } = {}) {
     A: { rec: null, native: nativeState, reading: true, voice: { recErr: '' }, meeting: { recErr: '' } }, AU: audioWindow.OfficeKitAudio, esc: escapeHtml, ico: () => '✓',
     SM: vm.runInNewContext(`${/\nconst SM=\{[\s\S]*?\};\n/.exec(prototypeSettings)[0]};SM`, {}),
     native: () => invoke, errText: (e, fallback) => (typeof e === 'string' && e ? e : (e && e.message) || fallback), readNative: (...a) => reads.push(a),
+    window: { OfficeKitDictation: dictation },
   };
   vm.createContext(context);
-  vm.runInContext(`${/\n  const modelSize=.*\n/.exec(audioWire)[0]}${cutFunction(audioWire, 'function stepsHTML(view,panel){')}${cutFunction(audioWire, 'async function setupAct(el,view,t){')}`, context);
+  vm.runInContext(`${/\n  const tinyNow=.*\n  const modelSize=.*\n/.exec(audioWire)[0]}${cutFunction(audioWire, 'function stepsHTML(view,panel){')}${cutFunction(audioWire, 'async function setupAct(el,view,t){')}`, context);
   return { context, calls, reads, text: (view, panel) => sheetText(context.stepsHTML(view, panel)) };
 }
 
@@ -502,6 +503,18 @@ test('the setup steps say what is missing: the model, a microphone that is not a
   const recording = audioSetup(base);
   recording.context.A.rec = { stopping: false };
   assert.equal(recording.context.stepsHTML('voice', 'record'), '', 'the steps never cover a recording');
+});
+
+test('TinyASR without a language says to choose one and links to Settings; with one the step gives that pack\'s size', () => {
+  const said = 'Choose a spoken language in Settings › Dictation.', packs = { ta: { mb: 39 }, hi: { mb: 32 } };
+  const setup = (lang, state = 'not_installed') => audioSetup({ desktop: true, model: { id: 'tinyasr', state, model: 'TinyASR · 73 languages', message: said }, microphone: 'granted' }, { dictation: { state: { lang }, tinyPack: l => packs[l] || null } });
+  const none = setup('auto');
+  assert.match(none.text('voice', 'record'), /Download a speech model Choose a spoken language in Settings › Dictation\. Open Settings/);
+  assert.match(none.context.stepsHTML('voice', 'record'), /data-act="gotoset" data-s="dictation"/);
+  assert.doesNotMatch(none.context.stepsHTML('voice', 'record'), /data-aud="model"/, 'no Download that could only be refused');
+  assert.match(setup('hi').text('voice', 'record'), /TinyASR · 73 languages · 32 MB\. Downloaded once, then it works offline\. Download/);
+  assert.match(setup('ta').context.stepsHTML('voice', 'record'), /data-aud="model"/);
+  assert.match(setup('ta', 'failed').text('voice', 'record'), /Retry setup/);
 });
 
 test('a denied permission opens its pane in System Settings; one not asked yet asks macOS, and a failure is said beside the recorder', async () => {
