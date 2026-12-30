@@ -4,6 +4,7 @@
 
 /// FluidInference/parakeet-unified-en-0.6b-coreml at d32e972dd4315f1dc3f6be28fb2aab0ab3e80358 (2026-09-25): 14 files, 608,833,304 bytes.
 pub const PARAKEET_UNIFIED_EN: PinnedModel = PinnedModel {
+    host: Host::HuggingFace,
     repository: "FluidInference/parakeet-unified-en-0.6b-coreml",
     commit: "d32e972dd4315f1dc3f6be28fb2aab0ab3e80358",
     files: &[
@@ -96,6 +97,7 @@ pub const PARAKEET_UNIFIED_EN: PinnedModel = PinnedModel {
 
 /// FluidInference/qwen3-asr-0.6b-coreml at c081689ec58bcf29c2ef7c474ef78a164bda672b (2026-03-22): 13 files, 1,880,834,670 bytes.
 pub const QWEN3_ASR_F32: PinnedModel = PinnedModel {
+    host: Host::HuggingFace,
     repository: "FluidInference/qwen3-asr-0.6b-coreml",
     commit: "c081689ec58bcf29c2ef7c474ef78a164bda672b",
     files: &[
@@ -182,6 +184,7 @@ pub const QWEN3_ASR_F32: PinnedModel = PinnedModel {
 
 /// FluidInference/sensevoice-small-coreml at 74bdbe74b2258f25b5400db72f6cbfbef7c74ded (2026-09-25): 10 files, 239,913,714 bytes.
 pub const SENSEVOICE_SMALL_INT8: PinnedModel = PinnedModel {
+    host: Host::HuggingFace,
     repository: "FluidInference/sensevoice-small-coreml",
     commit: "74bdbe74b2258f25b5400db72f6cbfbef7c74ded",
     files: &[
@@ -250,6 +253,7 @@ pub const SENSEVOICE_SMALL_INT8: PinnedModel = PinnedModel {
 
 /// FluidInference/Nemotron-3.5-ASR-Streaming-Multilingual-0.6b-CoreML at a70b9d1c33594f1f4cf3f4eca9b4a0a8f44a9f59 (2026-11-10): 22 files, 664,855,186 bytes.
 pub const NEMOTRON_3_5_MULTILINGUAL_2240: PinnedModel = PinnedModel {
+    host: Host::HuggingFace,
     repository: "FluidInference/Nemotron-3.5-ASR-Streaming-Multilingual-0.6b-CoreML",
     commit: "a70b9d1c33594f1f4cf3f4eca9b4a0a8f44a9f59",
     files: &[

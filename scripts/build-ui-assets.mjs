@@ -132,6 +132,9 @@ export async function buildUiAssets({ root = REPO_ROOT } = {}) {
       copyFile(path.join(instrumentFont, 'LICENSE'), path.join(stage, 'licenses', 'instrument-sans.txt')),
       copyFile(path.join(bricolageFont, 'LICENSE'), path.join(stage, 'licenses', 'bricolage-grotesque.txt')),
       copyFile(path.join(splineFont, 'LICENSE'), path.join(stage, 'licenses', 'spline-sans-mono.txt')),
+      // Built into the app itself: the TinyASR library and the voice detector it needs.
+      copyFile(path.join(resolvedRoot, 'src-tauri', 'vendor', 'tinyasr', 'LICENSE'), path.join(stage, 'licenses', 'tinyasr.txt')),
+      copyFile(path.join(resolvedRoot, 'src-tauri', 'vendor', 'tinyasr', 'SILERO-VAD-LICENSE'), path.join(stage, 'licenses', 'silero-vad.txt')),
     ]);
 
     await writeFile(path.join(stage, 'officekit-menubar-faces.js'), await menuBarFaces(resolvedRoot));

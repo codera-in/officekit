@@ -102,4 +102,6 @@ test('each font file in the package has its licence beside it', () => {
     assert.ok(fs.existsSync(licence) && fs.statSync(licence).size > 0, `${font} ships with ${path.basename(licence)}`);
   }
   assert.ok(fs.statSync(path.join(ROOT, 'dist-ui/assets/licenses/tailwindcss.txt')).size > 0);
+  assert.match(read('dist-ui/assets/licenses/tinyasr.txt'), /Apache License/);
+  assert.match(read('dist-ui/assets/licenses/silero-vad.txt'), /MIT License[\s\S]*Silero Team/);
 });

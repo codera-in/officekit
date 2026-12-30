@@ -84,8 +84,8 @@ const sections = [
 ];
 
 // Speech models are not packages in a lockfile, so their notices are written here. The model
-// files are downloaded by the user from the pinned Hugging Face commits in
-// src-tauri/src/model_manifests.rs and src-tauri/src/lib.rs; the app does not contain them.
+// files are downloaded by the user from the pinned Hugging Face and GitHub commits in
+// src-tauri/src/model_manifests.rs, tinyasr_packs.rs and lib.rs; the app contains only Silero VAD.
 // The two licence texts below are verbatim. Change them only from their sources.
 const OPENMDW_1_1 = `OpenMDW License Agreement, version 1.1 (OpenMDW-1.1)
 By exercising rights granted to you under this agreement, you accept and agree to its terms.
@@ -208,14 +208,16 @@ FunASR 模型开源协议
 
 版权所有 © 2023 阿里巴巴集团。保留所有权利。`;
 
+const SILERO_VAD_MIT = fs.readFileSync(new URL('../src-tauri/vendor/tinyasr/SILERO-VAD-LICENSE', import.meta.url), 'utf8').trimEnd();
+
 const quoted = text => text.split('\n').map(line => (line ? `> ${line}` : '>')).join('\n');
 
 const speechModels = `## Speech models (downloaded on demand)
 
 OfficeKit does not contain these models. When a user chooses one, the app downloads it to that Mac from the
-maker's or converter's Hugging Face repository. Each model keeps its own licence.
+maker's or converter's Hugging Face or GitHub repository. Each model keeps its own licence.
 
-| Model | By | Licence | Source | Core ML or ggml files |
+| Model | By | Licence | Source | Files |
 |---|---|---|---|---|
 | Whisper (Tiny, Base, Small, Medium, Large v3, Large v3 Turbo) | OpenAI | MIT | https://github.com/openai/whisper | https://huggingface.co/ggerganov/whisper.cpp |
 | Parakeet TDT 0.6b v2 and v3, Parakeet CTC 110m (dictionary words) | NVIDIA | CC-BY-4.0 | https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3 | https://huggingface.co/FluidInference |
@@ -223,10 +225,18 @@ maker's or converter's Hugging Face repository. Each model keeps its own licence
 | Nemotron 3.5 ASR Streaming 0.6b | NVIDIA | OpenMDW-1.1 | https://huggingface.co/nvidia/nemotron-3.5-asr-streaming-0.6b | https://huggingface.co/FluidInference/Nemotron-3.5-ASR-Streaming-Multilingual-0.6b-CoreML |
 | SenseVoiceSmall | FunAudioLLM / FunASR, Alibaba Group | FunASR Model Open Source License Agreement v1.1 | https://huggingface.co/FunAudioLLM/SenseVoiceSmall | https://huggingface.co/FluidInference/sensevoice-small-coreml |
 | Qwen3-ASR 0.6B | Alibaba Cloud (Qwen) | Apache-2.0 | https://huggingface.co/Qwen/Qwen3-ASR-0.6B | https://huggingface.co/FluidInference/qwen3-asr-0.6b-coreml |
+| TinyASR | dkaraush | Apache-2.0 | https://github.com/dkaraush/tinyasr | https://github.com/dkaraush/tinyasr/tree/c2e03f26442ab2e4b9e14c3919a85eede2f86d84/models |
 
 The Core ML conversions are by FluidInference. The models run through FluidAudio (Apache-2.0,
 https://github.com/FluidInference/FluidAudio); the Qwen3 decoder sources kept in
 \`src-tauri/vendor/fluidaudio-rs/swift/Qwen3Asr/\` are from FluidAudio 0.14.8 under the same licence.
+
+### Silero VAD (MIT), inside the app
+
+TinyASR finds speech in sound with Silero VAD (https://github.com/snakers4/silero-vad), the one model file that
+is built into OfficeKit.
+
+${quoted(SILERO_VAD_MIT)}
 
 ### Parakeet (CC-BY-4.0)
 
@@ -265,7 +275,7 @@ Python environment. Do not edit it by hand.
 
 - **MPL-2.0** packages are file-level copyleft. Their source is available from the project links below.
 - **PyInstaller** is GPLv2 with a bootloader exception that permits bundling non-GPL and GPL-compatible apps.
-- **Speech models** are downloaded on demand, by the user, from Hugging Face. They are not inside the app.
+- **Speech models** are downloaded on demand, by the user, from Hugging Face or GitHub. Only Silero VAD is inside the app.
   Their makers, licences and notices are under "Speech models" at the end of this file.
 - **Weather** in the launcher comes from MET Norway (https://www.met.no), used under CC-BY-4.0.
 `;

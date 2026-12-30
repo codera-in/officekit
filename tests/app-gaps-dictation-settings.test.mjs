@@ -56,7 +56,7 @@ ${wire}`, page);
   const sent = command => calls.filter(([name]) => name === command).map(([, args]) => args);
   const emit = async (name, payload) => { await Promise.all((listeners[name] || []).map(fn => fn({ payload }))); await settle(); };
   const runTimers = async () => { for (const [fn] of timers.splice(0)) await fn(); await settle(); };
-  return { dictation, calls, sent, emit, listeners, toasts, saved, timers, runTimers, on, drawn, document, answers, stored: key => localStorage.getItem(key) };
+  return { dictation, calls, sent, emit, listeners, toasts, saved, timers, runTimers, on, drawn, document, answers, stored: key => localStorage.getItem(key), store: (key, value) => localStorage.setItem(key, value) };
 }
 const heard = { text: 'Raw recognized words.', audio_duration_seconds: 12, capture_generation: 9 };
 
@@ -210,6 +210,21 @@ test('a model that finishes downloading turns the waiting shortcut on, though it
   await settle();
   assert.equal(app.sent('dictation_hotkey_enable').length, 1);
   assert.deepEqual(app.sent('dictation_prepare_model'), [], 'turning the shortcut on never loads the weights');
+});
+
+test('Off chosen while the saved shortcut is being restored wins', async () => {
+  // Off is chosen while the shell answers this call; the shortcut is then not turned on, or is turned off again.
+  for (const [step, calls] of [['dictation_microphone_permission', 0], ['dictation_hotkey_enable', 1]]) {
+    const { mac, native } = waiting(), answer = native[step];
+    const app = await startDictation({ stored: wished, native });
+    mac.mic = 'granted';
+    app.answers[step] = () => { app.store('officekit.dictation.hotkey-enabled', 'false'); return answer(); };
+    app.answers.dictation_hotkey_disable = () => { mac.hotkey = 'disabled'; };
+    await app.dictation.restoreIfWaiting();
+    assert.equal(app.sent('dictation_hotkey_enable').length, calls, step);
+    assert.equal(mac.hotkey, 'disabled', step);
+    assert.equal(app.dictation.state.hotkey.state, 'disabled', step);
+  }
 });
 
 test('restoreIfWaiting asks the shell only for a shortcut that was switched on and is still off', async () => {
@@ -408,15 +423,15 @@ test('Settings › Dictation shows an unlisted model as the selected one, by the
   const options = html => [...html.matchAll(/<option value="([^"]+)"( selected)?\s*>([^<]*)<\/option>/g)].map(m => [m[1], m[3], !!m[2]]);
 
   const listed = options(rows({ model_id: 'whisper_small', model: 'Whisper Small · Multilingual', state: 'ready' }));
-  assert.equal(listed.length, 11);
+  assert.equal(listed.length, 12);
   assert.deepEqual(listed.filter(o => o[2]).map(o => o[0]), ['whisper_small']);
   assert.ok(!listed.some(o => UNLISTED.some(([id]) => id === o[0])), 'the two models are not offered to a Mac that does not have one selected');
 
   for (const [id, name] of UNLISTED) {
     const html = rows({ model_id: id, model: name, state: 'ready' }), opts = options(html);
-    assert.equal(opts.length, 12, id);
+    assert.equal(opts.length, 13, id);
     assert.deepEqual(opts.filter(o => o[2]), [[id, name, true]], 'exactly one option is selected, and it is the model in use');
-    assert.deepEqual(opts.slice(0, 11).map(o => o[0]), listed.map(o => o[0]), 'the offered list is unchanged');
+    assert.deepEqual(opts.slice(0, 12).map(o => o[0]), listed.map(o => o[0]), 'the offered list is unchanged');
     assert.match(html, /<b>Speech model<\/b><span>99\+ languages · Tamil included\./, 'its own description, not Parakeet\'s');
   }
   // The name comes from the shell, so it is escaped; without one the id is shown.

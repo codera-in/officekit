@@ -62,6 +62,12 @@ plist = "1.10"
 security-framework = "3.7"
 libc = "=0.2.192"
 whisper-rs = { version = "=0.16.0", features = ["metal"] }
+flate2 = "1.1"
+tinyasr = { path = "vendor/tinyasr" }
+
+# Its arithmetic is far too slow without optimisation for a debug build to transcribe anything.
+[profile.dev.package.tinyasr]
+opt-level = 3
 
 [patch.crates-io]
 tauri = { path = "vendor/tauri" }

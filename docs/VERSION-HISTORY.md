@@ -1,5 +1,11 @@
 # Version history
 
+| 2026-12-30 | API-CONTRACT.md | 1.143.0 → 1.144.0 | Speech model commands: all model ids, TinyASR's packs and the rows for language, inventory and removal (review round 1). |
+| 2026-12-30 | docs/lld/speech-model-lifecycle.md | 1.2.0 → 1.2.1 | TinyASR: no switch while a stopped recording is transcribed; the single download source and its fallback. |
+| 2026-12-30 | docs/THIRD-PARTY-LICENSE-AUDIT.md | 1.2.0 → 1.2.1 | The TinyASR and Silero VAD licences ship in the app. |
+| 2026-12-30 | docs/APPROVED-DICTATION-MODEL-CATALOG.md | 1.3.0 → 1.4.0 | TinyASR: 73 languages, one at a time, a pack per download (owner approval, 2026-12-30, mock `tinyasr-model`). |
+| 2026-12-30 | docs/lld/speech-model-lifecycle.md | 1.1.0 → 1.2.0 | TinyASR packs: folder, checks, language change, inventory; the second download host. |
+| 2026-12-30 | docs/THIRD-PARTY-LICENSE-AUDIT.md | 1.1.0 → 1.2.0 | TinyASR (Apache-2.0) and Silero VAD (MIT, inside the app). |
 | 2026-12-29 | DESIGN_SYSTEM.md | 1.25.0 → 1.25.1 | The shortcuts sheet is 620 px wide, so its longest action stays on one line in a wider system font (WebKit on Linux in CI). |
 | 2026-12-29 | docs/hld/screenshot-frames-stamps.md | 1.2.0 → 1.2.1 | A padding, corners or shadow click after an undone frame brings the last preset back (review round 2). |
 | 2026-12-29 | API-CONTRACT.md | 1.142.0 → 1.143.0 | Native command `result_copy_image` copies an encoded PNG; the clipboard write permission is gone (P-296). |

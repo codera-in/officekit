@@ -1,6 +1,6 @@
 # Third-party licence and history audit
 
-**Version:** 1.1.0 · 2026-12-25 (models) · first written 2026-11-20 · Milestone 6c, groundwork for publishing the source under GPL-3.0-only. Nothing here is pushed or published.
+**Version:** 1.2.1 · 2026-12-30 (TinyASR) · 2026-12-25 (models) · first written 2026-11-20 · Milestone 6c, groundwork for publishing the source under GPL-3.0-only. Nothing here is pushed or published.
 
 ## Verdict
 
@@ -40,8 +40,10 @@ Copied from `@fontsource-variable` dev dependencies into `dist-ui/assets/fonts/`
 | Parakeet Unified English 0.6b (NVIDIA; Core ML files by FluidInference) | NVIDIA Open Model License | **Owner decision, 2026-12-25: accepted.** See below |
 | SenseVoiceSmall (FunAudioLLM / FunASR, Alibaba Group; Core ML files by FluidInference) | FunASR Model Open Source License Agreement v1.1 | **Owner decision, 2026-12-25: accepted.** See below |
 | Nemotron 3.5 ASR Streaming 0.6b (NVIDIA; Core ML files by FluidInference) | OpenMDW-1.1 | **Owner decision, 2026-12-25: accepted.** See below |
+| TinyASR language packs and library (dkaraush) | Apache-2.0 | Packs downloaded on demand from a pinned GitHub commit, size and SHA-256 verified. The library's source is in `src-tauri/vendor/tinyasr` and is linked into the app. Versions before 2026-12-29 were GPL: never move to an older commit |
+| Silero VAD (Silero Team) | MIT | The one model file **inside the app** (`src-tauri/vendor/tinyasr/silero_vad.onnx.gz`, 1.9 MB). Its notice is in `THIRD-PARTY-NOTICES.md`, and its licence and TinyASR's ship in the app (`dist-ui/assets/licenses/`) |
 
-None of the model files is inside the app or its installer. The app downloads a model to the user's Mac, when the user asks for it, straight from Hugging Face. So OfficeKit is a user of each model and does not hand out copies of it. The notices below are carried anyway, in `THIRD-PARTY-NOTICES.md` (section "Speech models", written by `scripts/generate-third-party-notices.mjs`), so that a later change to bundling or mirroring starts from a correct record.
+Except Silero VAD, none of the model files is inside the app or its installer. The app downloads a model to the user's Mac, when the user asks for it, straight from Hugging Face or, for TinyASR, from its GitHub repository. So OfficeKit is a user of each model and does not hand out copies of it. The notices below are carried anyway, in `THIRD-PARTY-NOTICES.md` (section "Speech models", written by `scripts/generate-third-party-notices.mjs`), so that a later change to bundling or mirroring starts from a correct record.
 
 ### Parakeet Unified English: NVIDIA Open Model License
 

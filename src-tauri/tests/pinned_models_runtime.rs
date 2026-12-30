@@ -93,17 +93,18 @@ fn fixture(name: &str) -> Vec<f32> {
 }
 
 /// Downloads a pinned model as Settings does, printing every tenth of the way.
-fn install(model_id: &str) -> (std::path::PathBuf, f64) {
+fn install(model_id: &str, language: Option<&str>) -> (std::path::PathBuf, f64) {
     let started = Instant::now();
     let mut last = u64::MAX;
-    let directory = officekit_lib::install_pinned_speech_model(model_id, &mut |done, total| {
-        let percent = done * 100 / total.max(1);
-        if percent != last && percent % 10 == 0 {
-            last = percent;
-            eprintln!("{model_id} files: {percent}% of {total} bytes");
-        }
-    })
-    .expect("download and verify the pinned model files");
+    let directory =
+        officekit_lib::install_pinned_speech_model(model_id, language, &mut |done, total| {
+            let percent = done * 100 / total.max(1);
+            if percent != last && percent % 10 == 0 {
+                last = percent;
+                eprintln!("{model_id} files: {percent}% of {total} bytes");
+            }
+        })
+        .expect("download and verify the pinned model files");
     (directory, started.elapsed().as_secs_f64())
 }
 
@@ -114,7 +115,7 @@ fn local_sensevoice_transcribes_short_long_and_chinese_speech() {
     assert!(!expected.is_empty());
     let short = fixture("OFFICEKIT_SPEECH_FIXTURE");
     let long = fixture("OFFICEKIT_SPEECH_LONG_FIXTURE");
-    let (directory, install_seconds) = install("sensevoice_small");
+    let (directory, install_seconds) = install("sensevoice_small", None);
 
     let engine = FluidAudio::new().expect("create native engine");
     let before_load = footprint_bytes();
@@ -230,7 +231,7 @@ fn local_nemotron_transcribes_a_recording_and_streams_partial_text() {
         .expect("set the number of sentences in the long fixture")
         .parse()
         .expect("a number of sentences");
-    let (directory, install_seconds) = install("nemotron_3_5_asr");
+    let (directory, install_seconds) = install("nemotron_3_5_asr", None);
 
     let engine = FluidAudio::new().expect("create native engine");
     let before_load = footprint_bytes();
@@ -372,4 +373,150 @@ fn local_nemotron_transcribes_a_recording_and_streams_partial_text() {
         short.len() as f64 / 16_000.0,
         first_text_at.unwrap_or(-1.0),
     );
+}
+
+/// Processor seconds this process has used, on all cores together.
+fn cpu_seconds() -> f64 {
+    let mut usage = std::mem::MaybeUninit::<libc::rusage>::zeroed();
+    // SAFETY: `getrusage` fills the structure it is given.
+    let usage = unsafe {
+        assert_eq!(libc::getrusage(libc::RUSAGE_SELF, usage.as_mut_ptr()), 0);
+        usage.assume_init()
+    };
+    let seconds = |time: libc::timeval| time.tv_sec as f64 + time.tv_usec as f64 / 1e6;
+    seconds(usage.ru_utime) + seconds(usage.ru_stime)
+}
+
+/// A folder of the test's own, removed also when the test panics.
+struct TestFolder(std::path::PathBuf);
+
+impl TestFolder {
+    fn new(name: &str) -> Self {
+        let folder = std::env::temp_dir().join(format!("{name}-{}", uuid::Uuid::new_v4()));
+        fs::create_dir(&folder).expect("test folder");
+        Self(folder)
+    }
+}
+
+impl Drop for TestFolder {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Every pack must hold the languages OfficeKit says it has, under the codes it is asked by.
+/// OFFICEKIT_TINYASR_PACKS is a folder with all the pinned `.tzf.gz` files.
+#[test]
+#[ignore = "Opt-in: loads every TinyASR language pack from a folder"]
+fn local_tinyasr_packs_have_their_languages() {
+    let source = std::path::PathBuf::from(
+        std::env::var("OFFICEKIT_TINYASR_PACKS").expect("set OFFICEKIT_TINYASR_PACKS"),
+    );
+    let root = TestFolder::new("tinyasr-packs");
+    let mut wrong = Vec::new();
+    for pack in officekit_lib::tiny_asr::PACKS {
+        let folder = pack.folder(&root.0);
+        fs::create_dir_all(&folder).expect("folder");
+        let name = pack.files.files[0].local;
+        fs::hard_link(source.join(name), folder.join(name))
+            .or_else(|_| fs::copy(source.join(name), folder.join(name)).map(|_| ()))
+            .expect("pack file");
+        match officekit_lib::tiny_asr::Engine::open(&folder) {
+            Ok(mut engine) => {
+                let codes = engine.codes();
+                for (language, code) in pack.languages {
+                    if !codes.iter().any(|known| known == code)
+                        || engine.transcribe(&[0.0; 16_000], Some(language)).is_err()
+                    {
+                        wrong.push(format!("{name}: {language} as {code}, file has {codes:?}"));
+                    }
+                }
+            }
+            Err(error) => wrong.push(format!("{name}: {error}")),
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+#[test]
+#[ignore = "Opt-in: downloads a TinyASR language pack and transcribes synthetic speech"]
+fn local_tinyasr_transcribes_short_long_and_other_languages() {
+    let expected = words(&std::env::var("OFFICEKIT_SPEECH_EXPECTED").expect("set expected phrase"));
+    let short = fixture("OFFICEKIT_SPEECH_FIXTURE");
+    let long = fixture("OFFICEKIT_SPEECH_LONG_FIXTURE");
+    let sentences: usize = std::env::var("OFFICEKIT_SPEECH_LONG_SENTENCES")
+        .expect("set sentence count")
+        .parse()
+        .expect("a number");
+    let (folder, install_seconds) = install("tinyasr", Some("en"));
+    let before = footprint_bytes();
+    let started = Instant::now();
+    let mut engine = officekit_lib::tiny_asr::Engine::open(&folder).expect("load the English pack");
+    let load_seconds = started.elapsed().as_secs_f64();
+    let loaded = footprint_bytes();
+    let started = Instant::now();
+    let text = engine.transcribe(&short, Some("en")).expect("short");
+    let short_seconds = started.elapsed().as_secs_f64();
+    assert!(words(&text).contains(&expected), "short: {text:?}");
+    assert_eq!(engine.transcribe(&short, Some("en")).expect("again"), text);
+    let (started, cpu) = (Instant::now(), cpu_seconds());
+    let whole = engine.transcribe(&long, Some("en")).expect("long");
+    let (long_seconds, long_cpu) = (started.elapsed().as_secs_f64(), cpu_seconds() - cpu);
+    assert_eq!(
+        words(&whole).matches(&expected).count(),
+        sentences,
+        "long: {whole:?}"
+    );
+    // A language the pack does not have, and none at all, are refused.
+    assert!(engine.transcribe(&short, Some("ta")).is_err());
+    assert!(engine.transcribe(&short, None).is_err());
+    assert_eq!(
+        engine
+            .transcribe(&[0.0; 32_000], Some("en"))
+            .expect("silence"),
+        ""
+    );
+    eprintln!(
+        "TinyASR English: install {install_seconds:.1} s, load {load_seconds:.2} s, {:.1} s of speech in {short_seconds:.2} s; \
+         {:.1} s in {long_seconds:.2} s using {long_cpu:.2} CPU seconds; memory {:.0} MB before, {:.0} MB loaded, {:.0} MB after",
+        short.len() as f64 / 16_000.0,
+        long.len() as f64 / 16_000.0,
+        before as f64 / 1e6,
+        loaded as f64 / 1e6,
+        footprint_bytes() as f64 / 1e6,
+    );
+    drop(engine);
+    // Loading again and again, as when languages are switched, must not add up.
+    for _ in 0..3 {
+        officekit_lib::tiny_asr::Engine::open(&folder).expect("load again");
+    }
+    let settled = footprint_bytes();
+    for _ in 0..8 {
+        officekit_lib::tiny_asr::Engine::open(&folder).expect("load again");
+    }
+    let grown = footprint_bytes().saturating_sub(settled);
+    assert!(
+        grown < 80_000_000,
+        "eight more loads kept {} MB",
+        grown / 1_000_000
+    );
+    eprintln!(
+        "Memory after the model is dropped: {:.0} MB",
+        footprint_bytes() as f64 / 1e6
+    );
+    for language in ["ta", "hi"] {
+        let name = language.to_uppercase();
+        if std::env::var(format!("OFFICEKIT_SPEECH_{name}_FIXTURE")).is_err() {
+            eprintln!("No {language} voice: skipped");
+            continue;
+        }
+        let expected = std::env::var(format!("OFFICEKIT_SPEECH_{name}_EXPECTED")).expect("phrase");
+        let samples = fixture(&format!("OFFICEKIT_SPEECH_{name}_FIXTURE"));
+        let (folder, _) = install("tinyasr", Some(language));
+        let text = officekit_lib::tiny_asr::Engine::open(&folder)
+            .and_then(|mut engine| engine.transcribe(&samples, Some(language)))
+            .expect("transcribe");
+        eprintln!("{language}: {text}");
+        assert!(text.contains(&expected), "{language}: {text:?}");
+    }
 }

@@ -7,7 +7,7 @@ Python environment. Do not edit it by hand.
 
 - **MPL-2.0** packages are file-level copyleft. Their source is available from the project links below.
 - **PyInstaller** is GPLv2 with a bootloader exception that permits bundling non-GPL and GPL-compatible apps.
-- **Speech models** are downloaded on demand, by the user, from Hugging Face. They are not inside the app.
+- **Speech models** are downloaded on demand, by the user, from Hugging Face or GitHub. Only Silero VAD is inside the app.
   Their makers, licences and notices are under "Speech models" at the end of this file.
 - **Weather** in the launcher comes from MET Norway (https://www.met.no), used under CC-BY-4.0.
 
@@ -45,7 +45,7 @@ Python environment. Do not edit it by hand.
 | @parcel/watcher-linux-x64-musl | 2.6.0 | MIT | https://www.npmjs.com/package/@parcel/watcher-linux-x64-musl |
 | @parcel/watcher-win32-arm64 | 2.6.0 | MIT | https://www.npmjs.com/package/@parcel/watcher-win32-arm64 |
 | @parcel/watcher-win32-x64 | 2.6.0 | MIT | https://www.npmjs.com/package/@parcel/watcher-win32-x64 |
-| @playwright/test | 1.66.0 | Apache-2.0 | https://www.npmjs.com/package/@playwright/test |
+| @playwright/test | 1.66.1 | Apache-2.0 | https://www.npmjs.com/package/@playwright/test |
 | @tailwindcss/cli | 4.3.5 | MIT | https://www.npmjs.com/package/@tailwindcss/cli |
 | @tailwindcss/node | 4.3.5 | MIT | https://www.npmjs.com/package/@tailwindcss/node |
 | @tailwindcss/oxide | 4.3.5 | MIT | https://www.npmjs.com/package/@tailwindcss/oxide |
@@ -132,8 +132,8 @@ Python environment. Do not edit it by hand.
 | path-scurry | 2.0.2 | BlueOak-1.0.0 | https://www.npmjs.com/package/path-scurry |
 | picocolors | 1.1.1 | ISC | https://www.npmjs.com/package/picocolors |
 | picomatch | 4.0.7 | MIT | https://www.npmjs.com/package/picomatch |
-| playwright | 1.66.0 | Apache-2.0 | https://www.npmjs.com/package/playwright |
-| playwright-core | 1.66.0 | Apache-2.0 | https://www.npmjs.com/package/playwright-core |
+| playwright | 1.66.1 | Apache-2.0 | https://www.npmjs.com/package/playwright |
+| playwright-core | 1.66.1 | Apache-2.0 | https://www.npmjs.com/package/playwright-core |
 | semver | 7.8.5 | ISC | https://www.npmjs.com/package/semver |
 | shebang-command | 2.0.0 | MIT | https://www.npmjs.com/package/shebang-command |
 | shebang-regex | 3.0.0 | MIT | https://www.npmjs.com/package/shebang-regex |
@@ -157,7 +157,7 @@ Python environment. Do not edit it by hand.
 | yargs-parser | 22.0.0 | ISC | https://www.npmjs.com/package/yargs-parser |
 | yocto-queue | 0.1.0 | MIT | https://www.npmjs.com/package/yocto-queue |
 
-## Rust crates (846)
+## Rust crates (848)
 
 | Package | Version | Licence | Project |
 |---|---|---|---|
@@ -476,7 +476,7 @@ Python environment. Do not edit it by hand.
 | hermit-abi | 0.5.3 | MIT OR Apache-2.0 | https://github.com/hermit-os/hermit-rs |
 | hexf-parse | 0.2.1 | CC0-1.0 | https://github.com/lifthrasiir/hexf |
 | hmac | 0.13.0 | MIT OR Apache-2.0 | https://github.com/RustCrypto/MACs |
-| html-escape | 0.2.15 | MIT | https://github.com/magiclen/html-escape |
+| html-escape | 0.3.1 | MIT | https://github.com/magiclen/html-escape |
 | html5ever | 0.40.1 | MIT OR Apache-2.0 | https://github.com/servo/html5ever |
 | http | 1.5.0 | MIT OR Apache-2.0 | https://github.com/hyperium/http |
 | http-body | 1.1.0 | MIT | https://github.com/hyperium/http-body |
@@ -563,7 +563,7 @@ Python environment. Do not edit it by hand.
 | minimal-lexical | 0.2.1 | MIT/Apache-2.0 | https://github.com/Alexhuszagh/minimal-lexical |
 | miniz_oxide | 0.8.9 | MIT OR Zlib OR Apache-2.0 | https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide |
 | miniz_oxide | 0.9.1 | MIT OR Zlib OR Apache-2.0 | https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide |
-| mio | 1.2.4 | MIT | https://github.com/tokio-rs/mio |
+| mio | 1.2.6 | MIT | https://github.com/tokio-rs/mio |
 | moddef | 0.3.0 | MIT | https://github.com/sigurd4/moddef |
 | moxcms | 0.8.1 | BSD-3-Clause OR Apache-2.0 | https://github.com/awxkee/moxcms.git |
 | muda | 0.22.2 | Apache-2.0 OR MIT | https://github.com/tauri-apps/muda |
@@ -640,7 +640,7 @@ Python environment. Do not edit it by hand.
 | pkcs1 | 0.8.0 | Apache-2.0 OR MIT | https://github.com/RustCrypto/formats |
 | pkcs8 | 0.11.0 | Apache-2.0 OR MIT | https://github.com/RustCrypto/formats |
 | pkg-config | 0.3.34 | MIT OR Apache-2.0 | https://github.com/rust-lang/pkg-config-rs |
-| plist | 1.10.5 | MIT | https://github.com/ebarnard/rust-plist/ |
+| plist | 1.11.0 | MIT | https://github.com/ebarnard/rust-plist/ |
 | png | 0.18.1 | MIT OR Apache-2.0 | https://github.com/image-rs/image-png |
 | portable-atomic | 1.15.0 | Apache-2.0 OR MIT | https://github.com/taiki-e/portable-atomic |
 | portable-atomic-util | 0.2.8 | Apache-2.0 OR MIT | https://github.com/taiki-e/portable-atomic-util |
@@ -705,7 +705,7 @@ Python environment. Do not edit it by hand.
 | rustc_version | 0.4.1 | MIT OR Apache-2.0 | https://github.com/djc/rustc-version-rs |
 | rustc-hash | 1.1.0 | Apache-2.0/MIT | https://github.com/rust-lang-nursery/rustc-hash |
 | rustc-hash | 2.1.3 | Apache-2.0 OR MIT | https://github.com/rust-lang/rustc-hash |
-| rustix | 1.1.6 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | https://github.com/bytecodealliance/rustix |
+| rustix | 1.1.7 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | https://github.com/bytecodealliance/rustix |
 | rustls | 0.23.48 | Apache-2.0 OR ISC OR MIT | https://github.com/rustls/rustls |
 | rustls-pki-types | 1.15.1 | MIT OR Apache-2.0 | https://github.com/rustls/pki-types |
 | rustls-webpki | 0.103.15 | ISC | https://github.com/rustls/webpki |
@@ -811,9 +811,10 @@ Python environment. Do not edit it by hand.
 | time-core | 0.1.9 | MIT OR Apache-2.0 | https://github.com/time-rs/time |
 | time-macros | 0.2.32 | MIT OR Apache-2.0 | https://github.com/time-rs/time |
 | tiny-keccak | 2.0.2 | CC0-1.0 | https://crates.io/crates/tiny-keccak |
+| tinyasr | 0.1.0 | Apache-2.0 | https://github.com/dkaraush/tinyasr |
 | tinystr | 0.8.4 | Unicode-3.0 | https://github.com/unicode-org/icu4x |
 | tinyvec | 1.13.3 | Zlib OR Apache-2.0 OR MIT | https://github.com/Lokathor/tinyvec |
-| tokio | 1.54.2 | MIT | https://github.com/tokio-rs/tokio |
+| tokio | 1.55.0 | MIT | https://github.com/tokio-rs/tokio |
 | tokio-rustls | 0.26.6 | MIT OR Apache-2.0 | https://github.com/rustls/tokio-rustls |
 | tokio-util | 0.7.19 | MIT | https://github.com/tokio-rs/tokio |
 | toml | 0.9.12+spec-1.1.0 | MIT OR Apache-2.0 | https://github.com/toml-rs/toml |
@@ -950,6 +951,7 @@ Python environment. Do not edit it by hand.
 | windows-interface | 0.58.0 | MIT OR Apache-2.0 | https://github.com/microsoft/windows-rs |
 | windows-interface | 0.59.3 | MIT OR Apache-2.0 | https://github.com/microsoft/windows-rs |
 | windows-link | 0.1.3 | MIT OR Apache-2.0 | https://github.com/microsoft/windows-rs |
+| windows-link | 0.101.0 | MIT OR Apache-2.0 | https://github.com/microsoft/windows-rs |
 | windows-link | 0.2.1 | MIT OR Apache-2.0 | https://github.com/microsoft/windows-rs |
 | windows-numerics | 0.2.0 | MIT OR Apache-2.0 | https://github.com/microsoft/windows-rs |
 | windows-numerics | 0.3.1 | MIT OR Apache-2.0 | https://github.com/microsoft/windows-rs |
@@ -1116,9 +1118,9 @@ Python environment. Do not edit it by hand.
 ## Speech models (downloaded on demand)
 
 OfficeKit does not contain these models. When a user chooses one, the app downloads it to that Mac from the
-maker's or converter's Hugging Face repository. Each model keeps its own licence.
+maker's or converter's Hugging Face or GitHub repository. Each model keeps its own licence.
 
-| Model | By | Licence | Source | Core ML or ggml files |
+| Model | By | Licence | Source | Files |
 |---|---|---|---|---|
 | Whisper (Tiny, Base, Small, Medium, Large v3, Large v3 Turbo) | OpenAI | MIT | https://github.com/openai/whisper | https://huggingface.co/ggerganov/whisper.cpp |
 | Parakeet TDT 0.6b v2 and v3, Parakeet CTC 110m (dictionary words) | NVIDIA | CC-BY-4.0 | https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3 | https://huggingface.co/FluidInference |
@@ -1126,10 +1128,38 @@ maker's or converter's Hugging Face repository. Each model keeps its own licence
 | Nemotron 3.5 ASR Streaming 0.6b | NVIDIA | OpenMDW-1.1 | https://huggingface.co/nvidia/nemotron-3.5-asr-streaming-0.6b | https://huggingface.co/FluidInference/Nemotron-3.5-ASR-Streaming-Multilingual-0.6b-CoreML |
 | SenseVoiceSmall | FunAudioLLM / FunASR, Alibaba Group | FunASR Model Open Source License Agreement v1.1 | https://huggingface.co/FunAudioLLM/SenseVoiceSmall | https://huggingface.co/FluidInference/sensevoice-small-coreml |
 | Qwen3-ASR 0.6B | Alibaba Cloud (Qwen) | Apache-2.0 | https://huggingface.co/Qwen/Qwen3-ASR-0.6B | https://huggingface.co/FluidInference/qwen3-asr-0.6b-coreml |
+| TinyASR | dkaraush | Apache-2.0 | https://github.com/dkaraush/tinyasr | https://github.com/dkaraush/tinyasr/tree/c2e03f26442ab2e4b9e14c3919a85eede2f86d84/models |
 
 The Core ML conversions are by FluidInference. The models run through FluidAudio (Apache-2.0,
 https://github.com/FluidInference/FluidAudio); the Qwen3 decoder sources kept in
 `src-tauri/vendor/fluidaudio-rs/swift/Qwen3Asr/` are from FluidAudio 0.14.8 under the same licence.
+
+### Silero VAD (MIT), inside the app
+
+TinyASR finds speech in sound with Silero VAD (https://github.com/snakers4/silero-vad), the one model file that
+is built into OfficeKit.
+
+> MIT License
+>
+> Copyright (c) 2020-present Silero Team
+>
+> Permission is hereby granted, free of charge, to any person obtaining a copy
+> of this software and associated documentation files (the "Software"), to deal
+> in the Software without restriction, including without limitation the rights
+> to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+> copies of the Software, and to permit persons to whom the Software is
+> furnished to do so, subject to the following conditions:
+>
+> The above copyright notice and this permission notice shall be included in all
+> copies or substantial portions of the Software.
+>
+> THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+> IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+> FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+> AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+> LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+> OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+> SOFTWARE.
 
 ### Parakeet (CC-BY-4.0)
 

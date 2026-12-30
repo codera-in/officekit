@@ -23,6 +23,35 @@
 - Linear: <issue id — ticket updated with root cause + prevention>
 -->
 
+### P-300 — A guard stopped one way to spoil the last words and let the other through
+- Date: 2026-12-30 · Feature: tinyasr · Caught in: CodeRabbit on PR #133 (after the board closed)
+- Missed by: se-senior-engineer, se-review board · Caught by: CodeRabbit (Minor)
+- What happened: a model or pack change was refused while a stopped recording was still being transcribed, because it unloads the engine. A language change that keeps the engine was not, so the stretches still waiting would have been heard as the new language. For every other model that gap was older. The board had seen that the comment promised more than the code did (CR-8), and the comment was changed instead of the code.
+- Root cause (retro): implementation and review. The guard was written for "the engine is dropped", not for everything a waiting stretch reads when its turn comes: the engine, the language, the translation setting.
+- Prevention: before guarding work that is still queued, list what each queued piece reads when it starts, and guard the change of each. When a comment and the code disagree, first ask whether the comment is the correct one.
+- Test: `src-tauri/src/lib.rs` `a_tinyasr_language_in_another_pack_is_a_model_switch…` (same pack, and Whisper, while transcribing) and `translation_is_not_changed_while_a_stopped_recording_is_being_transcribed` (found while writing this entry).
+- Linear: none.
+
+### P-299 — An early return skipped the step every other exit does
+- Date: 2026-12-30 · Feature: tinyasr · Caught in: review round 1
+- Missed by: se-senior-engineer · Caught by: se-code-reviewer (CR-1, MAJOR)
+- What happened: a model change switches the dictation shortcut off, saves that, and switches it back on at every exit. The new exit "TinyASR has no language yet" did not, so quitting before choosing a language left the shortcut off for good.
+- Root cause (retro): implementation. The test for the new exit ran with the shortcut off, the one setup where nothing needs putting back.
+- Prevention: before adding a return to a function that changes something and undoes it later, list what its other exits put back. Test the new exit with that thing switched on.
+- Test: `tests/app-speech-models.test.mjs` "TinyASR: choosing the model keeps a language it knows…" (the shortcut on).
+- Same pull request, CodeRabbit: the exit that starts a download kept the wish only in memory, for every model, so quitting during the download lost it too. The fix for one exit is checked against all of them: `keepDictationShortcutWish`, same test file. Its second look found the other side: with the wish saved, the switch shows On during the download, and choosing Off did not cancel the pending "turn back on". A saved wish and a pending one are cleared together ("the shortcut comes back when the download ends, unless it was switched off meanwhile").
+- Its third look: "off, change, on again" had two more holes. Turning the shortcut off ended a dictation being spoken, and with it the state that the shell's "stop recording first" check reads, so check before the first step, not after it (`pauseDictationShortcut`). And an Off chosen while a restore was waiting for the shell was undone, so read the saved choice again after every wait (`setDictationShortcut`, `restoreHotkey`). Tests: `tests/dictation-ui.test.mjs`, `tests/app-gaps-dictation-settings.test.mjs`.
+- Linear: none.
+
+### P-298 — A new kind of id reached one screen's list and not the places that compare it
+- Date: 2026-12-30 · Feature: tinyasr · Caught in: review round 1
+- Missed by: se-senior-engineer · Caught by: se-qa (QA-3), se-ux-reviewer (UX-1, UX-2, UX-3), se-code-reviewer (CR-2, CR-6), MAJOR
+- What happened: TinyASR is one model with 37 packs, listed as `tinyasr:<pack>`. The Downloaded models row compared that with `tinyasr`, so no pack ever said "In use", although the approved mock shows it. The audio pages, not in the diff at all, offered a Download that could only be refused, and gave every pack the size 40 MB.
+- Root cause (retro): implementation. The screens were compared with the mock by layout, not line by line, and only the page being changed was searched for uses of the model id, state and size.
+- Prevention: when a value gets a new form or a new "not yet" state, search the whole app for every reader of it and decide what each shows. Compare a build with its mock text by text, in every state the mock has.
+- Test: `tests/app-speech-models.test.mjs` "TinyASR: only the pack of the chosen language is marked In use"; `tests/app-dictation-parity.test.mjs` "TinyASR without a language says to choose one…"; `ui-tests/audio-real.spec.mjs` the same.
+- Linear: none.
+
 ### P-297 — A counter for "history moved" also hid the failure of the edit still on screen
 - Date: 2026-12-29 · Feature: image-editor-freeze · Caught in: CodeRabbit on PR #132 (after the board signed off)
 - Missed by: se-senior-engineer, se-review board · Caught by: CodeRabbit (Minor)
@@ -242,6 +271,11 @@
   seen red under the qa.md mutations), `src-tauri/src/capture_bar/runtime.rs` (MP-3 loop with
   `convert:heic`).
 - Linear: none (owner-reported work, no ticket).
+- Recurred: 2026-12-30 · tinyasr · se-qa QA-1 (BLOCKER), QA-2 (MAJOR): the TinyASR branches inside
+  `dictation_model_delete`, `dictation_set_spoken_language` and `dictation_prepare_model` had no test, and
+  `engine.is_none()` was asserted on a state that never had an engine. Each command is now one call to a
+  function the tests call (`remove_speech_model`, `spoken_language_choice`, `begin_prepare`,
+  `select_speech_model`), and each of QA's mutations was seen red in `src-tauri/src/lib.rs`.
 - Recurred: 2026-12-11 · capture-bar-working-spinner · se-qa QA-1 (BLOCKER): the working-overlay
   spinner's start/stop wiring had no test; deleting `startAnimation`, the re-render guard or the
   hidden-ancestor check left every test green. Fixed by moving the overlay to

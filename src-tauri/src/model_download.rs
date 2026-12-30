@@ -1,4 +1,4 @@
-//! Speech models that OfficeKit downloads file by file from a pinned Hugging Face commit.
+//! Speech models that OfficeKit downloads file by file from a pinned Hugging Face or GitHub commit.
 //! Every file has a fixed size and SHA-256: a download that does not match is thrown away,
 //! and a file is put in place only after it has been checked.
 
@@ -17,10 +17,18 @@ pub struct PinnedFile {
     pub sha256: &'static str,
 }
 
+/// The sites model files may come from, and nothing else.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Host {
+    HuggingFace,
+    GitHub,
+}
+
 /// The files of one model at one commit, in download order. The file a model's presence
 /// check needs last is listed last, so a half-finished download never looks installed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PinnedModel {
+    pub host: Host,
     pub repository: &'static str,
     pub commit: &'static str,
     pub files: &'static [PinnedFile],
@@ -34,10 +42,15 @@ impl PinnedModel {
     /// Where a file is fetched from. The commit is part of the address, so a later change to
     /// the repository cannot change what is downloaded.
     pub fn url(&self, file: &PinnedFile) -> String {
-        format!(
-            "https://huggingface.co/{}/resolve/{}/{}",
-            self.repository, self.commit, file.remote
-        )
+        let (repository, commit, remote) = (self.repository, self.commit, file.remote);
+        match self.host {
+            Host::HuggingFace => {
+                format!("https://huggingface.co/{repository}/resolve/{commit}/{remote}")
+            }
+            Host::GitHub => {
+                format!("https://raw.githubusercontent.com/{repository}/{commit}/{remote}")
+            }
+        }
     }
 }
 
@@ -133,7 +146,7 @@ pub fn sha256_of(path: &Path) -> Result<String, String> {
     Ok(hex(&hasher.finalize()))
 }
 
-fn hex(bytes: &[u8]) -> String {
+pub(crate) fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
@@ -317,8 +330,14 @@ fn save_checked(
 
 /// Opens `url` over HTTPS. Used by the app; tests pass their own `fetch`.
 pub fn fetch_over_https(url: &str) -> Result<Download, String> {
-    if !url.starts_with("https://huggingface.co/") {
-        return Err("Model files are downloaded from Hugging Face only".to_string());
+    if ![
+        "https://huggingface.co/",
+        "https://raw.githubusercontent.com/dkaraush/tinyasr/",
+    ]
+    .iter()
+    .any(|allowed| url.starts_with(allowed))
+    {
+        return Err("Model files are downloaded from Hugging Face or TinyASR only".to_string());
     }
     let response = ureq::get(url)
         .call()
@@ -346,6 +365,7 @@ mod tests {
     const ABC: &str = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
     const HELLO: &str = "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824";
     const MODEL: PinnedModel = PinnedModel {
+        host: Host::HuggingFace,
         repository: "Example/model",
         commit: "0123456789abcdef0123456789abcdef01234567",
         files: &[
@@ -625,6 +645,7 @@ mod tests {
         }
         assert!(safe_relative("a/b.json").is_some());
         const UNSAFE: PinnedModel = PinnedModel {
+            host: Host::HuggingFace,
             repository: "Example/model",
             commit: "0",
             files: &[PinnedFile {
@@ -644,15 +665,42 @@ mod tests {
     }
 
     #[test]
-    fn only_hugging_face_addresses_are_fetched() {
-        assert_eq!(
-            fetch_over_https("https://example.com/model.bin").err(),
-            Some("Model files are downloaded from Hugging Face only".to_string())
-        );
-        assert_eq!(
-            fetch_over_https("http://huggingface.co/model.bin").err(),
-            Some("Model files are downloaded from Hugging Face only".to_string())
-        );
+    fn only_the_two_model_sites_are_fetched() {
+        for refused in [
+            "https://example.com/model.bin",
+            "http://huggingface.co/model.bin",
+            "https://huggingface.co.example.com/model.bin",
+            "http://raw.githubusercontent.com/dkaraush/tinyasr/model.bin",
+            // GitHub serves anyone's files: only this one project's are taken.
+            "https://raw.githubusercontent.com/someone/else/model.bin",
+            "https://raw.githubusercontent.com/dkaraush/tinyasr-other/model.bin",
+        ] {
+            assert_eq!(
+                fetch_over_https(refused).err(),
+                Some("Model files are downloaded from Hugging Face or TinyASR only".to_string()),
+                "{refused}"
+            );
+        }
+    }
+
+    #[test]
+    fn every_tinyasr_pack_is_pinned_to_one_commit_of_its_own_repository() {
+        for pack in crate::tiny_asr::PACKS {
+            let file = &pack.files.files[0];
+            assert_eq!(pack.files.host, Host::GitHub);
+            assert_eq!(pack.files.commit.len(), 40);
+            assert!(safe_relative(file.remote).is_some() && safe_relative(file.local).is_some());
+            assert_eq!(file.sha256.len(), 64);
+            assert!(file.sha256.bytes().all(|b| b.is_ascii_hexdigit()));
+            assert_eq!(
+                pack.files.url(file),
+                format!(
+                    "https://raw.githubusercontent.com/dkaraush/tinyasr/{}/{}",
+                    crate::tiny_asr::COMMIT,
+                    file.remote
+                )
+            );
+        }
     }
 
     #[test]

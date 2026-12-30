@@ -73,7 +73,7 @@ fn local_qwen3_transcribes_capture_shaped_samples() {
     let engine = FluidAudio::new().expect("create native engine");
     // The same pinned download Settings runs: files already on disk with the right SHA-256
     // are kept, anything missing is fetched and checked.
-    let directory = officekit_lib::install_pinned_speech_model("qwen3_asr", &mut |_, _| {})
+    let directory = officekit_lib::install_pinned_speech_model("qwen3_asr", None, &mut |_, _| {})
         .expect("download and verify Qwen3-ASR");
     engine
         .init_qwen3_asr_cached(&directory)

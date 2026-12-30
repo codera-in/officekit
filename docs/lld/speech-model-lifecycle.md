@@ -1,6 +1,6 @@
 # On-demand speech model implementation
 
-version: 1.1.0
+version: 1.2.1
 
 Implements `docs/hld/speech-model-lifecycle.md`.
 
@@ -24,7 +24,8 @@ Implements `docs/hld/speech-model-lifecycle.md`.
    `src-tauri/src/model_download.rs` installs a model from a pinned Hugging Face commit:
    one `PinnedFile` per file with its size and SHA-256 (`model_manifests.rs`), a `.part`
    file, a size and hash check, then a rename. Files already verified are kept; symlinks,
-   unsafe names and any host but `https://huggingface.co/` are refused. It serves
+   unsafe names and any address but `https://huggingface.co/` and
+   `https://raw.githubusercontent.com/dkaraush/tinyasr/` are refused. It serves
    Parakeet Unified (14 files, 608,833,304 bytes), Qwen3 (13 files, 1,880,834,670 bytes;
    FluidAudio dropped its Qwen3 backend in 0.15.3, so its 0.14.8 sources are kept in the
    bridge and the old downloader is gone), SenseVoice (10 files, 239,913,714 bytes) and
@@ -48,6 +49,29 @@ Implements `docs/hld/speech-model-lifecycle.md`.
     Nemotron; every other model takes none. SenseVoice long sound goes in 25 s pieces
     (`transcribe_sensevoice_chunks`); a single call over 100 s is refused in the bridge
     rather than cut short by FluidAudio.
+
+12. TinyASR (2026-12-30), `src-tauri/src/tiny_asr.rs` over the vendored crate
+    `src-tauri/vendor/tinyasr`. The model is a pack, and the pack follows from the spoken
+    language: `DictationModel::files_directory` gives its folder,
+    `~/Library/Application Support/OfficeKit/Models/tinyasr/<pack>`, and None without a
+    language, when Prepare is refused. The pack's SHA-256 is checked before every load; a
+    panic in the library becomes an error, and the next decode loads the model again.
+    `change_spoken_language` treats a language in another pack as a model switch. The
+    inventory lists one entry per pack (`tinyasr:<pack>`), which `dictation_model_delete`
+    takes. Long sound is cut at the quietest moment between 8 and 15 s
+    (`transcribe_in_pieces`), and a piece of 4 s or more that gives no words is heard again
+    in halves: past 20 s the library cuts speech itself and sometimes loses a whole piece.
+    On 24 minutes of synthetic English that took missing words from 257 to 0 of 4,580.
+    Live preview decodes 1.5 s windows. At launch the window sends the saved language
+    and reads the model status again, since that decides which pack is meant.
+    Neither the model nor the language changes, and the pack in use is not removed, while a
+    stopped recording is still being transcribed (`meeting_recorder::busy`): its last words
+    need the engine and the language they were spoken for.
+    Risk: every pack comes from one personal GitHub repository. The pins protect what is
+    downloaded, not whether it can be: if the repository goes away, no new pack can be
+    downloaded, while packs already on a Mac keep working. Fallback: publish the same files
+    on a mirror (Apache-2.0 allows it, and the SHA-256 values stay valid), add that host to
+    `model_download.rs` and release the app. There is no mirror today.
 
 Lock order is unchanged: runtime → engine for final decoding. Lazy initialization
 must not reacquire runtime or capture an AppHandle; cached loaders return directly

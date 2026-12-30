@@ -206,7 +206,7 @@ for (const [id, name] of [['whisper_tiny', 'Whisper Tiny · Multilingual'], ['wh
     const select = pane(page).locator('[data-sk="dict.model"]');
     await expect(select).toHaveValue(id);
     await expect(select.locator('option:checked')).toHaveText(name);
-    await expect(select.locator('option')).toHaveCount(12); // the eleven offered models and the one in use
+    await expect(select.locator('option')).toHaveCount(13); // the twelve offered models and the one in use
     await expect(pane(page)).toContainText('99+ languages · Tamil included.');
     await expect(pane(page).locator('.chip-ok', { hasText: 'Downloaded' })).toHaveCount(1);
     expect(await settingsCalls(page, 'dictation_model_select')).toHaveLength(0); // showing it changes nothing

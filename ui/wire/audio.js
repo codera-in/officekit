@@ -351,15 +351,18 @@ if(OfficeKitData.source==='real'){
     const info=AU.readyLine(view,panel,A.native||{desktop:!!native()},{recording,language:lang,source:recording?A.rec.source:'microphone'});
     return pgReadyLine(info.tone,info.parts,info.link&&info.link.label);
   };
-  const modelSize=m=>{ const said=/([\d.]+ [MG]B)/.exec((SM[m.id]||[])[2]||''); return said?` · ${said[1]}`:''; };
+  // TinyASR's pack follows from the spoken language: without one there is nothing to download, and each pack has its size.
+  const tinyNow=()=>{ const D=window.OfficeKitDictation; return D?D.tinyPack(D.state.lang):null; };
+  const modelSize=m=>{ if(m.id==='tinyasr'){ const p=tinyNow(); return p?` · ${p.mb} MB`:''; } const said=/([\d.]+ [MG]B)/.exec((SM[m.id]||[])[2]||''); return said?` · ${said[1]}`:''; };
   // The setup steps (1.0.190 renderSetup): the model, the microphone, this Mac's audio for a call, Accessibility to type.
   function stepsHTML(view,panel){
     if(A.rec&&!A.rec.stopping) return '';
     const N=A.native, steps=AU.setupSteps(view,panel,N), miss=steps.filter(s=>s.required&&!s.done).length; if(!miss) return '';
     let n=0; const m=N.model||{}, frac=m.progress&&Number.isFinite(m.progress.fraction)?Math.round(Math.max(0,Math.min(1,m.progress.fraction))*100):null;
+    const noLang=m.id==='tinyasr'&&m.state==='not_installed'&&!tinyNow();
     const how=k=>N[k]==='denied'?'Open System Settings':'Allow';
     const row=s=>{ const mark=s.done?ico('check'):s.required?String(++n):'';
-      const [title,sub,act]=s.id==='model'?['Download a speech model',!m.state?(s.done?'Model ready. Speech to text works offline.':'Checking what is on this Mac…'):m.state==='not_installed'?`${m.model||'The speech model'}${modelSize(m)}. Downloaded once, then it works offline.`:m.state==='preparing'&&PG_WAIT[m.id]?`${m.message||''} ${PG_WAIT[m.id]}`.trim():m.message,s.done||!m.state||m.state==='preparing'||m.state==='unsupported'?'':`<a class="link acc" data-aud="model">${m.state==='failed'?'Retry setup':'Download'}</a>`]
+      const [title,sub,act]=s.id==='model'?['Download a speech model',!m.state?(s.done?'Model ready. Speech to text works offline.':'Checking what is on this Mac…'):noLang?m.message:m.state==='not_installed'?`${m.model||'The speech model'}${modelSize(m)}. Downloaded once, then it works offline.`:m.state==='preparing'&&PG_WAIT[m.id]?`${m.message||''} ${PG_WAIT[m.id]}`.trim():m.message,s.done||!m.state||m.state==='preparing'||m.state==='unsupported'?'':noLang?'<a class="link acc" data-act="gotoset" data-s="dictation">Open Settings</a>':`<a class="link acc" data-aud="model">${m.state==='failed'?'Retry setup':'Download'}</a>`]
         :s.id==='microphone'?['Allow the microphone',N.inputMissing?'No microphone detected. Connect one, or choose an input in macOS System Settings → Sound → Input.':'macOS asks once',s.done?'':`<a class="link acc" data-audperm="microphone">${how('microphone')}</a>`]
         :s.id==='screen'?['Allow this Mac’s audio','Screen & System Audio Recording, to hear the other people on a call',s.done?'':`<a class="link acc" data-audperm="screen">${how('screen')}</a>`]
         :['App control (optional)','Only needed to type dictation into other apps',s.done?'':`<a class="link acc" data-audperm="accessibility">${how('accessibility')}</a>`];

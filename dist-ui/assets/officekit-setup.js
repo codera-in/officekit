@@ -83,6 +83,8 @@
     { id: 'qwen3_asr', label: 'Qwen3 ASR 0.6B', size: '', note: 'Wider language coverage' },
     { id: 'sensevoice_small', label: 'SenseVoice', size: '240 MB', note: 'Chinese, Japanese, Korean' },
     { id: 'nemotron_3_5_asr', label: 'Nemotron 3.5', size: '665 MB', note: 'Multilingual' },
+    // Needs a spoken language before there is anything to download, so first-run setup does not offer it (owner, 2026-12-30).
+    { id: 'tinyasr', label: 'TinyASR', size: 'from 30 MB', note: '73 languages, one at a time', settingsOnly: true },
     { id: 'whisper_base', label: 'Whisper Base', size: '148 MB', note: 'Multilingual · smallest' },
     { id: 'whisper_small', label: 'Whisper Small', size: '488 MB', note: 'Multilingual' },
     { id: 'whisper_medium', label: 'Whisper Medium', size: '1.54 GB', note: 'Multilingual · English translation' },
@@ -267,19 +269,39 @@
 
   // "Turn it on" is remembered first: the shortcut needs the model ready, and the Speech to text page
   // turns it on by itself as soon as it is. Returns true, 'pending' (wanted, waiting on the model) or false.
+  // The last choice wins: an Off made while the shell is still turning the shortcut on switches it off again.
+  let shortcutWanted = false;
   async function setDictationShortcut(enabled) {
     if (!invoke()) return false;
+    shortcutWanted = enabled;
     if (typeof global.persistDictationHotkeyEnabled === 'function') global.persistDictationHotkeyEnabled(enabled);
     try {
       const status = await invoke()('dictation_hotkey_status');
       if (enabled && status.state === 'disabled') {
         await global.enablePreparedDictationHotkey();
+        if (!shortcutWanted) await invoke()('dictation_hotkey_disable');
       }
       if (!enabled && status.state !== 'disabled') await invoke()('dictation_hotkey_disable');
       return true;
     } catch (_) {
       return enabled ? 'pending' : false;
     }
+  }
+
+  // The shortcut goes off while the speech model or its language file changes. Turning it off ends a dictation that is
+  // being spoken, so a change made while the key is held is refused first, before anything is touched.
+  async function pauseDictationShortcut() {
+    const status = await invoke()('dictation_hotkey_status');
+    if (status.state === 'recording' || status.state === 'processing') {
+      throw new Error('Stop recording before changing the speech model or language.');
+    }
+    await setDictationShortcut(false);
+  }
+
+  // Turning the shortcut off for a model change also saves it as off. While a download runs it is still wanted: saved
+  // here, it comes back when the model is ready, also after a quit. Nothing is asked of the shell, which would refuse.
+  function keepDictationShortcutWish() {
+    if (typeof global.persistDictationHotkeyEnabled === 'function') global.persistDictationHotkeyEnabled(true);
   }
 
   function dictationWished() {
@@ -342,7 +364,7 @@
       ${stepsBar()}
       <h2 id="ok-setup-title">Download a speech model</h2>
       <p>Speech to text and Speech Coach run on this Mac. Pick a model once; audio never leaves your device. The download keeps going in the background after you finish.</p>
-      <div class="ok-setup-models" role="radiogroup" aria-label="Speech model">${MODELS.map(model => modelOption(model, locked)).join('')}</div>
+      <div class="ok-setup-models" role="radiogroup" aria-label="Speech model">${MODELS.filter(model => !model.settingsOnly).map(model => modelOption(model, locked)).join('')}</div>
       ${progress}
       <p class="ok-setup-status" role="status" aria-live="polite" data-download-strip>${escapeText(failure)}</p>
       <div class="ok-setup-actions"><button type="button" class="btn btn-ghost" data-setup="finish">Skip for now</button>${primary}</div>`;
@@ -653,7 +675,7 @@
 
   global.officekitSetup = {
     open, close, isOpen: () => !!state.root || state.deciding === true, isDone, markDone, refreshBanners, PERMISSIONS, TOOLS,
-    readSaved, saveSettings, refreshAccess, accessAction, requestAccess, readPermission, setDictationShortcut,
+    readSaved, saveSettings, refreshAccess, accessAction, requestAccess, readPermission, setDictationShortcut, pauseDictationShortcut, keepDictationShortcutWish,
     MODELS, today, readModel, modelSummary, readTools,
     accessState: () => ({ ...state.access }),
     // What to press in System Settings, in the words this version of macOS uses (only App control has any).

@@ -208,7 +208,7 @@ class TauriBackendSidecarTests(unittest.TestCase):
         self.assertNotIn("fluidaudio_initialize_qwen3_asr_with_progress", bridge)
         lib = (ROOT / "src-tauri/src/lib.rs").read_text(encoding="utf-8")
         prepare = lib.split("fn dictation_prepare_model(", 1)[1].split("\nfn ", 1)[0]
-        self.assertIn("ensure_pinned_model_files(model, &app)", prepare)
+        self.assertIn("ensure_pinned_model_files(model, None, &app)", prepare)
         self.assertIn("init_qwen3_asr_cached(&directory)", prepare)
         self.assertIn("init_unified_asr_cached(&directory)", prepare)
         self.assertNotIn("init_qwen3_asr_with_progress", lib)

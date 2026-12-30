@@ -690,7 +690,7 @@ test('the open local speech models, translation and the spoken language are rout
   const backend = read('src-tauri/src/lib.rs');
   assert.match(backend, /fn dictation_model_select\(/);
   // Qwen3 and Parakeet Unified are fetched by the app from pinned files, then loaded from disk.
-  assert.match(backend, /DictationModel::ParakeetUnifiedEn\s*\| DictationModel::Qwen3Asr[\s\S]{0,160}?=> \{\s*ensure_pinned_model_files\(model, &app\)/);
+  assert.match(backend, /DictationModel::ParakeetUnifiedEn\s*\| DictationModel::Qwen3Asr[\s\S]{0,160}?=> \{\s*ensure_pinned_model_files\(model, None, &app\)/);
   assert.match(backend, /engine\.init_qwen3_asr_cached\(&directory\)/);
   assert.match(backend, /engine\.init_unified_asr_cached\(&directory\)/);
   assert.doesNotMatch(backend, /init_qwen3_asr_with_progress/);
@@ -713,6 +713,13 @@ test('the open local speech models, translation and the spoken language are rout
   // Nemotron is told a locale it works in, or auto; the live preview feeds its own session.
   assert.match(backend, /\.nemotron_transcribe\(samples, dictation::nemotron_language\(spoken_language\)\)/);
   assert.match(backend, /fluid\.nemotron_live_start\(dictation::nemotron_language\(spoken_language\)\)/);
+  // TinyASR runs in its own engine, on the pack of the spoken language.
+  assert.match(backend, /ensure_pinned_model_files\(model, spoken_language\.as_deref\(\), &app\)\s*\.and_then\(\|directory\| tiny_asr::Engine::open\(&directory\)\)/);
+  assert.match(backend, /DictationEngine::Tiny\(engine\) => engine\.transcribe\(samples, spoken_language\)/);
+  // Neither the model, its language's pack nor its files change while a stopped recording is still being transcribed.
+  for (const call of ['select_speech_model', 'change_spoken_language', 'change_translation_mode', 'remove_speech_model']) {
+    assert.match(backend, new RegExp(`    ${call}\\((?:[^;]*?),\\s*meeting_recorder::busy\\(\\),?\\s*\\)\\?;`), call);
+  }
   // SenseVoice is told the spoken language; long sound goes to it in pieces.
   assert.match(backend, /dictation::transcribe_sensevoice_chunks\(samples, \|chunk\| \{[\s\S]*?sensevoice_transcribe\(chunk, language\)/);
 });
@@ -784,4 +791,51 @@ test('turning the shortcut on before the model is ready is remembered as pending
   assert.equal(await settingsWindow.officekitSetup.setDictationShortcut(true), 'pending');
   settingsWindow.enablePreparedDictationHotkey = async () => ({ state: 'ready' });
   assert.equal(await settingsWindow.officekitSetup.setDictationShortcut(true), true);
+});
+
+// Setup's shortcut calls on a stand-in shell; `during` runs while the shell is turning the shortcut on.
+function shortcutShell(state, during = async () => {}) {
+  const shell = { state, saved: null, sent: [] };
+  const settingsWindow = {
+    document: { readyState: 'loading', addEventListener() {} },
+    __TAURI__: { core: { invoke: async command => { shell.sent.push(command); if (command === 'dictation_hotkey_disable') shell.state = 'disabled'; return { state: shell.state }; } } },
+    persistDictationHotkeyEnabled: on => { shell.saved = on; },
+    enablePreparedDictationHotkey: async () => { await during(shell.setup); shell.state = 'ready'; },
+  };
+  vm.runInNewContext(read('assets/officekit-setup.js'), { window: settingsWindow });
+  shell.setup = settingsWindow.officekitSetup;
+  return shell;
+}
+
+test('Off chosen while the shortcut is being turned on wins', async () => {
+  const off = shortcutShell('disabled', setup => setup.setDictationShortcut(false));
+  await off.setup.setDictationShortcut(true);
+  assert.deepEqual([off.state, off.saved], ['disabled', false]);
+  const on = shortcutShell('disabled');
+  await on.setup.setDictationShortcut(true);
+  assert.deepEqual([on.state, on.saved], ['ready', true]);
+  assert.match(read('scripts/build-app-ui.mjs'), /enablePreparedDictationHotkey:\(\)=>globalThis\.__TAURI__\.core\.invoke\('dictation_hotkey_enable'\)\}/, 'turning it on does not save the choice a second time');
+});
+
+test('the shortcut is not paused for a model change while the key is held, so the dictation goes on', async () => {
+  for (const state of ['recording', 'processing']) {
+    const held = shortcutShell(state);
+    await assert.rejects(held.setup.pauseDictationShortcut(), { message: 'Stop recording before changing the speech model or language.' });
+    assert.deepEqual([held.state, held.saved, held.sent], [state, null, ['dictation_hotkey_status']]);
+  }
+  const idle = shortcutShell('ready');
+  await idle.setup.pauseDictationShortcut();
+  assert.equal(idle.state, 'disabled');
+});
+
+test('a shortcut that is off only while a model downloads is saved as wanted, without asking the shell', () => {
+  const saved = [], sent = [];
+  const settingsWindow = {
+    document: { readyState: 'loading', addEventListener() {} },
+    __TAURI__: { core: { invoke: async command => { sent.push(command); } } },
+    persistDictationHotkeyEnabled: on => saved.push(on),
+  };
+  vm.runInNewContext(read('assets/officekit-setup.js'), { window: settingsWindow });
+  settingsWindow.officekitSetup.keepDictationShortcutWish();
+  assert.deepEqual([saved, sent], [[true], []]);
 });

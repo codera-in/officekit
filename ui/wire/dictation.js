@@ -10,9 +10,52 @@ if(OfficeKitData.source==='real'){
   const DC=OfficeKitDictationCode;
   const SPOKEN=['auto','ta','en','hi','te','ml','kn','bn','mr','gu','ur','si','ar','zh','ja','ko','fr','de','es','pt','ru','id','ms','th'];
   // The spoken languages each model can be told, as the shell takes them (spoken_language_allowed in src-tauri/src/lib.rs):
-  // SPOKEN is Whisper's, SenseVoice has five, Nemotron 28; every other model detects the language and is told none.
+  // SPOKEN is Whisper's, SenseVoice has five, Nemotron 28, TinyASR its packs' (and no Auto-detect: 'auto' means none is chosen); every other model detects the language and is told none.
   const SPOKEN_BY={sensevoice_small:['auto','zh','yue','en','ja','ko'],
     nemotron_3_5_asr:['auto','en','es','fr','it','pt','nl','de','tr','ru','ar','hi','ja','ko','vi','uk','pl','sv','cs','nb','da','bg','fi','hr','sk','zh','hu','ro','et']};
+  // TinyASR's language packs, as the shell lists them (PACKS in src-tauri/src/tinyasr_packs.rs): the pack's id in the
+  // downloaded-models list, its download in MB, and its languages. One pack is one download, whichever language is chosen.
+  const TINY=[
+    ['tinyasr:ta-te-kn-ml',39,'ta Tamil,te Telugu,kn Kannada,ml Malayalam'],
+    ['tinyasr:hi-mr-ur',32,'hi Hindi,mr Marathi,ur Urdu'],
+    ['tinyasr:bn',36,'bn Bengali'],
+    ['tinyasr:gu-bn-pa-si-or-as',38,'gu Gujarati,pa Punjabi,or Odia,as Assamese,si Sinhala'],
+    ['tinyasr:en-ru-uk',33,'en English,ru Russian,uk Ukrainian'],
+    ['tinyasr:en-es-it-pt',32,'es Spanish,it Italian,pt Portuguese'],
+    ['tinyasr:fr-de',32,'fr French,de German'],
+    ['tinyasr:nl-sv-no-da-is-af',38,'nl Dutch,sv Swedish,nb Norwegian (Bokmål),nn Norwegian (Nynorsk),da Danish,is Icelandic,af Afrikaans'],
+    ['tinyasr:bg-sr-hr-bs-sl-mk',37,'bg Bulgarian,sr Serbian (Cyrillic),sr-Latn Serbian (Latin),hr Croatian,bs Bosnian,sl Slovenian,mk Macedonian'],
+    ['tinyasr:pl-cs-sk',32,'pl Polish,cs Czech,sk Slovak'],
+    ['tinyasr:ro-sq',37,'ro Romanian,sq Albanian'],
+    ['tinyasr:hu-fi-et',38,'hu Hungarian,fi Finnish,et Estonian'],
+    ['tinyasr:lt-lv',37,'lt Lithuanian,lv Latvian'],
+    ['tinyasr:el',36,'el Greek'],
+    ['tinyasr:be',37,'be Belarusian'],
+    ['tinyasr:ar',31,'ar Arabic'],
+    ['tinyasr:he',38,'he Hebrew'],
+    ['tinyasr:fa',36,'fa Persian'],
+    ['tinyasr:ku',37,'ku Kurdish (Kurmanji),ckb Kurdish (Sorani)'],
+    ['tinyasr:tr-az',31,'tr Turkish,az Azerbaijani'],
+    ['tinyasr:ka-hy',37,'hy Armenian,ka Georgian'],
+    ['tinyasr:kk-ky',38,'kk Kazakh,ky Kyrgyz'],
+    ['tinyasr:uz',34,'uz Uzbek (Latin),uz-Cyrl Uzbek (Cyrillic)'],
+    ['tinyasr:tg',37,'tg Tajik'],
+    ['tinyasr:tk',37,'tk Turkmen'],
+    ['tinyasr:tt-ba',38,'tt Tatar,ba Bashkir'],
+    ['tinyasr:mn',37,'mn Mongolian'],
+    ['tinyasr:zh',37,'zh Chinese (Simplified),zh-Hant Chinese (Traditional)'],
+    ['tinyasr:yue',40,'yue Cantonese'],
+    ['tinyasr:ja',39,'ja Japanese'],
+    ['tinyasr:ko',38,'ko Korean'],
+    ['tinyasr:vi',37,'vi Vietnamese'],
+    ['tinyasr:th-lo',37,'th Thai,lo Lao'],
+    ['tinyasr:en-km',30,'km Khmer'],
+    ['tinyasr:my',36,'my Burmese'],
+    ['tinyasr:id-ms',31,'id Indonesian,ms Malay'],
+    ['tinyasr:am',37,'am Amharic']
+  ].map(([id,mb,list])=>Object.freeze({id,mb,languages:Object.freeze(list.split(',').map(l=>Object.freeze([l.slice(0,l.indexOf(' ')),l.slice(l.indexOf(' ')+1)])))}));
+  SPOKEN_BY.tinyasr=['auto',...TINY.flatMap(p=>p.languages.map(l=>l[0]))];
+  const tinyPack=lang=>TINY.find(p=>p.languages.some(l=>l[0]===lang))||null;
   const spokenFor=id=>String(id).startsWith('whisper_')?SPOKEN:Object.hasOwn(SPOKEN_BY,String(id))?SPOKEN_BY[id]:['auto'];
   const KEY_LABELS={fn:'Fn',left_option:'Left Option',right_option:'Right Option',left_control:'Left Control',right_control:'Right Control',left_command:'Left Command',right_command:'Right Command',left_shift:'Left Shift',right_shift:'Right Shift',custom:'Custom shortcut'};
   const native=()=>{ const f=window.__TAURI__&&window.__TAURI__.core&&window.__TAURI__.core.invoke; return typeof f==='function'?f:null; };
@@ -75,7 +118,10 @@ if(OfficeKitData.source==='real'){
     try{
       const [model,mic,acc,cur]=await Promise.all(['dictation_model_status','dictation_microphone_permission','dictation_accessibility_permission','dictation_hotkey_status'].map(c=>f(c)));
       if(cur.state!=='disabled'||!['installed','ready'].includes(model.state)||mic.permission!=='granted'||acc.permission!=='granted') return;
-      await f('dictation_hotkey_enable'); await refreshHotkey();
+      // Off may be chosen while these calls run; the saved choice is read again before and after turning it on.
+      if(!pref.shouldEnable()) return;
+      await f('dictation_hotkey_enable'); if(!pref.shouldEnable()) await f('dictation_hotkey_disable');
+      await refreshHotkey();
     }catch(e){ say(errText(e,'The saved shortcut could not be restored.'),true); }
     finally{ DX.restoring=false; }
   }
@@ -97,7 +143,9 @@ if(OfficeKitData.source==='real'){
           DX.mode='translate_english'; try{ await f('dictation_set_translation_mode',{enabled:true}); }catch(_){ DX.mode='transcribe'; } }
         // The saved language goes to a model that takes it; one the model does not take is never sent, and Auto-detect shows.
         const langs=spokenFor(status.model_id), lang=get('officekit.dictation.language');
-        if(langs.length>1&&lang&&langs.includes(lang)){ try{ DX.lang=(await f('dictation_set_spoken_language',{language:lang}))||'auto'; }catch(_){ DX.lang='auto'; } } }
+        if(langs.length>1&&lang&&langs.includes(lang)){ try{ DX.lang=(await f('dictation_set_spoken_language',{language:lang}))||'auto'; }catch(_){ DX.lang='auto'; }
+          // Which TinyASR pack is wanted, and so whether it is on this Mac, follows from the language just told.
+          if(status.model_id==='tinyasr') status=await f('dictation_model_status'); } }
       if(!spokenFor(status.model_id).includes(DX.lang)) DX.lang='auto';
       if(!(DC.MODELS[status.model_id]||{}).translateEnglish&&DX.mode==='translate_english') DX.mode='transcribe';
       DX.model=status;
@@ -199,5 +247,5 @@ if(OfficeKitData.source==='real'){
   (function boot(){ if(st.lic==='checking') return setTimeout(boot,250); if(unlocked()&&!DX.started) start(); })(); // the licence turning active may have started it already
 
   window.OfficeKitDictation=Object.freeze({state:DX,stores:S,start,refreshHotkey,refreshModel,refreshPermissions,restoreHotkey,restoreIfWaiting,apply,syncVocabulary,say,shown,
-    entries,prefs,SPOKEN,spokenFor,KEY_LABELS,on:fn=>{ listeners.add(fn); return ()=>listeners.delete(fn); }});
+    entries,prefs,SPOKEN,spokenFor,TINY,tinyPack,KEY_LABELS,on:fn=>{ listeners.add(fn); return ()=>listeners.delete(fn); }});
 }
