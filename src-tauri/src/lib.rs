@@ -6337,13 +6337,16 @@ fn remove_speech_model(
         current.model_state,
         current.capture_active,
         current.hotkey_state != HotkeyState::Disabled,
-        current.meeting_recording || transcribing,
+        current.meeting_recording,
     ) {
         return Err(format!(
             "{} is the model in use. Stop recording and turn off the {} shortcut, or switch to another model, before removing it",
             pack.map_or(model.display_name(), |pack| pack.name),
             current.hotkey_key.display_name()
         ));
+    }
+    if in_use && transcribing {
+        return Err(STILL_TRANSCRIBING.into());
     }
     let model_path = pack.map_or_else(
         || model_cache_directory(home, model),
@@ -8503,7 +8506,10 @@ mod tests {
         let in_use = "tinyasr:ta-te-kn-ml";
         assert!(remove_speech_model(&mut current, &home, in_use, false).is_err());
         current.hotkey_state = HotkeyState::Disabled;
-        assert!(remove_speech_model(&mut current, &home, in_use, true).is_err());
+        assert_eq!(
+            remove_speech_model(&mut current, &home, in_use, true),
+            Err(super::STILL_TRANSCRIBING.into())
+        );
         assert!(tamil.exists() && hindi.exists());
 
         // Another pack goes at any time, and touches nothing of the one in use.
