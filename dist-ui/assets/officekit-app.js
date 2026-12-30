@@ -18074,7 +18074,7 @@ function dictationFailureRecord(kind, message, payload) {
                 failure: { kind, message: String(message || '').slice(0, 400) },
             };
         }
-return Object.freeze({dictionary:s=>createOfficeKitDictationDictionary(s),suggestions:s=>createOfficeKitDictationSuggestions(s),smart:s=>(dictationSmartPreferencesStore=createOfficeKitDictationSmartPreferences(s)),appModes:s=>createOfficeKitDictationAppModes(s),hotkeyPref:s=>createDictationHotkeyPreference(s),customHotkey:readStoredCustomHotkey,KEYCODES:macDictationKeyCodes,MODELS:Object.freeze({...DICTATION_MODEL_DETAILS,...{"parakeet_unified_en":{"translateEnglish":false,"languages":"English","fit":"","footprint":"About 709 MB on disk after setup, including a 100 MB dictionary model · Apple Silicon","license":"Model: NVIDIA Parakeet Unified English 0.6B, converted to Core ML by FluidInference. Licensed by NVIDIA Corporation under the NVIDIA Open Model License (nvidia.com/en-us/agreements/enterprise-software/nvidia-open-model-license). Quality varies by accent, microphone and background noise."},"sensevoice_small":{"translateEnglish":false,"languages":"Mandarin, Cantonese, English, Japanese and Korean","fit":"","footprint":"240 MB model download · Apple Silicon","license":"Model: SenseVoiceSmall by FunAudioLLM / FunASR, Alibaba Group (huggingface.co/FunAudioLLM/SenseVoiceSmall), converted to Core ML by FluidInference. License: FunASR Model Open Source License Agreement v1.1. Quality varies by language, accent, microphone and background noise."},"nemotron_3_5_asr":{"translateEnglish":false,"languages":"28 languages","fit":"","footprint":"665 MB model download · Apple Silicon","license":"Model: Nemotron 3.5 ASR Streaming 0.6b by NVIDIA Corporation, converted to Core ML by FluidInference. License: OpenMDW-1.1 (openmdw.ai/license/1-1). Quality varies by language, accent, microphone and background noise."}}}),vocabulary:dictationVocabularyTerms,words:dictationWordList,steps:dictationStepsRecord,failure:dictationFailureRecord});
+return Object.freeze({dictionary:s=>createOfficeKitDictationDictionary(s),suggestions:s=>createOfficeKitDictationSuggestions(s),smart:s=>(dictationSmartPreferencesStore=createOfficeKitDictationSmartPreferences(s)),appModes:s=>createOfficeKitDictationAppModes(s),hotkeyPref:s=>createDictationHotkeyPreference(s),customHotkey:readStoredCustomHotkey,KEYCODES:macDictationKeyCodes,MODELS:Object.freeze({...DICTATION_MODEL_DETAILS,...{"parakeet_unified_en":{"translateEnglish":false,"languages":"English","fit":"","footprint":"About 709 MB on disk after setup, including a 100 MB dictionary model · Apple Silicon","license":"Model: NVIDIA Parakeet Unified English 0.6B, converted to Core ML by FluidInference. Licensed by NVIDIA Corporation under the NVIDIA Open Model License (nvidia.com/en-us/agreements/enterprise-software/nvidia-open-model-license). Quality varies by accent, microphone and background noise."},"sensevoice_small":{"translateEnglish":false,"languages":"Mandarin, Cantonese, English, Japanese and Korean","fit":"","footprint":"240 MB model download · Apple Silicon","license":"Model: SenseVoiceSmall by FunAudioLLM / FunASR, Alibaba Group (huggingface.co/FunAudioLLM/SenseVoiceSmall), converted to Core ML by FluidInference. License: FunASR Model Open Source License Agreement v1.1. Quality varies by language, accent, microphone and background noise."},"nemotron_3_5_asr":{"translateEnglish":false,"languages":"28 languages","fit":"","footprint":"665 MB model download · Apple Silicon","license":"Model: Nemotron 3.5 ASR Streaming 0.6b by NVIDIA Corporation, converted to Core ML by FluidInference. License: OpenMDW-1.1 (openmdw.ai/license/1-1). Quality varies by language, accent, microphone and background noise."},"tinyasr":{"translateEnglish":false,"languages":"73 languages, one at a time","fit":"","footprint":"30 to 40 MB model download for each language pack","license":"Model: TinyASR by dkaraush (github.com/dkaraush/tinyasr). License: Apache License 2.0. Quality varies by language, accent, microphone and background noise."}}}),vocabulary:dictationVocabularyTerms,words:dictationWordList,steps:dictationStepsRecord,failure:dictationFailureRecord});
 })();
 // The 1.0.190 tour's auto-start rule (Phase G), in a private scope; ui/wire/setup.js asks it at launch.
 const OfficeKitTourCode=(()=>{
@@ -19464,6 +19464,8 @@ const g={document:{...doc,readyState:'loading'},addEventListener(){},location:{s
     { id: 'qwen3_asr', label: 'Qwen3 ASR 0.6B', size: '', note: 'Wider language coverage' },
     { id: 'sensevoice_small', label: 'SenseVoice', size: '240 MB', note: 'Chinese, Japanese, Korean' },
     { id: 'nemotron_3_5_asr', label: 'Nemotron 3.5', size: '665 MB', note: 'Multilingual' },
+    // Needs a spoken language before there is anything to download, so first-run setup does not offer it (owner, 2026-12-30).
+    { id: 'tinyasr', label: 'TinyASR', size: 'from 30 MB', note: '73 languages, one at a time', settingsOnly: true },
     { id: 'whisper_base', label: 'Whisper Base', size: '148 MB', note: 'Multilingual · smallest' },
     { id: 'whisper_small', label: 'Whisper Small', size: '488 MB', note: 'Multilingual' },
     { id: 'whisper_medium', label: 'Whisper Medium', size: '1.54 GB', note: 'Multilingual · English translation' },
@@ -19723,7 +19725,7 @@ const g={document:{...doc,readyState:'loading'},addEventListener(){},location:{s
       ${stepsBar()}
       <h2 id="ok-setup-title">Download a speech model</h2>
       <p>Speech to text and Speech Coach run on this Mac. Pick a model once; audio never leaves your device. The download keeps going in the background after you finish.</p>
-      <div class="ok-setup-models" role="radiogroup" aria-label="Speech model">${MODELS.map(model => modelOption(model, locked)).join('')}</div>
+      <div class="ok-setup-models" role="radiogroup" aria-label="Speech model">${MODELS.filter(model => !model.settingsOnly).map(model => modelOption(model, locked)).join('')}</div>
       ${progress}
       <p class="ok-setup-status" role="status" aria-live="polite" data-download-strip>${escapeText(failure)}</p>
       <div class="ok-setup-actions"><button type="button" class="btn btn-ghost" data-setup="finish">Skip for now</button>${primary}</div>`;
@@ -44700,6 +44702,7 @@ const SM={parakeet_v3:['25 European languages','Best for supported European lang
   qwen3_asr:['30 languages + 22 Chinese dialects','Includes Hindi. Broader language coverage uses more disk space; Tamil is not in the published language list.','About 4 GB on disk after setup · macOS 15+','Model license: Apache 2.0.'],
   sensevoice_small:['Mandarin, Cantonese, English, Japanese and Korean','','240 MB model download · Apple Silicon','Model: SenseVoiceSmall by FunAudioLLM / FunASR, Alibaba Group (huggingface.co/FunAudioLLM/SenseVoiceSmall), converted to Core ML by FluidInference. License: FunASR Model Open Source License Agreement v1.1.'],
   nemotron_3_5_asr:['28 languages','','665 MB model download · Apple Silicon','Model: Nemotron 3.5 ASR Streaming 0.6b by NVIDIA Corporation, converted to Core ML by FluidInference. License: OpenMDW-1.1 (openmdw.ai/license/1-1).'],
+  tinyasr:['73 languages, one at a time','','30 to 40 MB model download for each language pack','Model: TinyASR by dkaraush (github.com/dkaraush/tinyasr). License: Apache License 2.0.'],
   whisper_tiny:['99+ languages · Tamil included','Fastest and smallest Whisper option. Best for short, clear clips on low storage; expect more mistakes than the larger models.','78 MB model download · Apple Silicon','whisper.cpp runtime: MIT. Whisper model weights: MIT.'],
   whisper_base:['99+ languages · Tamil included','Smallest Whisper option. Best for short clips and lower storage use; quality varies by language.','148 MB model download · Apple Silicon','whisper.cpp runtime: MIT. Whisper model weights: MIT.'],
   whisper_small:['99+ languages · Tamil included','Balanced multilingual accuracy and speed for everyday dictation.','488 MB model download · Apple Silicon','whisper.cpp runtime: MIT. Whisper model weights: MIT.'],
@@ -55887,9 +55890,52 @@ if(OfficeKitData.source==='real'){
   const DC=OfficeKitDictationCode;
   const SPOKEN=['auto','ta','en','hi','te','ml','kn','bn','mr','gu','ur','si','ar','zh','ja','ko','fr','de','es','pt','ru','id','ms','th'];
   // The spoken languages each model can be told, as the shell takes them (spoken_language_allowed in src-tauri/src/lib.rs):
-  // SPOKEN is Whisper's, SenseVoice has five, Nemotron 28; every other model detects the language and is told none.
+  // SPOKEN is Whisper's, SenseVoice has five, Nemotron 28, TinyASR its packs' (and no Auto-detect: 'auto' means none is chosen); every other model detects the language and is told none.
   const SPOKEN_BY={sensevoice_small:['auto','zh','yue','en','ja','ko'],
     nemotron_3_5_asr:['auto','en','es','fr','it','pt','nl','de','tr','ru','ar','hi','ja','ko','vi','uk','pl','sv','cs','nb','da','bg','fi','hr','sk','zh','hu','ro','et']};
+  // TinyASR's language packs, as the shell lists them (PACKS in src-tauri/src/tinyasr_packs.rs): the pack's id in the
+  // downloaded-models list, its download in MB, and its languages. One pack is one download, whichever language is chosen.
+  const TINY=[
+    ['tinyasr:ta-te-kn-ml',39,'ta Tamil,te Telugu,kn Kannada,ml Malayalam'],
+    ['tinyasr:hi-mr-ur',32,'hi Hindi,mr Marathi,ur Urdu'],
+    ['tinyasr:bn',36,'bn Bengali'],
+    ['tinyasr:gu-bn-pa-si-or-as',38,'gu Gujarati,pa Punjabi,or Odia,as Assamese,si Sinhala'],
+    ['tinyasr:en-ru-uk',33,'en English,ru Russian,uk Ukrainian'],
+    ['tinyasr:en-es-it-pt',32,'es Spanish,it Italian,pt Portuguese'],
+    ['tinyasr:fr-de',32,'fr French,de German'],
+    ['tinyasr:nl-sv-no-da-is-af',38,'nl Dutch,sv Swedish,nb Norwegian (Bokmål),nn Norwegian (Nynorsk),da Danish,is Icelandic,af Afrikaans'],
+    ['tinyasr:bg-sr-hr-bs-sl-mk',37,'bg Bulgarian,sr Serbian (Cyrillic),sr-Latn Serbian (Latin),hr Croatian,bs Bosnian,sl Slovenian,mk Macedonian'],
+    ['tinyasr:pl-cs-sk',32,'pl Polish,cs Czech,sk Slovak'],
+    ['tinyasr:ro-sq',37,'ro Romanian,sq Albanian'],
+    ['tinyasr:hu-fi-et',38,'hu Hungarian,fi Finnish,et Estonian'],
+    ['tinyasr:lt-lv',37,'lt Lithuanian,lv Latvian'],
+    ['tinyasr:el',36,'el Greek'],
+    ['tinyasr:be',37,'be Belarusian'],
+    ['tinyasr:ar',31,'ar Arabic'],
+    ['tinyasr:he',38,'he Hebrew'],
+    ['tinyasr:fa',36,'fa Persian'],
+    ['tinyasr:ku',37,'ku Kurdish (Kurmanji),ckb Kurdish (Sorani)'],
+    ['tinyasr:tr-az',31,'tr Turkish,az Azerbaijani'],
+    ['tinyasr:ka-hy',37,'hy Armenian,ka Georgian'],
+    ['tinyasr:kk-ky',38,'kk Kazakh,ky Kyrgyz'],
+    ['tinyasr:uz',34,'uz Uzbek (Latin),uz-Cyrl Uzbek (Cyrillic)'],
+    ['tinyasr:tg',37,'tg Tajik'],
+    ['tinyasr:tk',37,'tk Turkmen'],
+    ['tinyasr:tt-ba',38,'tt Tatar,ba Bashkir'],
+    ['tinyasr:mn',37,'mn Mongolian'],
+    ['tinyasr:zh',37,'zh Chinese (Simplified),zh-Hant Chinese (Traditional)'],
+    ['tinyasr:yue',40,'yue Cantonese'],
+    ['tinyasr:ja',39,'ja Japanese'],
+    ['tinyasr:ko',38,'ko Korean'],
+    ['tinyasr:vi',37,'vi Vietnamese'],
+    ['tinyasr:th-lo',37,'th Thai,lo Lao'],
+    ['tinyasr:en-km',30,'km Khmer'],
+    ['tinyasr:my',36,'my Burmese'],
+    ['tinyasr:id-ms',31,'id Indonesian,ms Malay'],
+    ['tinyasr:am',37,'am Amharic']
+  ].map(([id,mb,list])=>Object.freeze({id,mb,languages:Object.freeze(list.split(',').map(l=>Object.freeze([l.slice(0,l.indexOf(' ')),l.slice(l.indexOf(' ')+1)])))}));
+  SPOKEN_BY.tinyasr=['auto',...TINY.flatMap(p=>p.languages.map(l=>l[0]))];
+  const tinyPack=lang=>TINY.find(p=>p.languages.some(l=>l[0]===lang))||null;
   const spokenFor=id=>String(id).startsWith('whisper_')?SPOKEN:Object.hasOwn(SPOKEN_BY,String(id))?SPOKEN_BY[id]:['auto'];
   const KEY_LABELS={fn:'Fn',left_option:'Left Option',right_option:'Right Option',left_control:'Left Control',right_control:'Right Control',left_command:'Left Command',right_command:'Right Command',left_shift:'Left Shift',right_shift:'Right Shift',custom:'Custom shortcut'};
   const native=()=>{ const f=window.__TAURI__&&window.__TAURI__.core&&window.__TAURI__.core.invoke; return typeof f==='function'?f:null; };
@@ -55974,7 +56020,9 @@ if(OfficeKitData.source==='real'){
           DX.mode='translate_english'; try{ await f('dictation_set_translation_mode',{enabled:true}); }catch(_){ DX.mode='transcribe'; } }
         // The saved language goes to a model that takes it; one the model does not take is never sent, and Auto-detect shows.
         const langs=spokenFor(status.model_id), lang=get('officekit.dictation.language');
-        if(langs.length>1&&lang&&langs.includes(lang)){ try{ DX.lang=(await f('dictation_set_spoken_language',{language:lang}))||'auto'; }catch(_){ DX.lang='auto'; } } }
+        if(langs.length>1&&lang&&langs.includes(lang)){ try{ DX.lang=(await f('dictation_set_spoken_language',{language:lang}))||'auto'; }catch(_){ DX.lang='auto'; }
+          // Which TinyASR pack is wanted, and so whether it is on this Mac, follows from the language just told.
+          if(status.model_id==='tinyasr') status=await f('dictation_model_status'); } }
       if(!spokenFor(status.model_id).includes(DX.lang)) DX.lang='auto';
       if(!(DC.MODELS[status.model_id]||{}).translateEnglish&&DX.mode==='translate_english') DX.mode='transcribe';
       DX.model=status;
@@ -56076,7 +56124,7 @@ if(OfficeKitData.source==='real'){
   (function boot(){ if(st.lic==='checking') return setTimeout(boot,250); if(unlocked()&&!DX.started) start(); })(); // the licence turning active may have started it already
 
   window.OfficeKitDictation=Object.freeze({state:DX,stores:S,start,refreshHotkey,refreshModel,refreshPermissions,restoreHotkey,restoreIfWaiting,apply,syncVocabulary,say,shown,
-    entries,prefs,SPOKEN,spokenFor,KEY_LABELS,on:fn=>{ listeners.add(fn); return ()=>listeners.delete(fn); }});
+    entries,prefs,SPOKEN,spokenFor,TINY,tinyPack,KEY_LABELS,on:fn=>{ listeners.add(fn); return ()=>listeners.delete(fn); }});
 }
 }catch(e){ OfficeKitWiring.fail("ui/wire/dictation.js",e); }
 
@@ -56271,12 +56319,26 @@ if(OfficeKitData.source==='real'){
   // The spoken language is per model: Whisper's list, SenseVoice's five, Nemotron's 28 (OfficeKitDictation.spokenFor).
   // A model that takes none shows the row switched off, as before.
   function langRow(r,model){
+    if(model==='tinyasr') return tinyLangRow(r);
     const codes=DXA.spokenFor(model), own=codes.length>1, opts=!own||String(model).startsWith('whisper_')?LANGS:codes.map(c=>[c,langName(c)]);
     return R.sel(r,opts,own?optIdx(opts,D().lang):0,'dict.lang',!own);
   }
+  /* TinyASR listens for exactly one language, so there is no Auto-detect. The languages whose pack is on this Mac come
+     first; the others say what choosing them downloads (approved mock tinyasr-model, owner 2026-12-30). */
+  const tinyHave=()=>{ const m=D().model||{}, on=new Set((SR.inventory||[]).filter(x=>x.state==='installed'||x.state==='ready').map(x=>x.model_id)), now=DXA.tinyPack(D().lang);
+    if(now&&m.model_id==='tinyasr'&&['installed','ready','preparing'].includes(m.state)) on.add(now.id); return on; };
+  function tinyLangRow(r){
+    const lang=D().lang, on=tinyHave(), all=DXA.TINY.flatMap(p=>p.languages.map(([code,name])=>({code,name,mb:p.mb,have:on.has(p.id)}))).sort((a,b)=>a.name.localeCompare(b.name,'en'));
+    const opts=list=>list.map(l=>`<option value="${esc(l.code)}" ${l.code===lang?'selected':''}>${esc(l.name)}${l.have?'':` · ${l.mb} MB`}</option>`).join(''), have=all.filter(l=>l.have);
+    return `<div class="srow"><span class="t"><b>${esc(r[1])}</b><span>${DXA.tinyPack(lang)?'TinyASR listens for this one language only.':'Choose the language you speak. TinyASR listens for one at a time.'}</span></span><select aria-label="${esc(r[1])}" data-sk="dict.lang" ${(D().model||{}).state==='preparing'?'disabled':''}>${DXA.tinyPack(lang)?'':'<option value="auto" selected disabled>Choose a language</option>'}${have.length?`<optgroup label="Downloaded">${opts(have)}</optgroup><optgroup label="Not downloaded">${opts(all.filter(l=>!l.have))}</optgroup>`:opts(all)}</select></div>`;
+  }
+  // "39 MB model download for Tamil, Telugu, Kannada and Malayalam"; '' until a language is chosen.
+  function tinySize(){ const p=DXA.tinyPack(D().lang); if(!p) return '';
+    const names=[...new Set(p.languages.map(l=>l[1].replace(/ \(.*/,'')))]; return `${p.mb} MB model download for ${names.length<2?names[0]:`${names.slice(0,-1).join(', ')} and ${names.at(-1)}`}`; }
   const histPolicy=()=>{ try{ const h=hist(); return h?h.retention():{enabled:false,days:30}; }catch(_){ return {enabled:false,days:30}; } };
   function modelRows(m){
-    const id=m.model_id||'parakeet_v3', sum=SU.modelSummary(m.state?m:null), info=SM[id]||SM.parakeet_v3, busy=sum.busy;
+    const id=m.model_id||'parakeet_v3', sum=SU.modelSummary(m.state?m:null), busy=sum.busy, tiny=id==='tinyasr', noLang=tiny&&!DXA.tinyPack(D().lang);
+    const info=tiny?[SM.tinyasr[0],SM.tinyasr[1],tinySize(),SM.tinyasr[3]]:SM[id]||SM.parakeet_v3;
     const chip=sum.ready?'<span class="chip-ok">Downloaded</span>':busy?`<span class="chip-n">Downloading ${sum.fraction||0}%</span>`:m.state==='failed'?'<span class="chip-warn">Download failed</span>':m.state==='unsupported'?'<span class="chip-warn">Unavailable on this Mac</span>':'<span class="chip-n">Not downloaded</span>';
     const inst=(SR.inventory||[]).filter(x=>x.state==='installed'||x.state==='ready'), speech=inst.filter(x=>x.removable!==false);
     const lib=inst.length?`<div class="ssub">Downloaded models · ${speech.length} ${speech.length===1?'model':'models'} · ${mb(inst.reduce((s,x)=>s+(Number(x.size_bytes)||0),0))}</div>${inst.map(x=>`<div class="srow pitem"><span class="pic">${ico('mic')}</span><span class="t"><b>${esc(x.model)} · ${mb(x.size_bytes)}</b><span>${x.removable===false?'Removed with the last Parakeet model':x.model_id===id?'In use':''}</span></span>${x.removable===false?'':`<a class="link red" data-sk="dict.rmmodel" data-id="${esc(x.model_id)}">Remove model</a>`}</div>`).join('')}<p class="snote">Removing a model only frees its local model files. Saved transcripts stay on this Mac.</p>`
@@ -56284,9 +56346,9 @@ if(OfficeKitData.source==='real'){
     const wait=PG_WAIT[id]||'', line=SR.modelMsg||(busy?`${sum.text} It keeps going if you leave this page.${wait?' '+wait:''}`:m.state==='failed'?m.message||'':'');
     return `<div class="srow"><span class="t"><b>Speech model</b><span>${esc(info[0])}.${info[1]?' '+esc(info[1]):''}</span></span>${chip}<select aria-label="Speech model" data-sk="dict.model" ${busy||m.state==='unsupported'?'disabled':''}>${SU.MODELS.map(x=>`<option value="${esc(x.id)}" ${x.id===id?'selected':''}>${esc(x.label)}${x.size?' · '+esc(x.size):''}</option>`).join('')}${SU.MODELS.some(x=>x.id===id)?'':`<option value="${esc(id)}" selected>${esc(m.model||id)}</option>`}</select></div>
       ${busy?`<div class="srow ps-dl"><div class="prog" role="progressbar" aria-label="Speech model download" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${sum.fraction||0}"><i style="width:${sum.fraction||0}%"></i></div><span class="faint">${esc(sum.text)}</span></div>`:''}
-      ${!sum.ready&&!busy&&m.state&&m.state!=='unsupported'&&m.state!=='error'?`<div class="srow"><span class="t"><b>${m.state==='failed'?'The download did not finish. Try Download again.':'This model is not on this Mac yet'}</b><span>${esc(info[2])}</span></span><a class="link acc" data-sk="dict.download">Download</a></div>`:''}
+      ${noLang?`<div class="srow"><span class="t"><b>Choose your spoken language above</b><span>Only that language’s pack is downloaded, 30 to 40 MB.</span></span></div>`:!sum.ready&&!busy&&m.state&&m.state!=='unsupported'&&m.state!=='error'?`<div class="srow"><span class="t"><b>${m.state==='failed'?'The download did not finish. Try Download again.':'This model is not on this Mac yet'}</b><span>${esc(info[2])}</span></span><a class="link acc" data-sk="dict.download">Download</a></div>`:''}
       ${line?`<p class="snote${m.state==='failed'||SR.modelErr?' ps-warn':''}" role="status">${esc(line)}</p>`:''}
-      <p class="snote">${sum.ready||busy||!m.state||m.state==='unsupported'||m.state==='error'?esc(info[2])+'. ':''}${wait&&!(busy&&!SR.modelMsg)?esc(wait)+' ':''}${esc(info[3])} Quality varies by language, accent, microphone and background noise.</p>${lib}`;
+      <p class="snote">${info[2]&&(sum.ready||busy||!m.state||m.state==='unsupported'||m.state==='error')?esc(info[2])+'. ':''}${wait&&!(busy&&!SR.modelMsg)?esc(wait)+' ':''}${esc(info[3])} Quality varies by language, accent, microphone and background noise.</p>${lib}`;
   }
   async function readApple(){ const f=native(); if(!f) return; try{ SR.apple=!!await f('dictation_polish_available'); }catch(_){ SR.apple=undefined; } }
   async function readInventory(){ const f=native(); if(!f) return; try{ SR.inventory=await f('dictation_model_inventory'); SR.invErr=''; }catch(e){ SR.invErr=errText(e,'Could not load downloaded models. Try again.'); } }
@@ -56436,7 +56498,21 @@ if(OfficeKitData.source==='real'){
     catch(e){ if(wasOn) await SU.setDictationShortcut(true); SR.resume=false; SR.modelErr=true; SR.modelMsg=errText(e,'The model could not be changed right now.'); await DXA.refreshModel(); redraw('dictation'); return; }
     const m=await DXA.refreshModel(), label=(SU.MODELS.find(x=>x.id===id)||{}).label||'The speech model';
     if(m&&SU.modelSummary(m).ready){ SR.modelMsg=`Switched to ${label}.`; if(SR.resume) await SU.setDictationShortcut(true); SR.resume=false; await DXA.refreshHotkey(); redraw('dictation'); return; }
+    if(id==='tinyasr'&&!DXA.tinyPack(D().lang)){ redraw('dictation'); return; } // nothing to download until a language is chosen
     startDownload();
+  }
+  // Another TinyASR language. In the same pack it only changes what the model listens for; in another pack it is another
+  // model file, so the shortcut goes off while it changes, as for a model change, and the pack is downloaded if needed.
+  async function setTinyLang(lang){
+    const f=native(), before=DXA.tinyPack(D().lang), pack=DXA.tinyPack(lang), other=before!==pack, wasOn=other&&!!D().hotkey&&D().hotkey.state!=='disabled'; SR.modelMsg=''; SR.modelErr=false;
+    try{ if(wasOn){ await SU.setDictationShortcut(false); SR.resume=true; }
+      D().lang=(await f('dictation_set_spoken_language',{language:lang}))||'auto';
+      try{ localStorage.setItem('officekit.dictation.language',D().lang); }catch(_){ /* the native side has it */ } say('dictation',''); }
+    catch(e){ if(wasOn){ await SU.setDictationShortcut(true); SR.resume=false; } say('dictation',errText(e,'The spoken language could not be changed.'),true); await DXA.refreshHotkey(); redraw('dictation'); return; }
+    if(!other){ redraw('dictation'); return; }
+    const m=await DXA.refreshModel();
+    if(!m||!SU.modelSummary(m).ready){ startDownload(); return; }
+    if(SR.resume) await SU.setDictationShortcut(true); SR.resume=false; await DXA.refreshHotkey(); redraw('dictation');
   }
   function startDownload(){
     const f=native(); SR.modelErr=false; SR.modelMsg='Starting the download…';
@@ -56453,6 +56529,7 @@ if(OfficeKitData.source==='real'){
   async function dictChange(key,x){
     const f=native();
     if(key==='dict.key'){ await setKey(x.value); return; }
+    if(key==='dict.lang'&&(D().model||{}).model_id==='tinyasr'){ x.blur(); await setTinyLang(x.value); return; }
     if(key==='dict.lang'){ try{ const sel=await f('dictation_set_spoken_language',{language:x.value}); D().lang=sel||'auto'; localStorage.setItem('officekit.dictation.language',D().lang); say('dictation',''); }
       catch(e){ say('dictation',errText(e,'The spoken language could not be changed.'),true); } redraw('dictation'); return; }
     if(key==='dict.out'){ const mode=x.value==='en'?'translate_english':'transcribe';

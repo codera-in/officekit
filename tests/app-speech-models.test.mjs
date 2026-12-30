@@ -16,6 +16,7 @@ const settingsWire = read('ui/wire/settings.js'), dictationWire = read('ui/wire/
 const protoPages = read('ui/proto/parity-pages.js'), protoSettings = read('ui/proto/parity-settings.js');
 const cuts = dictationCodeSource(read('legacy/index.html'));
 const NEW = ['parakeet_unified_en', 'sensevoice_small', 'nemotron_3_5_asr'];
+// TinyASR (2026-12-30) comes in language packs and has tests of its own at the end of this file.
 
 // ── What the shell knows (src-tauri/src/dictation.rs, src-tauri/src/lib.rs) ──
 const block = (source, head) => { const at = source.indexOf(head); assert.ok(at >= 0, `${head} is in the Rust source`); return source.slice(at, source.indexOf('\n    }\n', at)); };
@@ -26,7 +27,7 @@ const SENSEVOICE = [...rustList(rust, 'SENSEVOICE_LANGUAGES').matchAll(/"([a-z]+
 const NEMOTRON = [...rustList(rust, 'NEMOTRON_LANGUAGES').matchAll(/\("([a-z]+)", "[a-zA-Z-]+"\)/g)].map(m => m[1]);
 const WHISPER = [...rustList(shell, 'WHISPER_LANGUAGES').matchAll(/"([a-z]+)"/g)].map(m => m[1]);
 
-test('the Rust source is read as expected: 13 models in list order and the three language lists', () => {
+test('the Rust source is read as expected: 14 models in list order and the three language lists', () => {
   assert.equal(RUST_IDS.length, Number(/pub const ALL: \[Self; (\d+)\]/.exec(rust)[1]));
   assert.ok(RUST_IDS.every(Boolean) && new Set(RUST_IDS).size === RUST_IDS.length);
   for (const id of NEW) assert.ok(RUST_IDS.includes(id), id);
@@ -52,8 +53,8 @@ const NOT_OFFERED = ['whisper_tiny', 'whisper_large_v3_turbo_q5'];
 test('every model the shell knows has its text in Settings and in the bundle\'s own table', () => {
   assert.deepEqual(Object.keys(SM).sort(), [...RUST_IDS].sort(), 'ui/proto/parity-settings.js SM');
   assert.deepEqual(Object.keys(bundleModels()).sort(), [...RUST_IDS].sort(), 'OfficeKitDictationCode.MODELS (scripts/build-app-ui.mjs)');
-  assert.deepEqual(Object.keys(DICTATION_MORE_MODELS), NEW);
-  for (const id of NEW) {
+  assert.deepEqual(Object.keys(DICTATION_MORE_MODELS), [...NEW, 'tinyasr']);
+  for (const id of [...NEW, 'tinyasr']) {
     const d = DICTATION_MORE_MODELS[id];
     assert.deepEqual([d.languages, d.fit, d.footprint], SM[id].slice(0, 3), `${id}: the bundle's table and Settings say the same`);
     assert.ok(d.license.startsWith(SM[id][3]), `${id}: the same credit line`);
@@ -64,11 +65,13 @@ test('every model the shell knows has its text in Settings and in the bundle\'s 
 test('every model the shell knows can be chosen in Settings and in setup, in the shell\'s order', () => {
   const offered = RUST_IDS.filter(id => !NOT_OFFERED.includes(id)), setup = { MODELS: setupModels() };
   assert.deepEqual(setup.MODELS.map(m => m.id), offered, 'assets/officekit-setup.js MODELS (the Settings select and 1.0.190 setup)');
-  assert.deepEqual(PG_MODELS.map(m => m[0]), offered, 'ui/proto/parity-pages.js PG_MODELS (setup and the audio pages)');
+  const inSetup = setup.MODELS.filter(m => !m.settingsOnly);
+  assert.deepEqual(setup.MODELS.filter(m => m.settingsOnly).map(m => m.id), ['tinyasr'], 'first-run setup did not change (owner, 2026-12-30)');
+  assert.deepEqual(PG_MODELS.map(m => m[0]), inSetup.map(m => m.id), 'ui/proto/parity-pages.js PG_MODELS (setup and the audio pages)');
   // The two lists are one list written twice: name, size and note agree row by row.
-  assert.deepEqual(PG_MODELS.map(m => m.slice(0, 4)), setup.MODELS.map(m => [m.id, m.label, m.size, m.note]));
+  assert.deepEqual(PG_MODELS.map(m => m.slice(0, 4)), inSetup.map(m => [m.id, m.label, m.size, m.note]));
   // Parakeet Unified sits with the other Parakeet models; SenseVoice and Nemotron follow Qwen3.
-  assert.deepEqual(offered.slice(0, 6), ['parakeet_v3', 'parakeet_v2', 'parakeet_unified_en', 'qwen3_asr', 'sensevoice_small', 'nemotron_3_5_asr']);
+  assert.deepEqual(offered.slice(0, 7), ['parakeet_v3', 'parakeet_v2', 'parakeet_unified_en', 'qwen3_asr', 'sensevoice_small', 'nemotron_3_5_asr', 'tinyasr']);
 });
 
 test('the three new rows: name, size and language tag, and no description sentence', () => {
@@ -163,7 +166,7 @@ test('each model offers the spoken languages the shell takes for it, and no othe
   for (const id of RUST_IDS) {
     const offered = plain(dictation.spokenFor(id));
     if (id.startsWith('whisper_')) assert.deepEqual([...offered].sort(), ['auto', ...WHISPER].sort(), id);
-    else if (!['sensevoice_small', 'nemotron_3_5_asr'].includes(id)) assert.deepEqual(offered, ['auto'], `${id} takes no spoken language`);
+    else if (!['sensevoice_small', 'nemotron_3_5_asr', 'tinyasr'].includes(id)) assert.deepEqual(offered, ['auto'], `${id} takes no spoken language`);
   }
   assert.deepEqual(plain(dictation.spokenFor('not_a_model')), ['auto']);
 });
@@ -337,4 +340,125 @@ test('each new model is credited in Settings as THIRD-PARTY-NOTICES.md credits i
 
 test('the Spoken language row no longer says only Whisper uses it', () => {
   assert.match(protoSettings, /\['sel','Spoken language','Whisper, SenseVoice and Nemotron use it as a hint; the other models detect it',/);
+});
+
+// ── TinyASR (owner-approved mock tinyasr-model, 2026-12-30): one language at a time, each in a pack of its own ──
+const RUST_PACKS = [...read('src-tauri/src/tinyasr_packs.rs').matchAll(/inventory_id: "([^"]+)",\s*name: "TinyASR · ([^"]+)",\s*languages: &\[([\s\S]*?)\],\s*files:[\s\S]*?size: ([\d_]+)/g)]
+  .map(m => ({ id: m[1], names: m[2], codes: [...m[3].matchAll(/\("([^"]+)", "[^"]+"\)/g)].map(c => c[1]), mb: Math.round(Number(m[4].replaceAll('_', '')) / 1e6) }));
+
+test('TinyASR: the window lists the packs, sizes and languages the shell has', async () => {
+  const { dictation } = await startDictation(), packs = plain(dictation.TINY);
+  assert.equal(RUST_PACKS.length, 37);
+  assert.deepEqual(packs.map(p => ({ id: p.id, mb: p.mb, codes: p.languages.map(l => l[0]) })), RUST_PACKS.map(({ id, mb, codes }) => ({ id, mb, codes })));
+  const plainNames = list => [...new Set(list.map(l => l[1].replace(/ \(.*/, '')))];
+  assert.deepEqual(packs.map(p => plainNames(p.languages).join(', ')), RUST_PACKS.map(p => p.names), 'the Downloaded models row names the same languages');
+  const all = packs.flatMap(p => p.languages);
+  assert.equal(all.length, 78);
+  assert.equal(new Set(all.map(l => l[1])).size, 78, 'no two entries read the same');
+  assert.equal(plainNames(all).length, 73, 'the number the model row gives');
+  for (const said of [SM.tinyasr[0], setupModels().find(m => m.id === 'tinyasr').note]) assert.equal(said, '73 languages, one at a time');
+  assert.deepEqual([Math.min(...packs.map(p => p.mb)), Math.max(...packs.map(p => p.mb))], [30, 40], '"from 30 MB" and "30 to 40 MB"');
+  assert.deepEqual(plain(dictation.spokenFor('tinyasr')), ['auto', ...all.map(l => l[0])]);
+  assert.equal(dictation.tinyPack('te').id, 'tinyasr:ta-te-kn-ml');
+  assert.equal(dictation.tinyPack('auto'), null);
+});
+
+// Settings › Dictation's language row, model rows and actions for TinyASR, on stand-ins.
+function tinySettings(dictation, { lang = 'auto', state = 'not_installed', have = [], hotkey = 'disabled', select = null } = {}) {
+  const from = settingsWire.indexOf('\n  function langRow(r,model){'), to = settingsWire.indexOf('\n  async function readApple()'), acts = settingsWire.indexOf('\n  async function setModel(id){'), end = settingsWire.indexOf('\n  async function dictChange(');
+  assert.ok(from > 0 && to > from && acts > to && end > acts, 'the TinyASR code is where this test cuts it');
+  const calls = [], stored = {}, shell = { state, lang }, d = { lang, model: { model_id: 'tinyasr', state }, hotkey: { state: hotkey } };
+  const invoke = async (command, args) => { calls.push([command, plain(args)]);
+    if (command === 'dictation_set_spoken_language') { if (select) select(args.language); const p = dictation.tinyPack(args.language), was = dictation.tinyPack(shell.lang); if (p !== was) shell.state = p && have.includes(p.id) ? 'installed' : 'not_installed'; shell.lang = args.language; return args.language === 'auto' ? null : args.language; }
+    if (command === 'dictation_model_select') { shell.lang = 'auto'; shell.state = 'not_installed'; }
+    if (command === 'dictation_prepare_model') shell.state = 'preparing';
+    return null; };
+  const esc = text => String(text).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const setup = setupOf(), context = { native: () => invoke, D: () => d, esc, ico: () => '', redraw() {}, say(_, text, err) { if (err) calls.push(['said', text]); }, readInventory: async () => {}, errText: (e, fallback) => e.message || fallback, setTimeout: () => 0, clearTimeout() {},
+    SR: { inventory: have.map(id => ({ model_id: id, model: id, state: 'installed', size_bytes: 1e6 })), invErr: '', modelMsg: '', modelErr: false, resume: false },
+    localStorage: { setItem: (k, v) => { stored[k] = String(v); } }, hist: () => null,
+    SU: { MODELS: setup.MODELS, modelSummary: setup.modelSummary, saveSettings: async () => {}, setDictationShortcut: async on => { calls.push(['shortcut', on]); return true; } },
+    DXA: { TINY: dictation.TINY, tinyPack: dictation.tinyPack, spokenFor: dictation.spokenFor, refreshHotkey: async () => {}, refreshModel: async () => (d.model = { model_id: 'tinyasr', state: shell.state, message: '' }) } };
+  vm.createContext(context);
+  vm.runInContext(`${SM_TABLE}${waitLine()}${line(settingsWire, /\n  const mb=.*\n/, 'mb')}${settingsWire.slice(from, to)}${settingsWire.slice(acts, end)}`, context);
+  return { calls, stored, state: d, names: () => calls.map(c => c[0]), row: () => vm.runInContext("langRow(['sel','Spoken language',''],'tinyasr')", context), model: () => vm.runInContext('modelRows(D().model)', context), choose: l => context.setTinyLang(l), setModel: id => context.setModel(id) };
+}
+const group = (html, label) => { const m = new RegExp(`<optgroup label="${label}">([\\s\\S]*?)</optgroup>`).exec(html); return m ? [...m[1].matchAll(/<option [^>]*>([^<]*)</g)].map(x => x[1]) : null; };
+
+test('TinyASR: with no language yet the menu asks for one, gives every size, and Settings offers no download', async () => {
+  const { dictation } = await startDictation(), s = tinySettings(dictation), row = s.row(), html = s.model();
+  assert.match(row, /Choose the language you speak\. TinyASR listens for one at a time\./);
+  const listed = [...row.matchAll(/<option [^>]*>([^<]*)</g)].map(m => m[1]);
+  assert.equal(listed[0], 'Choose a language');
+  assert.equal(listed.length, 79);
+  assert.ok(listed.slice(1).every(o => / · \d\d MB$/.test(o)));
+  assert.ok(listed.includes('Tamil · 39 MB') && !listed.includes('Auto-detect'));
+  const names = listed.slice(1).map(o => o.replace(/ · .*/, ''));
+  assert.deepEqual(names, [...names].sort((a, b) => a.localeCompare(b, 'en')), 'A to Z');
+  assert.equal(group(row, 'Downloaded'), null, 'no groups while nothing is downloaded');
+  assert.match(html, /<b>Choose your spoken language above<\/b><span>Only that language’s pack is downloaded, 30 to 40 MB\.<\/span>/);
+  assert.doesNotMatch(html, /dict\.download/);
+  assert.match(html, /<option value="tinyasr" selected>TinyASR · from 30 MB<\/option>/);
+  assert.match(text(html), /30 to 40 MB\. Model: TinyASR by dkaraush \(github\.com\/dkaraush\/tinyasr\)\. License: Apache License 2\.0\. Quality varies/);
+});
+
+test('TinyASR: downloaded languages come first, in a group of their own', async () => {
+  const { dictation } = await startDictation(), s = tinySettings(dictation, { lang: 'ta', state: 'ready', have: ['tinyasr:ta-te-kn-ml'] }), row = s.row();
+  assert.deepEqual(group(row, 'Downloaded'), ['Kannada', 'Malayalam', 'Tamil', 'Telugu']);
+  assert.equal(group(row, 'Not downloaded').length, 74);
+  assert.ok(row.indexOf('label="Downloaded"') < row.indexOf('label="Not downloaded"'));
+  assert.match(row, /<option value="ta" selected>Tamil<\/option>/);
+  assert.match(row, /TinyASR listens for this one language only\./);
+  assert.match(text(s.model()), /39 MB model download for Tamil, Telugu, Kannada and Malayalam\. Model: TinyASR/);
+  // Variants of one language are named once in the size line.
+  assert.match(text(tinySettings(dictation, { lang: 'nn', state: 'ready', have: ['tinyasr:nl-sv-no-da-is-af'] }).model()), /38 MB model download for Dutch, Swedish, Norwegian, Danish, Icelandic and Afrikaans\./);
+  assert.match(text(tinySettings(dictation, { lang: 'ko', state: 'ready' }).model()), /38 MB model download for Korean\./);
+  // While a pack downloads the menu is locked; a failed one offers Download again.
+  assert.match(tinySettings(dictation, { lang: 'hi', state: 'preparing' }).row(), /data-sk="dict\.lang" disabled>/);
+  const failed = tinySettings(dictation, { lang: 'hi', state: 'failed' }).model();
+  assert.match(failed, /The download did not finish\. Try Download again\.<\/b><span>32 MB model download for Hindi, Marathi and Urdu<\/span>/);
+  assert.match(failed, /data-sk="dict\.download"/);
+});
+
+test('TinyASR: choosing a language downloads its pack once; a language of the same pack downloads nothing', async () => {
+  const { dictation } = await startDictation();
+  const first = tinySettings(dictation, { hotkey: 'ready' });
+  await first.choose('ta');
+  assert.deepEqual(first.names(), ['shortcut', 'dictation_set_spoken_language', 'dictation_prepare_model'], 'the shortcut goes off for a new model file');
+  assert.equal(first.stored['officekit.dictation.language'], 'ta');
+  const same = tinySettings(dictation, { lang: 'ta', state: 'ready', have: ['tinyasr:ta-te-kn-ml'], hotkey: 'ready' });
+  await same.choose('te');
+  assert.deepEqual(same.calls, [['dictation_set_spoken_language', { language: 'te' }]]);
+  const both = tinySettings(dictation, { lang: 'ta', state: 'ready', have: ['tinyasr:ta-te-kn-ml', 'tinyasr:hi-mr-ur'], hotkey: 'ready' });
+  await both.choose('hi');
+  assert.deepEqual(both.calls, [['shortcut', false], ['dictation_set_spoken_language', { language: 'hi' }], ['shortcut', true]], 'a pack already here is only switched to');
+  // Refused by the shell: the language stays, the shortcut comes back, and the reason is said.
+  const refused = tinySettings(dictation, { lang: 'ta', state: 'ready', have: ['tinyasr:ta-te-kn-ml'], hotkey: 'ready', select: () => { throw new Error('Stop recording before changing the spoken language'); } });
+  await refused.choose('hi');
+  assert.equal(refused.state.lang, 'ta');
+  assert.deepEqual(refused.calls.slice(-2), [['shortcut', true], ['said', 'Stop recording before changing the spoken language']]);
+});
+
+test('TinyASR: choosing the model keeps a language it knows and downloads its pack; without one nothing is downloaded', async () => {
+  const { dictation } = await startDictation();
+  const none = tinySettings(dictation);
+  await none.setModel('tinyasr');
+  assert.ok(!none.names().includes('dictation_prepare_model'));
+  assert.equal(none.state.lang, 'auto');
+  const tamil = tinySettings(dictation, { lang: 'ta' });
+  await tamil.setModel('tinyasr');
+  assert.deepEqual(tamil.names().slice(-2), ['dictation_set_spoken_language', 'dictation_prepare_model']);
+  assert.equal(tamil.state.lang, 'ta');
+});
+
+test('TinyASR: at launch the saved language is told first, and the state is then read for its pack', async () => {
+  let told = false;
+  const app = await startDictation({ stored: { 'officekit.dictation.language': 'ta' }, native: {
+    app_settings_status: () => ({ modelId: 'tinyasr' }),
+    dictation_set_spoken_language: args => { told = true; return args.language; },
+    dictation_model_status: () => ({ model_id: 'tinyasr', state: told ? 'installed' : 'not_installed' }),
+  } });
+  assert.deepEqual(app.sent('dictation_set_spoken_language'), [{ language: 'ta' }]);
+  assert.equal(app.dictation.state.lang, 'ta');
+  assert.equal(app.dictation.state.model.state, 'installed');
 });

@@ -44,7 +44,7 @@ test('Settings lists the three new models after the shell\'s order, and choosing
   await openSettings(page, 'dictation');
   const p = pane(page), model = p.locator('[data-sk="dict.model"]');
   await expect(model).toHaveValue('whisper_small');
-  expect(await values(model)).toEqual(['parakeet_v3', 'parakeet_v2', 'parakeet_unified_en', 'qwen3_asr', 'sensevoice_small', 'nemotron_3_5_asr', 'whisper_base', 'whisper_small', 'whisper_medium', 'whisper_large_v3', 'whisper_large_v3_turbo']);
+  expect(await values(model)).toEqual(['parakeet_v3', 'parakeet_v2', 'parakeet_unified_en', 'qwen3_asr', 'sensevoice_small', 'nemotron_3_5_asr', 'tinyasr', 'whisper_base', 'whisper_small', 'whisper_medium', 'whisper_large_v3', 'whisper_large_v3_turbo']);
   // No model is marked Recommended here (Parakeet v3 is the one recommended model, in setup); the rows that were there read as before.
   expect(await model.locator('option').evaluateAll(list => list.map(o => o.textContent).filter(t => /Recommended/.test(t)))).toEqual([]);
   await expect(model.locator('option[value="parakeet_v3"]')).toHaveText('Parakeet v3 · 560 MB');
@@ -132,6 +132,69 @@ test('Settings says the slow load of SenseVoice and Nemotron while the model is 
   expect(await p.locator('.snote').evaluateAll((list, wait) => list.filter(e => e.textContent.includes(wait)).length, SENSEVOICE_WAIT)).toBe(1);
   expect(await noHorizontalOverflow(page)).toBe(true);
   expect(await buttonCount(page)).toBeLessThanOrEqual(3);
+  expect(problems).toEqual([]);
+});
+
+// TinyASR (approved mock tinyasr-model, 2026-12-30). The stubbed shell has each pack on this Mac once it was prepared;
+// window.__cut makes a download fail, and window.__hold keeps one running.
+const TINY = { ...NATIVE,
+  dictation_model_status: `fn:(a,w)=>{ w.__packs = w.__packs || []; const pack = { ta: 'tamil', te: 'tamil', hi: 'hindi' }[w.__lang];
+    const state = w.__model !== 'tinyasr' ? 'installed' : w.__prep ? 'preparing' : w.__failed ? 'failed' : pack && w.__packs.includes(pack) ? 'ready' : 'not_installed';
+    return { model_id: w.__model || 'whisper_small', model: 'x', state, message: '', progress: w.__prep ? { fraction: 0.5, bytes_downloaded: 19000000, bytes_total: 39000000 } : null }; }`,
+  dictation_model_select: 'fn:(a,w)=>{ w.__model = a.modelId; w.__lang = null; return { model_id: a.modelId, state: "not_installed", message: "" }; }',
+  dictation_set_spoken_language: 'fn:(a,w)=>{ w.__failed = false; w.__lang = a.language === "auto" ? null : a.language; return w.__lang; }',
+  dictation_prepare_model: `fn:(a,w)=>{ w.__failed = false; if (w.__hold) { w.__prep = true; return new Promise(() => {}); } if (w.__cut) { w.__failed = true; throw new Error('The model download did not finish'); }
+    w.__packs = [...(w.__packs || []), { ta: 'tamil', te: 'tamil', hi: 'hindi' }[w.__lang]]; return { model_id: 'tinyasr', state: 'ready', message: '' }; }`,
+  dictation_model_inventory: `fn:(a,w)=>[['tamil', 'tinyasr:ta-te-kn-ml', 'TinyASR · Tamil, Telugu, Kannada, Malayalam', 38749394], ['hindi', 'tinyasr:hi-mr-ur', 'TinyASR · Hindi, Marathi, Urdu', 31845599]]
+    .map(([pack, model_id, model, size]) => ({ model_id, model, state: (w.__packs || []).includes(pack) ? 'installed' : 'not_installed', size_bytes: (w.__packs || []).includes(pack) ? size : 0, removable: true, also_removes_bytes: 0 }))`,
+};
+const groups = select => select.locator('optgroup').evaluateAll(list => list.map(g => [g.label, [...g.querySelectorAll('option')].map(o => o.textContent)]));
+
+test('TinyASR: nothing downloads until a language is chosen, one pack serves its languages, and downloaded ones come first', async ({ page }) => {
+  const problems = await startSettings(page, { native: TINY });
+  await openSettings(page, 'dictation');
+  const p = pane(page), model = p.locator('[data-sk="dict.model"]'), lang = p.locator('[data-sk="dict.lang"]'), prepared = () => calls(page, 'dictation_prepare_model');
+  const sound = async () => {
+    expect(await noHorizontalOverflow(page)).toBe(true);
+    expect(await inside(page, '#v-settings .settings > div:last-child', '#v-settings [data-sk="dict.model"], #v-settings [data-sk="dict.lang"], #v-settings .snote')).toBe(true);
+    expect(await buttonCount(page)).toBeLessThanOrEqual(3);
+  };
+  await expect(model.locator('option[value="tinyasr"]')).toHaveText('TinyASR · from 30 MB');
+  await model.selectOption('tinyasr');
+  await expect(p).toContainText('Choose your spoken language above');
+  await expect(p).toContainText('Only that language’s pack is downloaded, 30 to 40 MB.');
+  await expect(p).toContainText('Choose the language you speak. TinyASR listens for one at a time.');
+  await expect(lang.locator('option')).toHaveCount(79);
+  await expect(lang.locator('option').first()).toHaveText('Choose a language');
+  expect(await groups(lang)).toEqual([]);
+  expect(await prepared()).toEqual([]);
+  await sound();
+
+  await lang.selectOption('ta');
+  await expect(p).toContainText('TinyASR listens for this one language only.');
+  await expect.poll(async () => (await groups(lang))[0]).toEqual(['Downloaded', ['Kannada', 'Malayalam', 'Tamil', 'Telugu']]);
+  await expect(lang).toHaveValue('ta');
+  await expect(p).toContainText('39 MB model download for Tamil, Telugu, Kannada and Malayalam. Model: TinyASR by dkaraush (github.com/dkaraush/tinyasr). License: Apache License 2.0. Quality varies');
+  await expect(p).toContainText('TinyASR · Tamil, Telugu, Kannada, Malayalam');
+  expect(await prepared()).toHaveLength(1);
+  await sound();
+
+  // Telugu is in the pack that is here; Hindi is another one, and its download fails first.
+  await lang.selectOption('te');
+  await expect.poll(async () => (await calls(page, 'dictation_set_spoken_language')).at(-1)).toEqual({ language: 'te' });
+  expect(await prepared()).toHaveLength(1);
+  await page.evaluate(() => { window.__cut = true; });
+  await lang.selectOption('hi');
+  await expect(p).toContainText('32 MB model download for Hindi, Marathi and Urdu');
+  await expect(p.locator('[data-sk="dict.download"]')).toBeVisible();
+  await expect(lang).toHaveValue('hi');
+  await sound();
+  await page.evaluate(() => { window.__cut = false; window.__hold = true; });
+  await p.locator('[data-sk="dict.download"]').click();
+  await expect(p.locator('[role="progressbar"]')).toHaveAttribute('aria-valuenow', '50');
+  await expect(lang).toBeDisabled();
+  await expect(model).toBeDisabled();
+  await sound();
   expect(problems).toEqual([]);
 });
 

@@ -690,7 +690,7 @@ test('the open local speech models, translation and the spoken language are rout
   const backend = read('src-tauri/src/lib.rs');
   assert.match(backend, /fn dictation_model_select\(/);
   // Qwen3 and Parakeet Unified are fetched by the app from pinned files, then loaded from disk.
-  assert.match(backend, /DictationModel::ParakeetUnifiedEn\s*\| DictationModel::Qwen3Asr[\s\S]{0,160}?=> \{\s*ensure_pinned_model_files\(model, &app\)/);
+  assert.match(backend, /DictationModel::ParakeetUnifiedEn\s*\| DictationModel::Qwen3Asr[\s\S]{0,160}?=> \{\s*ensure_pinned_model_files\(model, None, &app\)/);
   assert.match(backend, /engine\.init_qwen3_asr_cached\(&directory\)/);
   assert.match(backend, /engine\.init_unified_asr_cached\(&directory\)/);
   assert.doesNotMatch(backend, /init_qwen3_asr_with_progress/);
@@ -713,6 +713,9 @@ test('the open local speech models, translation and the spoken language are rout
   // Nemotron is told a locale it works in, or auto; the live preview feeds its own session.
   assert.match(backend, /\.nemotron_transcribe\(samples, dictation::nemotron_language\(spoken_language\)\)/);
   assert.match(backend, /fluid\.nemotron_live_start\(dictation::nemotron_language\(spoken_language\)\)/);
+  // TinyASR runs in its own engine, on the pack of the spoken language.
+  assert.match(backend, /ensure_pinned_model_files\(model, spoken_language\.as_deref\(\), &app\)\s*\.and_then\(\|directory\| tiny_asr::Engine::open\(&directory\)\)/);
+  assert.match(backend, /DictationEngine::Tiny\(engine\) => engine\.transcribe\(samples, spoken_language\)/);
   // SenseVoice is told the spoken language; long sound goes to it in pieces.
   assert.match(backend, /dictation::transcribe_sensevoice_chunks\(samples, \|chunk\| \{[\s\S]*?sensevoice_transcribe\(chunk, language\)/);
 });

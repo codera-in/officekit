@@ -83,6 +83,8 @@
     { id: 'qwen3_asr', label: 'Qwen3 ASR 0.6B', size: '', note: 'Wider language coverage' },
     { id: 'sensevoice_small', label: 'SenseVoice', size: '240 MB', note: 'Chinese, Japanese, Korean' },
     { id: 'nemotron_3_5_asr', label: 'Nemotron 3.5', size: '665 MB', note: 'Multilingual' },
+    // Needs a spoken language before there is anything to download, so first-run setup does not offer it (owner, 2026-12-30).
+    { id: 'tinyasr', label: 'TinyASR', size: 'from 30 MB', note: '73 languages, one at a time', settingsOnly: true },
     { id: 'whisper_base', label: 'Whisper Base', size: '148 MB', note: 'Multilingual · smallest' },
     { id: 'whisper_small', label: 'Whisper Small', size: '488 MB', note: 'Multilingual' },
     { id: 'whisper_medium', label: 'Whisper Medium', size: '1.54 GB', note: 'Multilingual · English translation' },
@@ -342,7 +344,7 @@
       ${stepsBar()}
       <h2 id="ok-setup-title">Download a speech model</h2>
       <p>Speech to text and Speech Coach run on this Mac. Pick a model once; audio never leaves your device. The download keeps going in the background after you finish.</p>
-      <div class="ok-setup-models" role="radiogroup" aria-label="Speech model">${MODELS.map(model => modelOption(model, locked)).join('')}</div>
+      <div class="ok-setup-models" role="radiogroup" aria-label="Speech model">${MODELS.filter(model => !model.settingsOnly).map(model => modelOption(model, locked)).join('')}</div>
       ${progress}
       <p class="ok-setup-status" role="status" aria-live="polite" data-download-strip>${escapeText(failure)}</p>
       <div class="ok-setup-actions"><button type="button" class="btn btn-ghost" data-setup="finish">Skip for now</button>${primary}</div>`;

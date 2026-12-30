@@ -499,6 +499,8 @@ export const DICTATION_MORE_MODELS = Object.freeze({
     license: 'Model: SenseVoiceSmall by FunAudioLLM / FunASR, Alibaba Group (huggingface.co/FunAudioLLM/SenseVoiceSmall), converted to Core ML by FluidInference. License: FunASR Model Open Source License Agreement v1.1. Quality varies by language, accent, microphone and background noise.' },
   nemotron_3_5_asr: { translateEnglish: false, languages: '28 languages', fit: '', footprint: '665 MB model download · Apple Silicon',
     license: 'Model: Nemotron 3.5 ASR Streaming 0.6b by NVIDIA Corporation, converted to Core ML by FluidInference. License: OpenMDW-1.1 (openmdw.ai/license/1-1). Quality varies by language, accent, microphone and background noise.' },
+  tinyasr: { translateEnglish: false, languages: '73 languages, one at a time', fit: '', footprint: '30 to 40 MB model download for each language pack',
+    license: 'Model: TinyASR by dkaraush (github.com/dkaraush/tinyasr). License: Apache License 2.0. Quality varies by language, accent, microphone and background noise.' },
 });
 export const DICTATION_API = '{dictionary:s=>createOfficeKitDictationDictionary(s),suggestions:s=>createOfficeKitDictationSuggestions(s),smart:s=>(dictationSmartPreferencesStore=createOfficeKitDictationSmartPreferences(s)),appModes:s=>createOfficeKitDictationAppModes(s),hotkeyPref:s=>createDictationHotkeyPreference(s),customHotkey:readStoredCustomHotkey,KEYCODES:macDictationKeyCodes,MODELS:Object.freeze({...DICTATION_MODEL_DETAILS,...' + JSON.stringify(DICTATION_MORE_MODELS) + '}),vocabulary:dictationVocabularyTerms,words:dictationWordList,steps:dictationStepsRecord,failure:dictationFailureRecord}';
 export function dictationCodeSource(html) {

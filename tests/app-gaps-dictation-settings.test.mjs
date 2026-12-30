@@ -408,15 +408,15 @@ test('Settings › Dictation shows an unlisted model as the selected one, by the
   const options = html => [...html.matchAll(/<option value="([^"]+)"( selected)?\s*>([^<]*)<\/option>/g)].map(m => [m[1], m[3], !!m[2]]);
 
   const listed = options(rows({ model_id: 'whisper_small', model: 'Whisper Small · Multilingual', state: 'ready' }));
-  assert.equal(listed.length, 11);
+  assert.equal(listed.length, 12);
   assert.deepEqual(listed.filter(o => o[2]).map(o => o[0]), ['whisper_small']);
   assert.ok(!listed.some(o => UNLISTED.some(([id]) => id === o[0])), 'the two models are not offered to a Mac that does not have one selected');
 
   for (const [id, name] of UNLISTED) {
     const html = rows({ model_id: id, model: name, state: 'ready' }), opts = options(html);
-    assert.equal(opts.length, 12, id);
+    assert.equal(opts.length, 13, id);
     assert.deepEqual(opts.filter(o => o[2]), [[id, name, true]], 'exactly one option is selected, and it is the model in use');
-    assert.deepEqual(opts.slice(0, 11).map(o => o[0]), listed.map(o => o[0]), 'the offered list is unchanged');
+    assert.deepEqual(opts.slice(0, 12).map(o => o[0]), listed.map(o => o[0]), 'the offered list is unchanged');
     assert.match(html, /<b>Speech model<\/b><span>99\+ languages · Tamil included\./, 'its own description, not Parakeet\'s');
   }
   // The name comes from the shell, so it is escaped; without one the id is shown.

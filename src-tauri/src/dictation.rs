@@ -509,6 +509,8 @@ pub enum DictationModel {
     Qwen3Asr,
     SenseVoiceSmall,
     Nemotron35Asr,
+    /// One language pack at a time; which one follows from the spoken language (`tiny_asr`).
+    TinyAsr,
     WhisperTiny,
     WhisperBase,
     WhisperSmall,
@@ -521,13 +523,14 @@ pub enum DictationModel {
 impl DictationModel {
     /// Every model, in the order the downloaded-models list shows them. The Parakeet rows
     /// stay together: their shared dictionary model is listed right after the last of them.
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 14] = [
         Self::ParakeetV3,
         Self::ParakeetV2,
         Self::ParakeetUnifiedEn,
         Self::Qwen3Asr,
         Self::SenseVoiceSmall,
         Self::Nemotron35Asr,
+        Self::TinyAsr,
         Self::WhisperTiny,
         Self::WhisperBase,
         Self::WhisperSmall,
@@ -544,6 +547,7 @@ impl DictationModel {
             "parakeet_unified_en" => Some(Self::ParakeetUnifiedEn),
             "sensevoice_small" => Some(Self::SenseVoiceSmall),
             "nemotron_3_5_asr" => Some(Self::Nemotron35Asr),
+            "tinyasr" => Some(Self::TinyAsr),
             "qwen3_asr" => Some(Self::Qwen3Asr),
             "whisper_tiny" => Some(Self::WhisperTiny),
             "whisper_base" => Some(Self::WhisperBase),
@@ -591,6 +595,7 @@ impl DictationModel {
             Self::Qwen3Asr => "qwen3_asr",
             Self::SenseVoiceSmall => "sensevoice_small",
             Self::Nemotron35Asr => "nemotron_3_5_asr",
+            Self::TinyAsr => "tinyasr",
             Self::WhisperTiny => "whisper_tiny",
             Self::WhisperBase => "whisper_base",
             Self::WhisperSmall => "whisper_small",
@@ -609,6 +614,7 @@ impl DictationModel {
             Self::Qwen3Asr => "Qwen3 ASR 0.6B · Multilingual",
             Self::SenseVoiceSmall => "SenseVoice · Chinese, Japanese, Korean",
             Self::Nemotron35Asr => "Nemotron 3.5 · Multilingual",
+            Self::TinyAsr => "TinyASR · 73 languages",
             Self::WhisperTiny => "Whisper Tiny · Multilingual",
             Self::WhisperBase => "Whisper Base · Multilingual",
             Self::WhisperSmall => "Whisper Small · Multilingual",
@@ -626,6 +632,7 @@ impl DictationModel {
             Self::Qwen3Asr => "30 languages + 22 Chinese dialects · macOS 15+",
             Self::SenseVoiceSmall => "Mandarin, Cantonese, English, Japanese and Korean",
             Self::Nemotron35Asr => "28 languages",
+            Self::TinyAsr => "73 languages, one at a time",
             Self::WhisperTiny
             | Self::WhisperBase
             | Self::WhisperSmall
@@ -647,6 +654,8 @@ impl DictationModel {
             Self::SenseVoiceSmall => "sensevoice-small",
             // FluidAudio's own layout: its folder for the model, then the variant and its tier.
             Self::Nemotron35Asr => "nemotron-multilingual/multilingual/2240ms",
+            // The folder of every pack; each has its own folder inside.
+            Self::TinyAsr => "tinyasr",
             Self::WhisperTiny => "whisper.cpp/tiny",
             Self::WhisperBase => "whisper.cpp/base",
             Self::WhisperSmall => "whisper.cpp/small",
@@ -657,8 +666,23 @@ impl DictationModel {
         }
     }
 
+    /// True for the models kept in OfficeKit's own folder; the others are in FluidAudio's.
+    pub const fn in_officekit_folder(self) -> bool {
+        self.whisper_variant().is_some() || matches!(self, Self::TinyAsr)
+    }
+
+    /// The folder the model's files are in. For TinyASR it is the pack of the spoken language,
+    /// and there is none until a language is chosen.
+    pub fn files_directory(self, home: &Path, spoken_language: Option<&str>) -> Option<PathBuf> {
+        let directory = self.cache_directory(home);
+        if self != Self::TinyAsr {
+            return Some(directory);
+        }
+        Some(crate::tiny_asr::pack_for(spoken_language?)?.folder(&directory))
+    }
+
     pub fn cache_directory(self, home: &Path) -> PathBuf {
-        let root = if self.whisper_variant().is_some() {
+        let root = if self.in_officekit_folder() {
             home.join("Library")
                 .join("Application Support")
                 .join("OfficeKit")
@@ -679,7 +703,8 @@ impl DictationModel {
             Self::ParakeetUnifiedEn
             | Self::Qwen3Asr
             | Self::SenseVoiceSmall
-            | Self::Nemotron35Asr => "",
+            | Self::Nemotron35Asr
+            | Self::TinyAsr => "",
             Self::WhisperTiny
             | Self::WhisperBase
             | Self::WhisperSmall
@@ -704,7 +729,8 @@ impl DictationModel {
             | Self::ParakeetUnifiedEn
             | Self::Qwen3Asr
             | Self::SenseVoiceSmall
-            | Self::Nemotron35Asr => None,
+            | Self::Nemotron35Asr
+            | Self::TinyAsr => None,
         }
     }
 
@@ -722,7 +748,8 @@ impl DictationModel {
             | Self::ParakeetUnifiedEn
             | Self::Qwen3Asr
             | Self::SenseVoiceSmall
-            | Self::Nemotron35Asr => None,
+            | Self::Nemotron35Asr
+            | Self::TinyAsr => None,
         }
     }
 
@@ -740,7 +767,8 @@ impl DictationModel {
             | Self::ParakeetUnifiedEn
             | Self::Qwen3Asr
             | Self::SenseVoiceSmall
-            | Self::Nemotron35Asr => None,
+            | Self::Nemotron35Asr
+            | Self::TinyAsr => None,
         }
     }
 
@@ -772,7 +800,8 @@ impl DictationModel {
             | Self::ParakeetUnifiedEn
             | Self::Qwen3Asr
             | Self::SenseVoiceSmall
-            | Self::Nemotron35Asr => None,
+            | Self::Nemotron35Asr
+            | Self::TinyAsr => None,
         }
     }
 
@@ -1242,6 +1271,13 @@ pub fn model_files_present_for(model_directory: &Path, model: DictationModel) ->
             && model
                 .whisper_file_size()
                 .is_some_and(|expected| metadata.len() == expected);
+    }
+
+    // The folder says which pack it is; the folder that holds the packs is never a model.
+    if model == DictationModel::TinyAsr {
+        return crate::tiny_asr::pack_of_folder(model_directory).is_some_and(|pack| {
+            crate::model_download::files_present(model_directory, &pack.files)
+        });
     }
 
     // Qwen3 keeps its older check below: a folder FluidAudio 0.14.8 downloaded holds more
@@ -2367,7 +2403,7 @@ mod model_catalogue_tests {
             assert!(!model.display_name().is_empty());
             assert!(!model.supported_languages().is_empty());
         }
-        assert_eq!(ids.len(), 13);
+        assert_eq!(ids.len(), 14);
         assert_eq!(DictationModel::from_id("parakeet_unified"), None);
         assert_eq!(DictationModel::from_id("PARAKEET_UNIFIED_EN"), None);
         assert_eq!(DictationModel::from_id(""), None);

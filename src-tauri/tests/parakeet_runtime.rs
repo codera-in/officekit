@@ -144,15 +144,18 @@ fn local_parakeet_unified_transcribes_a_recording_and_streams_partial_text() {
     // SHA-256 nothing is fetched.
     let download = Instant::now();
     let mut last_percent = u64::MAX;
-    let directory =
-        officekit_lib::install_pinned_speech_model("parakeet_unified_en", &mut |done, total| {
+    let directory = officekit_lib::install_pinned_speech_model(
+        "parakeet_unified_en",
+        None,
+        &mut |done, total| {
             let percent = done * 100 / total.max(1);
             if percent != last_percent && percent % 10 == 0 {
                 last_percent = percent;
                 eprintln!("Parakeet Unified files: {percent}% of {total} bytes");
             }
-        })
-        .expect("download and verify Parakeet Unified English");
+        },
+    )
+    .expect("download and verify Parakeet Unified English");
     let install_seconds = download.elapsed().as_secs_f64();
 
     let engine = FluidAudio::new().expect("create native engine");
