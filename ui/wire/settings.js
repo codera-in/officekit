@@ -307,7 +307,7 @@ if(OfficeKitData.source==='real'){
   // 1.0.190 general settings changeModel/startDownload: the shortcut goes off while the model changes and back on after.
   async function setModel(id){
     const f=native(), wasOn=!!D().hotkey&&D().hotkey.state!=='disabled'; SR.modelMsg=''; SR.modelErr=false;
-    try{ if(wasOn){ await SU.setDictationShortcut(false); SR.resume=true; }
+    try{ if(wasOn){ await SU.pauseDictationShortcut(); SR.resume=true; }
       await f('dictation_model_select',{modelId:id}); await SU.saveSettings({modelId:id});
       // A new model starts transcribing in its spoken language. The language stays when the new model takes it (1.0.190's
       // Settings kept it); one it does not take goes back to Auto-detect here and is never sent. The shell drops both on a switch.
@@ -328,7 +328,7 @@ if(OfficeKitData.source==='real'){
   // model file, so the shortcut goes off while it changes, as for a model change, and the pack is downloaded if needed.
   async function setTinyLang(lang){
     const f=native(), before=DXA.tinyPack(D().lang), pack=DXA.tinyPack(lang), other=before!==pack, wasOn=other&&!!D().hotkey&&D().hotkey.state!=='disabled'; SR.modelMsg=''; SR.modelErr=false;
-    try{ if(wasOn){ await SU.setDictationShortcut(false); SR.resume=true; }
+    try{ if(wasOn){ await SU.pauseDictationShortcut(); SR.resume=true; }
       D().lang=(await f('dictation_set_spoken_language',{language:lang}))||'auto';
       try{ localStorage.setItem('officekit.dictation.language',D().lang); }catch(_){ /* the native side has it */ } say('dictation',''); }
     catch(e){ if(wasOn){ await SU.setDictationShortcut(true); SR.resume=false; } say('dictation',errText(e,'The spoken language could not be changed.'),true); await DXA.refreshHotkey(); redraw('dictation'); return; }

@@ -19377,7 +19377,8 @@ const g={document:{...doc,readyState:'loading'},addEventListener(){},location:{s
   get __TAURI__(){ return globalThis.__TAURI__; },get localStorage(){ return store(); },
   dictationHotkeyLabel:(k,b)=>OfficeKitAudioCode.hotkeyLabel(k,b),
   persistDictationHotkeyEnabled:on=>{ try{ pref(store()).setEnabled(on); }catch(_){ /* only the restore wish */ } },
-  enablePreparedDictationHotkey:async()=>{ const r=await globalThis.__TAURI__.core.invoke('dictation_hotkey_enable'); g.persistDictationHotkeyEnabled(true); return r; }};
+  // The wish is saved before this is called; saving it again here would undo an Off chosen meanwhile.
+  enablePreparedDictationHotkey:()=>globalThis.__TAURI__.core.invoke('dictation_hotkey_enable')};
 (function(window){
 (function (global) {
   'use strict';
@@ -19650,19 +19651,33 @@ const g={document:{...doc,readyState:'loading'},addEventListener(){},location:{s
 
   // "Turn it on" is remembered first: the shortcut needs the model ready, and the Speech to text page
   // turns it on by itself as soon as it is. Returns true, 'pending' (wanted, waiting on the model) or false.
+  // The last choice wins: an Off made while the shell is still turning the shortcut on switches it off again.
+  let shortcutWanted = false;
   async function setDictationShortcut(enabled) {
     if (!invoke()) return false;
+    shortcutWanted = enabled;
     if (typeof global.persistDictationHotkeyEnabled === 'function') global.persistDictationHotkeyEnabled(enabled);
     try {
       const status = await invoke()('dictation_hotkey_status');
       if (enabled && status.state === 'disabled') {
         await global.enablePreparedDictationHotkey();
+        if (!shortcutWanted) await invoke()('dictation_hotkey_disable');
       }
       if (!enabled && status.state !== 'disabled') await invoke()('dictation_hotkey_disable');
       return true;
     } catch (_) {
       return enabled ? 'pending' : false;
     }
+  }
+
+  // The shortcut goes off while the speech model or its language file changes. Turning it off ends a dictation that is
+  // being spoken, so a change made while the key is held is refused first, before anything is touched.
+  async function pauseDictationShortcut() {
+    const status = await invoke()('dictation_hotkey_status');
+    if (status.state === 'recording' || status.state === 'processing') {
+      throw new Error('Stop recording before changing the speech model or language.');
+    }
+    await setDictationShortcut(false);
   }
 
   // Turning the shortcut off for a model change also saves it as off. While a download runs it is still wanted: saved
@@ -20042,7 +20057,7 @@ const g={document:{...doc,readyState:'loading'},addEventListener(){},location:{s
 
   global.officekitSetup = {
     open, close, isOpen: () => !!state.root || state.deciding === true, isDone, markDone, refreshBanners, PERMISSIONS, TOOLS,
-    readSaved, saveSettings, refreshAccess, accessAction, requestAccess, readPermission, setDictationShortcut, keepDictationShortcutWish,
+    readSaved, saveSettings, refreshAccess, accessAction, requestAccess, readPermission, setDictationShortcut, pauseDictationShortcut, keepDictationShortcutWish,
     MODELS, today, readModel, modelSummary, readTools,
     accessState: () => ({ ...state.access }),
     // What to press in System Settings, in the words this version of macOS uses (only App control has any).
@@ -56007,7 +56022,10 @@ if(OfficeKitData.source==='real'){
     try{
       const [model,mic,acc,cur]=await Promise.all(['dictation_model_status','dictation_microphone_permission','dictation_accessibility_permission','dictation_hotkey_status'].map(c=>f(c)));
       if(cur.state!=='disabled'||!['installed','ready'].includes(model.state)||mic.permission!=='granted'||acc.permission!=='granted') return;
-      await f('dictation_hotkey_enable'); await refreshHotkey();
+      // Off may be chosen while these calls run; the saved choice is read again before and after turning it on.
+      if(!pref.shouldEnable()) return;
+      await f('dictation_hotkey_enable'); if(!pref.shouldEnable()) await f('dictation_hotkey_disable');
+      await refreshHotkey();
     }catch(e){ say(errText(e,'The saved shortcut could not be restored.'),true); }
     finally{ DX.restoring=false; }
   }
@@ -56496,7 +56514,7 @@ if(OfficeKitData.source==='real'){
   // 1.0.190 general settings changeModel/startDownload: the shortcut goes off while the model changes and back on after.
   async function setModel(id){
     const f=native(), wasOn=!!D().hotkey&&D().hotkey.state!=='disabled'; SR.modelMsg=''; SR.modelErr=false;
-    try{ if(wasOn){ await SU.setDictationShortcut(false); SR.resume=true; }
+    try{ if(wasOn){ await SU.pauseDictationShortcut(); SR.resume=true; }
       await f('dictation_model_select',{modelId:id}); await SU.saveSettings({modelId:id});
       // A new model starts transcribing in its spoken language. The language stays when the new model takes it (1.0.190's
       // Settings kept it); one it does not take goes back to Auto-detect here and is never sent. The shell drops both on a switch.
@@ -56517,7 +56535,7 @@ if(OfficeKitData.source==='real'){
   // model file, so the shortcut goes off while it changes, as for a model change, and the pack is downloaded if needed.
   async function setTinyLang(lang){
     const f=native(), before=DXA.tinyPack(D().lang), pack=DXA.tinyPack(lang), other=before!==pack, wasOn=other&&!!D().hotkey&&D().hotkey.state!=='disabled'; SR.modelMsg=''; SR.modelErr=false;
-    try{ if(wasOn){ await SU.setDictationShortcut(false); SR.resume=true; }
+    try{ if(wasOn){ await SU.pauseDictationShortcut(); SR.resume=true; }
       D().lang=(await f('dictation_set_spoken_language',{language:lang}))||'auto';
       try{ localStorage.setItem('officekit.dictation.language',D().lang); }catch(_){ /* the native side has it */ } say('dictation',''); }
     catch(e){ if(wasOn){ await SU.setDictationShortcut(true); SR.resume=false; } say('dictation',errText(e,'The spoken language could not be changed.'),true); await DXA.refreshHotkey(); redraw('dictation'); return; }

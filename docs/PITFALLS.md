@@ -40,6 +40,7 @@
 - Prevention: before adding a return to a function that changes something and undoes it later, list what its other exits put back. Test the new exit with that thing switched on.
 - Test: `tests/app-speech-models.test.mjs` "TinyASR: choosing the model keeps a language it knows…" (the shortcut on).
 - Same pull request, CodeRabbit: the exit that starts a download kept the wish only in memory, for every model, so quitting during the download lost it too. The fix for one exit is checked against all of them: `keepDictationShortcutWish`, same test file. Its second look found the other side: with the wish saved, the switch shows On during the download, and choosing Off did not cancel the pending "turn back on". A saved wish and a pending one are cleared together ("the shortcut comes back when the download ends, unless it was switched off meanwhile").
+- Its third look: "off, change, on again" had two more holes. Turning the shortcut off ended a dictation being spoken, and with it the state that the shell's "stop recording first" check reads, so check before the first step, not after it (`pauseDictationShortcut`). And an Off chosen while a restore was waiting for the shell was undone, so read the saved choice again after every wait (`setDictationShortcut`, `restoreHotkey`). Tests: `tests/dictation-ui.test.mjs`, `tests/app-gaps-dictation-settings.test.mjs`.
 - Linear: none.
 
 ### P-298 — A new kind of id reached one screen's list and not the places that compare it

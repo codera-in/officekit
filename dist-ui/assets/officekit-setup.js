@@ -269,19 +269,33 @@
 
   // "Turn it on" is remembered first: the shortcut needs the model ready, and the Speech to text page
   // turns it on by itself as soon as it is. Returns true, 'pending' (wanted, waiting on the model) or false.
+  // The last choice wins: an Off made while the shell is still turning the shortcut on switches it off again.
+  let shortcutWanted = false;
   async function setDictationShortcut(enabled) {
     if (!invoke()) return false;
+    shortcutWanted = enabled;
     if (typeof global.persistDictationHotkeyEnabled === 'function') global.persistDictationHotkeyEnabled(enabled);
     try {
       const status = await invoke()('dictation_hotkey_status');
       if (enabled && status.state === 'disabled') {
         await global.enablePreparedDictationHotkey();
+        if (!shortcutWanted) await invoke()('dictation_hotkey_disable');
       }
       if (!enabled && status.state !== 'disabled') await invoke()('dictation_hotkey_disable');
       return true;
     } catch (_) {
       return enabled ? 'pending' : false;
     }
+  }
+
+  // The shortcut goes off while the speech model or its language file changes. Turning it off ends a dictation that is
+  // being spoken, so a change made while the key is held is refused first, before anything is touched.
+  async function pauseDictationShortcut() {
+    const status = await invoke()('dictation_hotkey_status');
+    if (status.state === 'recording' || status.state === 'processing') {
+      throw new Error('Stop recording before changing the speech model or language.');
+    }
+    await setDictationShortcut(false);
   }
 
   // Turning the shortcut off for a model change also saves it as off. While a download runs it is still wanted: saved
@@ -661,7 +675,7 @@
 
   global.officekitSetup = {
     open, close, isOpen: () => !!state.root || state.deciding === true, isDone, markDone, refreshBanners, PERMISSIONS, TOOLS,
-    readSaved, saveSettings, refreshAccess, accessAction, requestAccess, readPermission, setDictationShortcut, keepDictationShortcutWish,
+    readSaved, saveSettings, refreshAccess, accessAction, requestAccess, readPermission, setDictationShortcut, pauseDictationShortcut, keepDictationShortcutWish,
     MODELS, today, readModel, modelSummary, readTools,
     accessState: () => ({ ...state.access }),
     // What to press in System Settings, in the words this version of macOS uses (only App control has any).

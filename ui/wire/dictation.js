@@ -118,7 +118,10 @@ if(OfficeKitData.source==='real'){
     try{
       const [model,mic,acc,cur]=await Promise.all(['dictation_model_status','dictation_microphone_permission','dictation_accessibility_permission','dictation_hotkey_status'].map(c=>f(c)));
       if(cur.state!=='disabled'||!['installed','ready'].includes(model.state)||mic.permission!=='granted'||acc.permission!=='granted') return;
-      await f('dictation_hotkey_enable'); await refreshHotkey();
+      // Off may be chosen while these calls run; the saved choice is read again before and after turning it on.
+      if(!pref.shouldEnable()) return;
+      await f('dictation_hotkey_enable'); if(!pref.shouldEnable()) await f('dictation_hotkey_disable');
+      await refreshHotkey();
     }catch(e){ say(errText(e,'The saved shortcut could not be restored.'),true); }
     finally{ DX.restoring=false; }
   }

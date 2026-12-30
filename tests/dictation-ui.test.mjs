@@ -793,6 +793,41 @@ test('turning the shortcut on before the model is ready is remembered as pending
   assert.equal(await settingsWindow.officekitSetup.setDictationShortcut(true), true);
 });
 
+// Setup's shortcut calls on a stand-in shell; `during` runs while the shell is turning the shortcut on.
+function shortcutShell(state, during = async () => {}) {
+  const shell = { state, saved: null, sent: [] };
+  const settingsWindow = {
+    document: { readyState: 'loading', addEventListener() {} },
+    __TAURI__: { core: { invoke: async command => { shell.sent.push(command); if (command === 'dictation_hotkey_disable') shell.state = 'disabled'; return { state: shell.state }; } } },
+    persistDictationHotkeyEnabled: on => { shell.saved = on; },
+    enablePreparedDictationHotkey: async () => { await during(shell.setup); shell.state = 'ready'; },
+  };
+  vm.runInNewContext(read('assets/officekit-setup.js'), { window: settingsWindow });
+  shell.setup = settingsWindow.officekitSetup;
+  return shell;
+}
+
+test('Off chosen while the shortcut is being turned on wins', async () => {
+  const off = shortcutShell('disabled', setup => setup.setDictationShortcut(false));
+  await off.setup.setDictationShortcut(true);
+  assert.deepEqual([off.state, off.saved], ['disabled', false]);
+  const on = shortcutShell('disabled');
+  await on.setup.setDictationShortcut(true);
+  assert.deepEqual([on.state, on.saved], ['ready', true]);
+  assert.match(read('scripts/build-app-ui.mjs'), /enablePreparedDictationHotkey:\(\)=>globalThis\.__TAURI__\.core\.invoke\('dictation_hotkey_enable'\)\}/, 'turning it on does not save the choice a second time');
+});
+
+test('the shortcut is not paused for a model change while the key is held, so the dictation goes on', async () => {
+  for (const state of ['recording', 'processing']) {
+    const held = shortcutShell(state);
+    await assert.rejects(held.setup.pauseDictationShortcut(), { message: 'Stop recording before changing the speech model or language.' });
+    assert.deepEqual([held.state, held.saved, held.sent], [state, null, ['dictation_hotkey_status']]);
+  }
+  const idle = shortcutShell('ready');
+  await idle.setup.pauseDictationShortcut();
+  assert.equal(idle.state, 'disabled');
+});
+
 test('a shortcut that is off only while a model downloads is saved as wanted, without asking the shell', () => {
   const saved = [], sent = [];
   const settingsWindow = {

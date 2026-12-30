@@ -1075,7 +1075,8 @@ const g={document:{...doc,readyState:'loading'},addEventListener(){},location:{s
   get __TAURI__(){ return globalThis.__TAURI__; },get localStorage(){ return store(); },
   dictationHotkeyLabel:(k,b)=>OfficeKitAudioCode.hotkeyLabel(k,b),
   persistDictationHotkeyEnabled:on=>{ try{ pref(store()).setEnabled(on); }catch(_){ /* only the restore wish */ } },
-  enablePreparedDictationHotkey:async()=>{ const r=await globalThis.__TAURI__.core.invoke('dictation_hotkey_enable'); g.persistDictationHotkeyEnabled(true); return r; }};
+  // The wish is saved before this is called; saving it again here would undo an Off chosen meanwhile.
+  enablePreparedDictationHotkey:()=>globalThis.__TAURI__.core.invoke('dictation_hotkey_enable')};
 (function(window){
 ${settings.setup}
 })(g);

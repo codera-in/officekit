@@ -392,7 +392,7 @@ function settingsActions({ native = {}, hotkey = { key: 'left_option', state: 'd
     SU: {
       MODELS: [{ id: 'whisper_medium', label: 'Whisper Medium' }, { id: 'parakeet_v3', label: 'Parakeet v3' }],
       modelSummary: m => ({ ready: !!m && (m.state === 'ready' || m.state === 'installed'), busy: !!m && m.state === 'preparing' }),
-      setDictationShortcut: async on => { shortcut.push(on); return true; }, saveSettings: async change => { calls.push(['saveSettings', plain(change)]); },
+      setDictationShortcut: async on => { shortcut.push(on); return true; }, pauseDictationShortcut: async () => { shortcut.push(false); }, saveSettings: async change => { calls.push(['saveSettings', plain(change)]); },
     },
     say: (pane, message, error = false) => said.push([pane, message, error]), redraw() {}, toast: message => toasts.push(message), sheet: html => sheets.push(html),
     startDownload: () => calls.push(['startDownload']),
