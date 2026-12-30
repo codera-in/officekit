@@ -152,10 +152,7 @@ mod engine {
 
     fn sha256(bytes: &[u8]) -> String {
         use sha2::Digest as _;
-        sha2::Sha256::digest(bytes)
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect()
+        crate::model_download::hex(&sha2::Sha256::digest(bytes))
     }
 
     /// The buffer is made once, at the size a gzip file gives in its last four bytes. One that
