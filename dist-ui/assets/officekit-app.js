@@ -4464,6 +4464,9 @@ let officekitNetworkCheckedAt = 0;
 const OFFICEKIT_NETWORK_CHECK_MAX_AGE_MS = 60 * 1000;
 let officekitLatestMetrics = null;
 let officekitMenuNetworkHealth = null;
+// Moves on whenever the reach state makes the last full check out of date, so a full check already running when that
+// happens cannot write its (older) answer back.
+let officekitNetworkHealthRev = 0;
 
 // Whether the internet answers (approved mock network-offline-face, owner 2027-01-02): while the Network item is on,
 // the shell looks a name up and connects to 1.1.1.1 (src-tauri/src/network_reach.rs) every 30 s, every 10 s after a
@@ -4505,6 +4508,7 @@ async function officekitRefreshNetworkReach(now = Date.now()) {
   // The panel's last full check said something else: it is out of date, and opening the panel runs it again.
   officekitMenuNetworkHealth = null;
   officekitNetworkCheckedAt = 0;
+  officekitNetworkHealthRev += 1;
   await officekitPublishMenuDrawers();
 }
 
@@ -4554,19 +4558,25 @@ async function officekitPublishMenuDrawers() {
 async function officekitRunMenuNetworkHealthCheck() {
   if (officekitNetworkCheckBusy) return;
   officekitNetworkCheckBusy = true;
+  const rev = officekitNetworkHealthRev;
   officekitMenuNetworkHealth = { headline: 'Network check in progress', detail: 'Measuring the gateway and internet response times.', tone: 'grey', routerTone: 'grey', internetTone: 'grey', connection: 'Checking…', router: 'Checking…', internet: 'Checking…', checked: '' };
   await officekitPublishMenuDrawers();
+  let health;
   try {
     const response = await fetch(officekitApiUrl('/api/network/health'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}', cache: 'no-store' });
     const result = await response.json();
     if (!response.ok) throw new Error(result.detail || 'Network check is unavailable.');
     if (!officekitNetworkHealthResponseIsValid(result)) throw new Error('Network check returned an invalid result.');
-    officekitMenuNetworkHealth = officekitNetworkHealthPresentation(result);
+    health = officekitNetworkHealthPresentation(result);
   } catch (error) {
-    officekitMenuNetworkHealth = { headline: 'Network check unavailable', detail: (error.message || 'Try again when your network is available.').slice(0, 120), tone: 'red', routerTone: 'grey', internetTone: 'grey', connection: 'Unavailable', router: 'Unavailable', internet: 'Unavailable', checked: '' };
+    health = { headline: 'Network check unavailable', detail: (error.message || 'Try again when your network is available.').slice(0, 120), tone: 'red', routerTone: 'grey', internetTone: 'grey', connection: 'Unavailable', router: 'Unavailable', internet: 'Unavailable', checked: '' };
   } finally {
     officekitNetworkCheckBusy = false;
-    officekitNetworkCheckedAt = Date.now();
+    // The reach state changed meanwhile: this answer is out of date, so leave the panel to check again.
+    if (rev === officekitNetworkHealthRev) {
+      officekitMenuNetworkHealth = health;
+      officekitNetworkCheckedAt = Date.now();
+    }
     await officekitPublishMenuDrawers();
   }
 }

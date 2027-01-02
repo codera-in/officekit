@@ -2843,3 +2843,4 @@
 | 2027-01-02 | DESIGN_SYSTEM.md | 1.25.1 → 1.25.2 | Home and the intro say "170+ tools", counted from the tool list, instead of "65+" (owner: the website says more). |
 | 2027-01-02 | DESIGN_SYSTEM.md | 1.25.2 → 1.26.0 | The Network menu bar item turns red and worried and says "Offline" when the internet does not answer (owner; mock network-offline-face). |
 | 2027-01-02 | docs/hld/network-health.md | 1.0.4 → 1.1.0 | The owner-approved background reach check (DNS + TCP to 1.1.1.1 while the Network item is on) is the one exception to user-triggered probes. |
+| 2027-01-02 | .claude/se-rules/personas/reviewer.md | 1.5.0 → 1.6.0 | Rule 11: test a shared-deadline fallback with a timeout, and check that requests in flight cannot undo a reset (CodeRabbit on #146, P-304). |

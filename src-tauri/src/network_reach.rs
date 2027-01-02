@@ -2,7 +2,7 @@
 //!
 //! macOS says "connected" as long as the router answers, so a router whose own line is down looks the same as a quiet,
 //! healthy connection. This looks a name up (the system resolver) and opens a connection to 1.1.1.1 on port 443, both
-//! at once and together bounded by `WAIT`; nothing is sent over the connection, which is closed at once. The owner
+//! at once and together bounded by `WAIT` (the first connection gets half of it); nothing is sent over the connection, which is closed at once. The owner
 //! chose this check (a DNS lookup and a connection to 1.1.1.1). When 1.1.1.1 itself does not answer but the name did,
 //! the connection is tried once more to an address the name gave (1.0.0.1, or the IPv6 or NAT64 address), so one
 //! blocked address or an IPv6-only network is not taken for no internet. It runs only while the Network item is on
@@ -19,6 +19,9 @@ const TARGET: ([u8; 4], u16) = ([1, 1, 1, 1], 443);
 const NAME: &str = "one.one.one.one:443";
 /// Longest the whole check takes.
 const WAIT: Duration = Duration::from_secs(2);
+/// The share of `WAIT` the first connection may use, so a firewall that silently drops 1.1.1.1 still leaves time for
+/// the second try.
+const FIRST_TRY_SHARE: u32 = 2;
 
 #[derive(Serialize, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -66,12 +69,26 @@ fn after_retry(first: io::Result<()>, retry: io::Result<()>) -> io::Result<()> {
     }
 }
 
+fn tcp_connect(address: &SocketAddr, wait: Duration) -> io::Result<()> {
+    TcpStream::connect_timeout(address, wait).map(drop)
+}
+
 /// Looks `name` up with `lookup` and connects to `target` at the same time, all within `wait`.
 pub fn probe(
     target: SocketAddr,
     name: &str,
     wait: Duration,
     lookup: fn(&str) -> Vec<SocketAddr>,
+) -> Reach {
+    probe_with(target, name, wait, lookup, tcp_connect)
+}
+
+fn probe_with(
+    target: SocketAddr,
+    name: &str,
+    wait: Duration,
+    lookup: fn(&str) -> Vec<SocketAddr>,
+    connect_to: fn(&SocketAddr, Duration) -> io::Result<()>,
 ) -> Reach {
     let deadline = Instant::now() + wait;
     let (send, receive) = mpsc::channel();
@@ -92,7 +109,7 @@ pub fn probe(
             let _ = send.send(lookup(&name));
         });
     }
-    let mut connect = TcpStream::connect_timeout(&target, wait).map(drop);
+    let mut connect = connect_to(&target, wait / FIRST_TRY_SHARE);
     let found = if asked {
         receive
             .recv_timeout(remaining(deadline))
@@ -110,7 +127,7 @@ pub fn probe(
             .find(|address| address.is_ipv4() == target.is_ipv4())
             .or_else(|| others().next());
         if let (Some(other), false) = (other, left.is_zero()) {
-            connect = after_retry(connect, TcpStream::connect_timeout(other, left).map(drop));
+            connect = after_retry(connect, connect_to(other, left));
         }
     }
     classify(&connect, !found.is_empty())
@@ -261,6 +278,33 @@ mod tests {
         assert_eq!(
             classify(&after_retry(timed_out(), Ok(())), true),
             Reach::Online
+        );
+    }
+
+    #[test]
+    fn a_silently_dropped_first_try_still_leaves_time_for_the_second() {
+        let _turn = ONE_AT_A_TIME.lock().unwrap();
+        // A firewall that drops 1.1.1.1 without an answer: the first try waits its whole timeout and fails.
+        fn firewall(address: &SocketAddr, wait: Duration) -> io::Result<()> {
+            if address.ip() == std::net::IpAddr::from([1, 1, 1, 1]) {
+                std::thread::sleep(wait);
+                Err(io::Error::from(io::ErrorKind::TimedOut))
+            } else {
+                Ok(())
+            }
+        }
+        fn names_other(_: &str) -> Vec<SocketAddr> {
+            vec!["1.0.0.1:443".parse().unwrap()]
+        }
+        let wait = Duration::from_millis(400);
+        let started = Instant::now();
+        assert_eq!(
+            probe_with(SocketAddr::from(TARGET), "x", wait, names_other, firewall),
+            Reach::Online
+        );
+        assert!(
+            started.elapsed() < wait + Duration::from_millis(100),
+            "still within the wait"
         );
     }
 

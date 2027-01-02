@@ -25,7 +25,7 @@ function workspace(answers = [], { realPublish = false } = {}) {
   const W = vm.runInNewContext(`${read('assets/officekit-workspace.js')};
     ${realPublish ? '' : 'officekitPublishMenuDrawers = async () => { published += 1; };'}
     ({ next: officekitNextNetworkReach, due: officekitNetworkReachDue, refresh: officekitRefreshNetworkReach,
-       words: officekitNetworkReachWords, build: officekitBuildDrawers, update: officekitUpdateDrawers, apply: officekitApplyMenuStats,
+       words: officekitNetworkReachWords, fullCheck: officekitRunMenuNetworkHealthCheck, build: officekitBuildDrawers, update: officekitUpdateDrawers, apply: officekitApplyMenuStats,
        get reach() { return officekitNetworkReach; }, set reach(v) { officekitNetworkReach = v; },
        get health() { return officekitMenuNetworkHealth; }, set health(v) { officekitMenuNetworkHealth = v; },
        get checkedAt() { return officekitNetworkCheckedAt; }, set checkedAt(v) { officekitNetworkCheckedAt = v; },
@@ -96,6 +96,23 @@ test('a change of state makes the panel’s last full check out of date', async 
   W.reach = { ...W.reach, at: 0 }; await W.refresh(1e9);
   assert.equal(W.health, null);
   assert.equal(W.checkedAt, 0, 'opening the panel runs the full check again');
+});
+
+test('a full check already running when the state changes does not write its older answer back', async () => {
+  let release;
+  const { W, ctx } = workspace(['no_internet', 'no_internet']);
+  ctx.officekitApiUrl = path => path;
+  ctx.fetch = () => new Promise(resolve => { release = () => resolve({ ok: true, json: async () => ({}) }); });
+  W.network = true;
+  const full = W.fullCheck();
+  await tick();
+  assert.equal(W.health.headline, 'Network check in progress');
+  await W.refresh(1e9);
+  W.reach = { ...W.reach, at: 0 }; await W.refresh(1e9);
+  assert.equal(W.reach.state, 'no_internet');
+  release(); await full;
+  assert.equal(W.health, null, 'not "looks healthy" under "No internet"');
+  assert.equal(W.checkedAt, 0, 'so opening the panel checks again');
 });
 
 test('turning the item off forgets an offline state, and an answer that comes after is dropped', async () => {

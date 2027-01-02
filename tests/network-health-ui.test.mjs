@@ -49,6 +49,7 @@ function client(result, ok = true) {
   vm.runInNewContext(`
     let officekitNetworkCheckBusy = false;
     let officekitMenuNetworkHealth = null;
+    let officekitNetworkHealthRev = 0;
     ${validation}\n${presentation}\n${check}
     const checkRun = officekitRunMenuNetworkHealthCheck;
     officekitRunMenuNetworkHealthCheck = (...args) => { globalThis.checkPromise = checkRun(...args); };

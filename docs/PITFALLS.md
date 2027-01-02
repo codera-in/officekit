@@ -23,6 +23,14 @@
 - Linear: <issue id — ticket updated with root cause + prevention>
 -->
 
+### P-304 — A fallback tested only with instant failures, and a reset that a running request undid
+- Date: 2027-01-02 · Feature: network-offline-face · Caught in: CodeRabbit on PR #146 (after the board closed)
+- Missed by: se-senior-engineer, se-code-reviewer, se-qa, se-architect · Caught by: CodeRabbit
+- What happened: (1) The reach check's first connection to 1.1.1.1 could use the whole 2 s deadline, so behind a firewall that silently drops it the fallback address never got any time and the item read Offline; every test used ports that refuse at once. (2) A change of reach state cleared the panel's last full check, but a full check already running wrote its older "Connection looks healthy" back under "No internet".
+- Root cause (retro): review. The fallback was reviewed for which address it picks, not for how much time it has; the reset was reviewed for the stored value, not for the requests already on their way to write it.
+- Prevention: the first try gets half the deadline (`FIRST_TRY_SHARE`); the full check captures a revision and drops its answer if the revision moved. Rule 11 in .claude/se-rules/personas/reviewer.md.
+- Test: `network_reach.rs` `a_silently_dropped_first_try_still_leaves_time_for_the_second` (red with the whole deadline on the first try); `tests/network-offline-face.test.mjs` "a full check already running when the state changes does not write its older answer back" (red without the revision check).
+
 ### P-303 — A new native command and its background state were checked only by their own tests
 - Date: 2027-01-02 · Feature: network-offline-face · Caught in: se-review round 1 on PR #146
 - Missed by: se-senior-engineer · Caught by: se-code-reviewer (CR-1, CR-2 MAJOR), se-qa (QA-1 MAJOR), se-ux-reviewer (UX-1 MAJOR)
