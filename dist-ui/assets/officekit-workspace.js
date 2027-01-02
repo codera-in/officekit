@@ -32,6 +32,7 @@ function officekitApplyMenuStats(stats) {
     cpu: !!stats?.cpu, gpu: !!stats?.gpu, temperature: !!stats?.temperature, ram: !!stats?.ram,
     storage: !!stats?.storage, network: !!stats?.network, battery: !!stats?.battery, bluetooth: !!stats?.bluetooth,
   };
+  if (!officekitMenuStats.network) officekitResetNetworkReach();
   if (!officekitMenuStatsAny() && typeof window.__TAURI__?.core?.invoke === 'function') {
     void tauriInvoke()('tray_stats_update', { text: '' });
     void tauriInvoke()('menu_drawers_remove');
@@ -538,6 +539,9 @@ function officekitBuildDrawers(data, applications, { groupApplications = false }
   const networkFacts = network && finite(network.received_total_bytes) && finite(network.sent_total_bytes)
     ? [{ label: 'Since start-up', value: `↓ ${officekitFormatSize(network.received_total_bytes)} · ↑ ${officekitFormatSize(network.sent_total_bytes)}` }] : [];
   const rateOrZero = value => (finite(value) && value >= 0 ? value : 0);
+  // While the internet does not answer, these replace the Network drawer's speeds, header and note.
+  const offlineWords = officekitNetworkReach.state === 'online' ? null : officekitNetworkReachWords(officekitNetworkReach.state, officekitNetworkReach.checked, Date.now());
+  const netOffline = offlineWords ? { bar: 'Offline', offline: officekitNetworkReach.state, head: { text: offlineWords.head }, note: offlineWords.note } : {};
 
   return {
     drawers: [
@@ -568,7 +572,7 @@ function officekitBuildDrawers(data, applications, { groupApplications = false }
       // No Quit buttons here: network use is not tied to one killable process.
       { id: 'net', bar: `↑${compactRate(data.upload_bytes_per_second)} ↓${compactRate(data.download_bytes_per_second)}`, heading: 'Network', big: '', sub: `Updated ${time}`, settings: 'network',
         head: { downBytes: rateOrZero(data.download_bytes_per_second), upBytes: rateOrZero(data.upload_bytes_per_second) },
-        ...(networkNote ? { note: networkNote } : {}), facts: networkFacts,
+        ...(networkNote ? { note: networkNote } : {}), ...netOffline, facts: networkFacts,
         rings: [rateRing(data.download_bytes_per_second, 'Down', 'blue'), rateRing(data.upload_bytes_per_second, 'Up', 'orange')],
         details: networkDetails, historyTitle: 'Traffic history', history: series('network'),
         networkHealth: officekitMenuNetworkHealth, networkCheck: true, networkCheckBusy: officekitNetworkCheckBusy,
@@ -596,6 +600,7 @@ function officekitBuildDrawers(data, applications, { groupApplications = false }
 }
 
 async function officekitUpdateDrawers(data) {
+  void officekitRefreshNetworkReach(); // not awaited: a slow check never holds up the readings
   const applications = { cpu: [], memory: [], gpu: [] };
   const activeSorts = [
     ['cpu', officekitMenuStats.cpu], ['memory', officekitMenuStats.ram], ['gpu', officekitMenuStats.gpu],
@@ -664,6 +669,62 @@ let officekitNetworkCheckedAt = 0;
 const OFFICEKIT_NETWORK_CHECK_MAX_AGE_MS = 60 * 1000;
 let officekitLatestMetrics = null;
 let officekitMenuNetworkHealth = null;
+// Moves on whenever the reach state makes the last full check out of date, so a full check already running when that
+// happens cannot write its (older) answer back.
+let officekitNetworkHealthRev = 0;
+
+// Whether the internet answers (approved mock network-offline-face, owner 2027-01-02): while the Network item is on,
+// the shell looks a name up and connects to 1.1.1.1 (src-tauri/src/network_reach.rs) every 30 s, every 10 s after a
+// miss. Two misses in a row turn the item red and worried ("Offline"); one answer turns it back. Turning the item off
+// forgets it all (officekitResetNetworkReach), so nothing shows an old "Offline" and a late answer is dropped.
+const OFFICEKIT_REACH_EVERY_MS = 30 * 1000;
+const OFFICEKIT_REACH_RETRY_MS = 10 * 1000;
+const OFFICEKIT_REACH_MISSES = 2;
+// at: when it last asked; checked: when the internet last answered either way; gen: which run of the item this is.
+let officekitNetworkReach = { state: 'online', misses: 0, at: 0, checked: 0, busy: false, gen: 0 };
+
+function officekitResetNetworkReach() {
+  officekitNetworkReach = { state: 'online', misses: 0, at: 0, checked: 0, busy: false, gen: officekitNetworkReach.gen + 1 };
+}
+
+// The next reach from one answer: 'online', 'no_internet', 'no_network', or anything else (the shell could not ask),
+// which changes nothing but when it asked.
+function officekitNextNetworkReach(reach, answer, now) {
+  if (answer === 'online') return { ...reach, state: 'online', misses: 0, at: now, checked: now };
+  if (answer !== 'no_internet' && answer !== 'no_network') return { ...reach, at: now };
+  const misses = reach.misses + 1;
+  return { ...reach, misses, at: now, checked: now, state: misses >= OFFICEKIT_REACH_MISSES ? answer : reach.state };
+}
+
+function officekitNetworkReachDue(reach, now) {
+  return !reach.busy && now - reach.at >= (reach.misses ? OFFICEKIT_REACH_RETRY_MS : OFFICEKIT_REACH_EVERY_MS);
+}
+
+async function officekitRefreshNetworkReach(now = Date.now()) {
+  if (!officekitMenuStats.network || !officekitNetworkReachDue(officekitNetworkReach, now)) return;
+  const gen = officekitNetworkReach.gen;
+  officekitNetworkReach = { ...officekitNetworkReach, busy: true };
+  let answer = null;
+  try { answer = await tauriInvoke()('network_reach'); } catch { /* the shell could not ask: try again next time */ }
+  if (officekitNetworkReach.gen !== gen) return; // the item was turned off meanwhile: this answer is for nobody
+  const before = officekitNetworkReach.state;
+  officekitNetworkReach = { ...officekitNextNetworkReach(officekitNetworkReach, answer, Date.now()), busy: false };
+  if (officekitNetworkReach.state === before) return;
+  // The panel's last full check said something else: it is out of date, and opening the panel runs it again.
+  officekitMenuNetworkHealth = null;
+  officekitNetworkCheckedAt = 0;
+  officekitNetworkHealthRev += 1;
+  await officekitPublishMenuDrawers();
+}
+
+// What the Network panel says at its top while the internet does not answer.
+// The time ends the sentence under the title (the header row has no room for it beside the title).
+function officekitNetworkReachWords(state, checkedAt, now) {
+  const ago = Math.max(0, Math.round((now - checkedAt) / 1000)), when = ago < 5 ? 'Checked just now.' : `Checked ${ago} s ago.`;
+  return state === 'no_network'
+    ? { head: 'Not connected', note: `This Mac isn’t on any network. Turn on Wi-Fi or plug in a cable. ${when}` }
+    : { head: 'No internet', note: `Connected to the router, but the internet isn’t answering. ${when}` };
+}
 
 function officekitNetworkHealthPresentation(result) {
   const connection = result.link_type === 'wifi' ? 'Wi-Fi' : result.link_type === 'wired' ? 'Wired' : 'Network';
@@ -702,19 +763,25 @@ async function officekitPublishMenuDrawers() {
 async function officekitRunMenuNetworkHealthCheck() {
   if (officekitNetworkCheckBusy) return;
   officekitNetworkCheckBusy = true;
+  const rev = officekitNetworkHealthRev;
   officekitMenuNetworkHealth = { headline: 'Network check in progress', detail: 'Measuring the gateway and internet response times.', tone: 'grey', routerTone: 'grey', internetTone: 'grey', connection: 'Checking…', router: 'Checking…', internet: 'Checking…', checked: '' };
   await officekitPublishMenuDrawers();
+  let health;
   try {
     const response = await fetch(officekitApiUrl('/api/network/health'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}', cache: 'no-store' });
     const result = await response.json();
     if (!response.ok) throw new Error(result.detail || 'Network check is unavailable.');
     if (!officekitNetworkHealthResponseIsValid(result)) throw new Error('Network check returned an invalid result.');
-    officekitMenuNetworkHealth = officekitNetworkHealthPresentation(result);
+    health = officekitNetworkHealthPresentation(result);
   } catch (error) {
-    officekitMenuNetworkHealth = { headline: 'Network check unavailable', detail: (error.message || 'Try again when your network is available.').slice(0, 120), tone: 'red', routerTone: 'grey', internetTone: 'grey', connection: 'Unavailable', router: 'Unavailable', internet: 'Unavailable', checked: '' };
+    health = { headline: 'Network check unavailable', detail: (error.message || 'Try again when your network is available.').slice(0, 120), tone: 'red', routerTone: 'grey', internetTone: 'grey', connection: 'Unavailable', router: 'Unavailable', internet: 'Unavailable', checked: '' };
   } finally {
     officekitNetworkCheckBusy = false;
-    officekitNetworkCheckedAt = Date.now();
+    // The reach state changed meanwhile: this answer is out of date, so leave the panel to check again.
+    if (rev === officekitNetworkHealthRev) {
+      officekitMenuNetworkHealth = health;
+      officekitNetworkCheckedAt = Date.now();
+    }
     await officekitPublishMenuDrawers();
   }
 }

@@ -1040,6 +1040,7 @@ pub const COMMAND_CLASSES: &[(&str, CommandClass)] = &[
     ("quick_access_recording", Paid),
     ("tray_stats_update", Paid),
     ("menu_drawers_update", Paid),
+    ("network_reach", Paid),
     ("menu_drawers_remove", Paid),
     ("list_installed_apps", Paid),
     ("global_desktop_status", Paid),

@@ -1,5 +1,5 @@
 ---
-version: 1.5.0
+version: 1.6.0
 ---
 
 # Reviewer persona rules (read by se-code-reviewer)
@@ -65,3 +65,9 @@ version: 1.5.0
     button that opens the Live Workspace). State shown for one action (a note, an
     error) carries the id of what it belongs to, and a view that hides a
     container says where its live regions go (CodeRabbit on #131, P-295).
+11. **Timeouts and things already in flight.** A fallback that shares one deadline with
+    the first try is tested with a first try that *times out* (silently dropped), not
+    only one that is refused at once: does the fallback still get time? When a value is
+    cleared or reset (a cache, a state on "off"), find every request already running
+    that writes it, and check an older answer cannot put it back (a revision or a
+    generation number) (CodeRabbit on #146, P-304).

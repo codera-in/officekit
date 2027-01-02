@@ -1,5 +1,5 @@
 ---
-version: 1.0.4
+version: 1.1.0
 ---
 # Network Stats Mac menu-bar health view (HLD)
 
@@ -7,7 +7,7 @@ Date: 2026-10-27
 
 ## Scope
 
-Add the user-triggered gateway/internet health check and Cloudflare Speed Test shortcut to the existing macOS Network menu-bar drawer. Keep its local byte-counter rates, recent in-memory traffic history, interface, local-address and since-startup totals. Do not duplicate the Network chip or popover in the OfficeKit app header. The check compares TCP round trips to the active gateway and the public internet. Wi-Fi and wired routes are supported. No network probes run when the drawer opens or in the background. Existing DNS, Ping and Interfaces tools remain available.
+Add the user-triggered gateway/internet health check and Cloudflare Speed Test shortcut to the existing macOS Network menu-bar drawer. Keep its local byte-counter rates, recent in-memory traffic history, interface, local-address and since-startup totals. Do not duplicate the Network chip or popover in the OfficeKit app header. The check compares TCP round trips to the active gateway and the public internet. Wi-Fi and wired routes are supported. One small check runs in the background, approved by the owner on 2027-01-02 (mock `network-offline-face`): while the Network menu bar item is on, the shell looks up `one.one.one.one` and opens a TCP connection to 1.1.1.1:443 (`src-tauri/src/network_reach.rs`, command `network_reach`, main window only) every 30 s, or every 10 s after a miss. Nothing is sent over the connection. Two misses in a row turn the item red and worried ("Offline"). It stops, and forgets its state, when the item is turned off. No other probe runs in the background. Existing DNS, Ping and Interfaces tools remain available.
 
 The Cloudflare Speed Test is an external link, activated only by the user. It does not supply the router comparison. The local health check does not identify a provider name or send measurement data.
 
@@ -37,6 +37,6 @@ The Cloudflare Speed Test is an external link, activated only by the user. It do
 
 ## Pitfall coverage
 
-- Preserve explicit network consent: diagnostics remain user-triggered; menu-bar rates are local OS counters only.
+- Preserve explicit network consent: diagnostics remain user-triggered; menu-bar rates are local OS counters only. The one exception is the owner-approved reach check above, which runs only while the Network item is on.
 - Keep tauri webview API calls on the established `officekitApiUrl` path.
 - Show unavailable and warming-up states instead of zero or fabricated readings.
