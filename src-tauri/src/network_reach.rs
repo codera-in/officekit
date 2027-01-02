@@ -2,25 +2,28 @@
 //!
 //! macOS says "connected" as long as the router answers, so a router whose own line is down looks the same as a quiet,
 //! healthy connection. This looks a name up (the system resolver) and opens a connection to 1.1.1.1 on port 443, both
-//! at once and each bounded by `WAIT`; nothing is sent over the connection, which is closed at once. The owner chose
-//! this check (a DNS lookup and a connection to 1.1.1.1). It runs only while the Network item is on
-//! (assets/officekit-workspace.js `officekitRefreshNetworkReach`).
+//! at once and together bounded by `WAIT`; nothing is sent over the connection, which is closed at once. The owner
+//! chose this check (a DNS lookup and a connection to 1.1.1.1). When 1.1.1.1 itself does not answer but the name did,
+//! the connection is tried once more to an address the name gave (1.0.0.1, or the IPv6 or NAT64 address), so one
+//! blocked address or an IPv6-only network is not taken for no internet. It runs only while the Network item is on
+//! (assets/officekit-workspace.js `officekitRefreshNetworkReach`), and only the main window may ask.
 use serde::Serialize;
 use std::io;
 use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// The address the check connects to, and the name it looks up.
 const TARGET: ([u8; 4], u16) = ([1, 1, 1, 1], 443);
 const NAME: &str = "one.one.one.one:443";
-/// Longest wait for each half of the check.
+/// Longest the whole check takes.
 const WAIT: Duration = Duration::from_secs(2);
 
 #[derive(Serialize, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum Reach {
-    /// The name resolved and the connection opened.
+    /// The name resolved and a connection opened.
     Online,
     /// There is a network, but the internet does not answer (or names do not resolve).
     NoInternet,
@@ -39,35 +42,96 @@ pub fn classify(connect: &io::Result<()>, named: bool) -> Reach {
     }
 }
 
-/// Looks `name` up and connects to `target` at the same time.
-pub fn probe(target: SocketAddr, name: &str, wait: Duration) -> Reach {
-    let (send, receive) = mpsc::channel();
-    let name = name.to_string();
-    // The system resolver has no timeout of its own: it answers on its own thread, and a late answer is dropped.
-    std::thread::spawn(move || {
-        let found = name
-            .to_socket_addrs()
-            .map(|mut found| found.next().is_some())
-            .unwrap_or(false);
-        let _ = send.send(found);
-    });
-    let connect = TcpStream::connect_timeout(&target, wait).map(drop);
-    // The lookup had the connection's time too; it gets at most `wait` in all.
-    let named = receive.recv_timeout(wait).unwrap_or(false);
-    classify(&connect, named)
+/// The system resolver has no timeout of its own, so a lookup answers on its own thread and a late answer is dropped.
+/// Only one lookup runs at a time: while one hangs (a dead resolver answers after about 30 s), the next check counts
+/// the name as not found instead of starting another thread.
+static LOOKUP_RUNNING: AtomicBool = AtomicBool::new(false);
+
+fn system_lookup(name: &str) -> Vec<SocketAddr> {
+    name.to_socket_addrs()
+        .map(|found| found.collect())
+        .unwrap_or_default()
 }
 
+fn remaining(deadline: Instant) -> Duration {
+    deadline.saturating_duration_since(Instant::now())
+}
+
+/// Looks `name` up with `lookup` and connects to `target` at the same time, all within `wait`.
+pub fn probe(
+    target: SocketAddr,
+    name: &str,
+    wait: Duration,
+    lookup: fn(&str) -> Vec<SocketAddr>,
+) -> Reach {
+    let deadline = Instant::now() + wait;
+    let (send, receive) = mpsc::channel();
+    let asked = LOOKUP_RUNNING
+        .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+        .is_ok();
+    if asked {
+        let name = name.to_string();
+        std::thread::spawn(move || {
+            let _ = send.send(lookup(&name));
+            LOOKUP_RUNNING.store(false, Ordering::Release);
+        });
+    }
+    let mut connect = TcpStream::connect_timeout(&target, wait).map(drop);
+    let found = if asked {
+        receive
+            .recv_timeout(remaining(deadline))
+            .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    // 1.1.1.1 did not answer but the name did: one more try at an address the name gave.
+    if connect.is_err() && !found.is_empty() {
+        let left = remaining(deadline);
+        if let Some(other) = found.iter().find(|address| **address != target) {
+            if !left.is_zero() {
+                connect = TcpStream::connect_timeout(other, left).map(drop);
+            }
+        }
+    }
+    classify(&connect, !found.is_empty())
+}
+
+/// `None` when the check could not run at all (another window asked, or the check itself failed): that is not an
+/// answer about the internet, and the web layer changes nothing.
 #[tauri::command]
-pub async fn network_reach() -> Reach {
-    tauri::async_runtime::spawn_blocking(|| probe(SocketAddr::from(TARGET), NAME, WAIT))
-        .await
-        .unwrap_or(Reach::NoInternet)
+pub async fn network_reach(window: tauri::WebviewWindow) -> Option<Reach> {
+    if window.label() != "main" {
+        return None;
+    }
+    tauri::async_runtime::spawn_blocking(|| {
+        probe(SocketAddr::from(TARGET), NAME, WAIT, system_lookup)
+    })
+    .await
+    .ok()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::net::TcpListener;
+    use std::sync::Mutex;
+
+    // The lookup flag is shared by every probe, so the probe tests take turns.
+    static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+
+    fn names_nothing(_: &str) -> Vec<SocketAddr> {
+        Vec::new()
+    }
+    fn names_localhost(_: &str) -> Vec<SocketAddr> {
+        vec!["127.0.0.1:9".parse().unwrap()]
+    }
+
+    #[test]
+    fn it_checks_1_1_1_1_on_443_and_looks_up_cloudflare() {
+        assert_eq!(SocketAddr::from(TARGET), "1.1.1.1:443".parse().unwrap());
+        assert_eq!(NAME, "one.one.one.one:443");
+        assert_eq!(WAIT, Duration::from_secs(2));
+    }
 
     #[test]
     fn only_no_route_means_no_network() {
@@ -89,35 +153,61 @@ mod tests {
     }
 
     #[test]
-    fn a_listening_address_and_a_resolving_name_are_online() {
+    fn a_listening_address_and_a_name_are_online_and_no_name_is_no_internet() {
+        let _turn = ONE_AT_A_TIME.lock().unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let target = listener.local_addr().unwrap();
+        let open = listener.local_addr().unwrap();
+        let wait = Duration::from_secs(2);
+        assert_eq!(probe(open, "x", wait, names_localhost), Reach::Online);
+        assert_eq!(probe(open, "x", wait, names_nothing), Reach::NoInternet);
+        // The real resolver for a name every Mac resolves locally.
         assert_eq!(
-            probe(target, "localhost:443", Duration::from_secs(2)),
+            probe(open, "localhost:443", wait, system_lookup),
             Reach::Online
         );
     }
 
     #[test]
-    fn a_closed_port_or_a_name_that_does_not_resolve_is_no_internet() {
-        let closed = {
-            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-            listener.local_addr().unwrap()
-        };
-        assert_eq!(
-            probe(closed, "localhost:443", Duration::from_secs(2)),
-            Reach::NoInternet
-        );
+    fn a_blocked_target_is_tried_again_at_an_address_the_name_gave() {
+        let _turn = ONE_AT_A_TIME.lock().unwrap();
+        let closed = TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        static OTHER: Mutex<Option<SocketAddr>> = Mutex::new(None);
+        *OTHER.lock().unwrap() = Some(listener.local_addr().unwrap());
+        fn names_other(_: &str) -> Vec<SocketAddr> {
+            vec![OTHER.lock().unwrap().unwrap()]
+        }
+        let wait = Duration::from_secs(2);
+        assert_eq!(probe(closed, "x", wait, names_other), Reach::Online);
+        // Nothing answers anywhere: no internet.
+        assert_eq!(probe(closed, "x", wait, names_nothing), Reach::NoInternet);
+    }
+
+    #[test]
+    fn a_hung_lookup_never_starts_a_second_one() {
+        let _turn = ONE_AT_A_TIME.lock().unwrap();
+        fn hangs(_: &str) -> Vec<SocketAddr> {
+            std::thread::sleep(Duration::from_millis(600));
+            vec!["127.0.0.1:9".parse().unwrap()]
+        }
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let open = listener.local_addr().unwrap();
-        assert_eq!(
-            probe(
-                open,
-                "officekit-no-such-name.invalid:443",
-                Duration::from_secs(2)
-            ),
-            Reach::NoInternet
+        let short = Duration::from_millis(100);
+        let started = Instant::now();
+        assert_eq!(probe(open, "x", short, hangs), Reach::NoInternet);
+        assert!(
+            started.elapsed() < Duration::from_millis(500),
+            "bounded by the wait"
         );
+        // The first lookup is still running: the next check does not start another and counts no name.
+        assert!(LOOKUP_RUNNING.load(Ordering::Acquire));
+        assert_eq!(probe(open, "x", short, names_localhost), Reach::NoInternet);
+        std::thread::sleep(Duration::from_millis(700));
+        assert!(!LOOKUP_RUNNING.load(Ordering::Acquire));
+        assert_eq!(probe(open, "x", short, names_localhost), Reach::Online);
     }
 
     #[test]

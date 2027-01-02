@@ -23,6 +23,14 @@
 - Linear: <issue id — ticket updated with root cause + prevention>
 -->
 
+### P-303 — A new native command and its background state were checked only by their own tests
+- Date: 2027-01-02 · Feature: network-offline-face · Caught in: se-review round 1 on PR #146
+- Missed by: se-senior-engineer · Caught by: se-code-reviewer (CR-1, CR-2 MAJOR), se-qa (QA-1 MAJOR), se-ux-reviewer (UX-1 MAJOR)
+- What happened: (1) `network_reach` was not added to `COMMAND_CLASSES` in license_gate.rs, which two existing tests require; only `cargo test network_reach` was run. (2) Turning the Network item off kept an old "Offline", which Settings and the launcher draw, and a check still running wrote its answer back. (3) No test called the one line that starts the check (P-002 again). (4) "Checked N s ago" was put in the header row, which has no room beside the title (P-003 again).
+- Root cause (retro): implementation. The change was tested from its own module outward, not from every place that already owns commands, state and layout.
+- Prevention: a new Tauri command runs the full `cargo test` (the command tables are checked there); state kept between checks resets when its switch goes off and drops answers from an earlier run (a generation number); a test drives the production entry point (`officekitUpdateDrawers`), not only the helper; panel text goes where the native layout has room (the note, not the header's aside).
+- Test: `tests/network-offline-face.test.mjs` "the drawer loop starts the check…", "turning the item off forgets an offline state…", "…the panel says which and when…" (each seen red by mutation); `license_gate.rs` `every_tauri_command_is_classified_exactly_once`.
+
 ### P-300 — A guard stopped one way to spoil the last words and let the other through
 - Date: 2026-12-30 · Feature: tinyasr · Caught in: CodeRabbit on PR #133 (after the board closed)
 - Missed by: se-senior-engineer, se-review board · Caught by: CodeRabbit (Minor)

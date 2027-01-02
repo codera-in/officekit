@@ -3827,6 +3827,7 @@ function officekitApplyMenuStats(stats) {
     cpu: !!stats?.cpu, gpu: !!stats?.gpu, temperature: !!stats?.temperature, ram: !!stats?.ram,
     storage: !!stats?.storage, network: !!stats?.network, battery: !!stats?.battery, bluetooth: !!stats?.bluetooth,
   };
+  if (!officekitMenuStats.network) officekitResetNetworkReach();
   if (!officekitMenuStatsAny() && typeof window.__TAURI__?.core?.invoke === 'function') {
     void tauriInvoke()('tray_stats_update', { text: '' });
     void tauriInvoke()('menu_drawers_remove');
@@ -4334,8 +4335,8 @@ function officekitBuildDrawers(data, applications, { groupApplications = false }
     ? [{ label: 'Since start-up', value: `↓ ${officekitFormatSize(network.received_total_bytes)} · ↑ ${officekitFormatSize(network.sent_total_bytes)}` }] : [];
   const rateOrZero = value => (finite(value) && value >= 0 ? value : 0);
   // While the internet does not answer, these replace the Network drawer's speeds, header and note.
-  const offlineWords = officekitNetworkReach.state === 'online' ? null : officekitNetworkReachWords(officekitNetworkReach.state, officekitNetworkReach.at, Date.now());
-  const netOffline = offlineWords ? { bar: 'Offline', offline: officekitNetworkReach.state, head: { text: offlineWords.head, aside: offlineWords.aside }, note: offlineWords.note } : {};
+  const offlineWords = officekitNetworkReach.state === 'online' ? null : officekitNetworkReachWords(officekitNetworkReach.state, officekitNetworkReach.checked, Date.now());
+  const netOffline = offlineWords ? { bar: 'Offline', offline: officekitNetworkReach.state, head: { text: offlineWords.head }, note: offlineWords.note } : {};
 
   return {
     drawers: [
@@ -4466,19 +4467,25 @@ let officekitMenuNetworkHealth = null;
 
 // Whether the internet answers (approved mock network-offline-face, owner 2027-01-02): while the Network item is on,
 // the shell looks a name up and connects to 1.1.1.1 (src-tauri/src/network_reach.rs) every 30 s, every 10 s after a
-// miss. Two misses in a row turn the item red and worried ("Offline"); one answer turns it back.
+// miss. Two misses in a row turn the item red and worried ("Offline"); one answer turns it back. Turning the item off
+// forgets it all (officekitResetNetworkReach), so nothing shows an old "Offline" and a late answer is dropped.
 const OFFICEKIT_REACH_EVERY_MS = 30 * 1000;
 const OFFICEKIT_REACH_RETRY_MS = 10 * 1000;
 const OFFICEKIT_REACH_MISSES = 2;
-let officekitNetworkReach = { state: 'online', misses: 0, at: 0, busy: false };
+// at: when it last asked; checked: when the internet last answered either way; gen: which run of the item this is.
+let officekitNetworkReach = { state: 'online', misses: 0, at: 0, checked: 0, busy: false, gen: 0 };
+
+function officekitResetNetworkReach() {
+  officekitNetworkReach = { state: 'online', misses: 0, at: 0, checked: 0, busy: false, gen: officekitNetworkReach.gen + 1 };
+}
 
 // The next reach from one answer: 'online', 'no_internet', 'no_network', or anything else (the shell could not ask),
-// which changes nothing but the time.
+// which changes nothing but when it asked.
 function officekitNextNetworkReach(reach, answer, now) {
-  if (answer === 'online') return { ...reach, state: 'online', misses: 0, at: now };
+  if (answer === 'online') return { ...reach, state: 'online', misses: 0, at: now, checked: now };
   if (answer !== 'no_internet' && answer !== 'no_network') return { ...reach, at: now };
   const misses = reach.misses + 1;
-  return { ...reach, misses, at: now, state: misses >= OFFICEKIT_REACH_MISSES ? answer : reach.state };
+  return { ...reach, misses, at: now, checked: now, state: misses >= OFFICEKIT_REACH_MISSES ? answer : reach.state };
 }
 
 function officekitNetworkReachDue(reach, now) {
@@ -4487,20 +4494,27 @@ function officekitNetworkReachDue(reach, now) {
 
 async function officekitRefreshNetworkReach(now = Date.now()) {
   if (!officekitMenuStats.network || !officekitNetworkReachDue(officekitNetworkReach, now)) return;
+  const gen = officekitNetworkReach.gen;
   officekitNetworkReach = { ...officekitNetworkReach, busy: true };
   let answer = null;
   try { answer = await tauriInvoke()('network_reach'); } catch { /* the shell could not ask: try again next time */ }
+  if (officekitNetworkReach.gen !== gen) return; // the item was turned off meanwhile: this answer is for nobody
   const before = officekitNetworkReach.state;
   officekitNetworkReach = { ...officekitNextNetworkReach(officekitNetworkReach, answer, Date.now()), busy: false };
-  if (officekitNetworkReach.state !== before) await officekitPublishMenuDrawers();
+  if (officekitNetworkReach.state === before) return;
+  // The panel's last full check said something else: it is out of date, and opening the panel runs it again.
+  officekitMenuNetworkHealth = null;
+  officekitNetworkCheckedAt = 0;
+  await officekitPublishMenuDrawers();
 }
 
 // What the Network panel says at its top while the internet does not answer.
+// The time ends the sentence under the title (the header row has no room for it beside the title).
 function officekitNetworkReachWords(state, checkedAt, now) {
-  const ago = Math.max(0, Math.round((now - checkedAt) / 1000));
+  const ago = Math.max(0, Math.round((now - checkedAt) / 1000)), when = ago < 5 ? 'Checked just now.' : `Checked ${ago} s ago.`;
   return state === 'no_network'
-    ? { head: 'Not connected', note: 'This Mac isn’t on any network. Turn on Wi-Fi or plug in a cable.', aside: `Checked ${ago} s ago` }
-    : { head: 'No internet', note: 'Connected to the router, but the internet isn’t answering.', aside: `Checked ${ago} s ago` };
+    ? { head: 'Not connected', note: `This Mac isn’t on any network. Turn on Wi-Fi or plug in a cable. ${when}` }
+    : { head: 'No internet', note: `Connected to the router, but the internet isn’t answering. ${when}` };
 }
 
 function officekitNetworkHealthPresentation(result) {
