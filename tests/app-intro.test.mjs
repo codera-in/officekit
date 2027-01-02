@@ -20,8 +20,9 @@ test('Home and the intro say how many tools there are, from the catalogue, round
   assert.equal(toolsSaid(179), '170+ tools.'); // never rounds up
   const count = JSON.parse(read('ui/tools.json')).length, said = toolsSaid(count);
   assert.ok(count >= 160, 'the website counts the same catalogue (170 tools on 2027-01-02)');
-  // The intro page's own words (shown before its script runs) are kept in step with the count.
-  assert.match(read('ui/intro/intro.html'), new RegExp(`<span id="wcount">${said.replace(/[.+]/g, '\\$&')}</span>`));
+  // The intro page is hidden until its script has written the count into it.
+  assert.match(read('ui/intro/intro.html'), /<main class="wel" id="wel" hidden>[\s\S]*<span id="wcount"><\/span>/);
+  assert.match(read('ui/intro/intro.js'), /\$\('#wcount'\)\.textContent=TOOLS_SAID;/);
   assert.doesNotMatch(read('ui/look/look.js') + read('ui/intro/intro.html'), /65\+ tools/);
   const out = await mkdtemp(path.join(os.tmpdir(), 'officekit-count-'));
   try {

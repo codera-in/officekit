@@ -55,7 +55,7 @@ function started(){ if(met) return; met=true; day(); wel.inert=true; const on=!s
   // Without a key (Reduce motion too) Home itself says what OfficeKit does, what it costs and where a key goes, so nothing covers it.
   if(on) setTimeout(end,900); else card(120);
   wel.animate([{opacity:1},{opacity:0}],{duration:reduce?1:360,delay:on?170:0,easing:'ease-in-out',fill:'forwards'}).finished.then(()=>{ hello.stop(); wel.hidden=true; }); }
-/* “170+ tools. Zero uploads.” moves to where Home says it and takes Home's colour, so the two are one page. An activated
+/* “N+ tools. Zero uploads.” moves to where Home says it and takes Home's colour, so the two are one page. An activated
    Mac's Home says something else: the page just fades. */
 function settle(){
   const at=!reduce&&window.frameElement, to=at?$$('#v-start .pitch h1 span',up):[], from=$$('.wmid h2 span');

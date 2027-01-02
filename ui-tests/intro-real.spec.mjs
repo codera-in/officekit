@@ -58,9 +58,7 @@ test('without a key, Get started leads straight to Home: its headline, a way to 
   expect(await page.locator('#win').evaluate(w => w.inert)).toBe(false);
   await expect(page.locator('#crumbs')).toHaveText('Home');
   // The headline that flew here has handed over to Home's own.
-  await expect(sell(page).locator('span')).toHaveText([/^\d{2,}0\+ tools\.$/, 'Zero uploads.']);
-  expect(await sell(page).locator('span').first().textContent()).not.toBe('65+ tools.');
-  for (const line of await sell(page).locator('span').all()) await expect(line).toHaveCSS('visibility', 'visible');
+  await expect(sell(page).locator('span')).toHaveText([/^\d{2,}0\+ tools\.$/, 'Zero uploads.']);  for (const line of await sell(page).locator('span').all()) await expect(line).toHaveCSS('visibility', 'visible');
   // A locked Mac gets no setup: every step is paid.
   await expect(page.locator('#setup.on')).toHaveCount(0);
   await page.locator('#v-start [data-act="buy"]').first().click();
