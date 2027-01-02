@@ -2840,3 +2840,4 @@
 | 2026-12-21 | docs/TESTING.md | 1.12.457 → 1.12.458 | Menu bar looks: Node, browser and Swift checks. |
 | 2026-12-21 | docs/TESTING.md | 1.12.458 → 1.12.459 | Patched Tauri, startup tool and replayed-motion checks. |
 | 2026-12-21 | docs/TESTING.md | 1.12.459 → 1.12.460 | macOS ping prints `nan` for the deviation of near-equal times; the ping keeps its times and shows zero jitter instead of dropping them |
+| 2027-01-02 | DESIGN_SYSTEM.md | 1.25.1 → 1.25.2 | Home and the intro say "170+ tools", counted from the tool list, instead of "65+" (owner: the website says more). |

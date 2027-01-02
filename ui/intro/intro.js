@@ -10,6 +10,7 @@
 document.addEventListener('DOMContentLoaded',async()=>{
 const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>[...r.querySelectorAll(s)];
 const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches, E='cubic-bezier(.22,1,.36,1)';
+$('#wcount').textContent=TOOLS_SAID; // the same count Home says (scripts/build-app-ui.mjs toolsSaid)
 /* The film's own window has no app around it: the shell says where the OfficeKit window is, and its theme. */
 async function shell(){
   if(location.hash!=='#film'||!window.__TAURI__) return null;
@@ -54,7 +55,7 @@ function started(){ if(met) return; met=true; day(); wel.inert=true; const on=!s
   // Without a key (Reduce motion too) Home itself says what OfficeKit does, what it costs and where a key goes, so nothing covers it.
   if(on) setTimeout(end,900); else card(120);
   wel.animate([{opacity:1},{opacity:0}],{duration:reduce?1:360,delay:on?170:0,easing:'ease-in-out',fill:'forwards'}).finished.then(()=>{ hello.stop(); wel.hidden=true; }); }
-/* “65+ tools. Zero uploads.” moves to where Home says it and takes Home's colour, so the two are one page. An activated
+/* “N+ tools. Zero uploads.” moves to where Home says it and takes Home's colour, so the two are one page. An activated
    Mac's Home says something else: the page just fades. */
 function settle(){
   const at=!reduce&&window.frameElement, to=at?$$('#v-start .pitch h1 span',up):[], from=$$('.wmid h2 span');
