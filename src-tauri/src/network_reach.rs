@@ -39,8 +39,10 @@ pub fn classify(connect: &io::Result<()>, named: bool) -> Reach {
     }
 }
 
-fn resolves(name: String, wait: Duration) -> bool {
+/// Looks `name` up and connects to `target` at the same time.
+pub fn probe(target: SocketAddr, name: &str, wait: Duration) -> Reach {
     let (send, receive) = mpsc::channel();
+    let name = name.to_string();
     // The system resolver has no timeout of its own: it answers on its own thread, and a late answer is dropped.
     std::thread::spawn(move || {
         let found = name
@@ -49,17 +51,9 @@ fn resolves(name: String, wait: Duration) -> bool {
             .unwrap_or(false);
         let _ = send.send(found);
     });
-    receive.recv_timeout(wait).unwrap_or(false)
-}
-
-/// Looks `name` up and connects to `target` at the same time.
-pub fn probe(target: SocketAddr, name: &str, wait: Duration) -> Reach {
-    let lookup = {
-        let name = name.to_string();
-        std::thread::spawn(move || resolves(name, wait))
-    };
     let connect = TcpStream::connect_timeout(&target, wait).map(drop);
-    let named = lookup.join().unwrap_or(false);
+    // The lookup had the connection's time too; it gets at most `wait` in all.
+    let named = receive.recv_timeout(wait).unwrap_or(false);
     classify(&connect, named)
 }
 

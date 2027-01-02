@@ -4333,7 +4333,9 @@ function officekitBuildDrawers(data, applications, { groupApplications = false }
   const networkFacts = network && finite(network.received_total_bytes) && finite(network.sent_total_bytes)
     ? [{ label: 'Since start-up', value: `↓ ${officekitFormatSize(network.received_total_bytes)} · ↑ ${officekitFormatSize(network.sent_total_bytes)}` }] : [];
   const rateOrZero = value => (finite(value) && value >= 0 ? value : 0);
+  // While the internet does not answer, these replace the Network drawer's speeds, header and note.
   const offlineWords = officekitNetworkReach.state === 'online' ? null : officekitNetworkReachWords(officekitNetworkReach.state, officekitNetworkReach.at, Date.now());
+  const netOffline = offlineWords ? { bar: 'Offline', offline: officekitNetworkReach.state, head: { text: offlineWords.head, aside: offlineWords.aside }, note: offlineWords.note } : {};
 
   return {
     drawers: [
@@ -4362,10 +4364,9 @@ function officekitBuildDrawers(data, applications, { groupApplications = false }
         meters: diskUsed === null ? [] : [{ label: 'Used', value: `${diskGb(disk.used_bytes)} of ${diskGb(disk.total_bytes)}`, percent: diskUsed, tone: 'blue' }],
         rings: diskRings, historyTitle: 'Activity history', history: series('disk'), details: diskDetails, storage: true },
       // No Quit buttons here: network use is not tied to one killable process.
-      { id: 'net', bar: offlineWords ? 'Offline' : `↑${compactRate(data.upload_bytes_per_second)} ↓${compactRate(data.download_bytes_per_second)}`, heading: 'Network', big: '', sub: `Updated ${time}`, settings: 'network',
-        ...(offlineWords ? { offline: officekitNetworkReach.state } : {}),
-        head: offlineWords ? { text: offlineWords.head, aside: offlineWords.aside } : { downBytes: rateOrZero(data.download_bytes_per_second), upBytes: rateOrZero(data.upload_bytes_per_second) },
-        ...(offlineWords ? { note: offlineWords.note } : networkNote ? { note: networkNote } : {}), facts: networkFacts,
+      { id: 'net', bar: `↑${compactRate(data.upload_bytes_per_second)} ↓${compactRate(data.download_bytes_per_second)}`, heading: 'Network', big: '', sub: `Updated ${time}`, settings: 'network',
+        head: { downBytes: rateOrZero(data.download_bytes_per_second), upBytes: rateOrZero(data.upload_bytes_per_second) },
+        ...(networkNote ? { note: networkNote } : {}), ...netOffline, facts: networkFacts,
         rings: [rateRing(data.download_bytes_per_second, 'Down', 'blue'), rateRing(data.upload_bytes_per_second, 'Up', 'orange')],
         details: networkDetails, historyTitle: 'Traffic history', history: series('network'),
         networkHealth: officekitMenuNetworkHealth, networkCheck: true, networkCheckBusy: officekitNetworkCheckBusy,
