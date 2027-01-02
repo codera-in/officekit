@@ -116,12 +116,13 @@ pub fn probe(
     classify(&connect, !found.is_empty())
 }
 
-/// `None` when the check could not run at all (another window asked, or the check itself failed): that is not an
-/// answer about the internet, and the web layer changes nothing.
+/// Only the main window may start the check.
 fn may_ask(window_label: &str) -> bool {
     window_label == "main"
 }
 
+/// `None` when the check could not run at all (another window asked, or the check itself failed): that is not an
+/// answer about the internet, and the web layer changes nothing.
 #[tauri::command]
 pub async fn network_reach(window: tauri::WebviewWindow) -> Option<Reach> {
     if !may_ask(window.label()) {
