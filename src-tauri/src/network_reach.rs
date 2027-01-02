@@ -57,6 +57,15 @@ fn remaining(deadline: Instant) -> Duration {
     deadline.saturating_duration_since(Instant::now())
 }
 
+/// The connection result after a second try: only a success replaces the first result.
+fn after_retry(first: io::Result<()>, retry: io::Result<()>) -> io::Result<()> {
+    if retry.is_ok() {
+        retry
+    } else {
+        first
+    }
+}
+
 /// Looks `name` up with `lookup` and connects to `target` at the same time, all within `wait`.
 pub fn probe(
     target: SocketAddr,
@@ -72,8 +81,15 @@ pub fn probe(
     if asked {
         let name = name.to_string();
         std::thread::spawn(move || {
+            // Cleared on the way out even if the lookup panics, so one bad lookup never stops every later check.
+            struct Done;
+            impl Drop for Done {
+                fn drop(&mut self) {
+                    LOOKUP_RUNNING.store(false, Ordering::Release);
+                }
+            }
+            let _done = Done;
             let _ = send.send(lookup(&name));
-            LOOKUP_RUNNING.store(false, Ordering::Release);
         });
     }
     let mut connect = TcpStream::connect_timeout(&target, wait).map(drop);
@@ -84,13 +100,17 @@ pub fn probe(
     } else {
         Vec::new()
     };
-    // 1.1.1.1 did not answer but the name did: one more try at an address the name gave.
+    // 1.1.1.1 did not answer but the name did: one more try at an address the name gave, IPv4 first (1.0.0.1), so an
+    // IPv4-only network does not try IPv6. Only a success counts: a failed retry keeps the first verdict, so a missing
+    // IPv6 route never reads as "no network".
     if connect.is_err() && !found.is_empty() {
         let left = remaining(deadline);
-        if let Some(other) = found.iter().find(|address| **address != target) {
-            if !left.is_zero() {
-                connect = TcpStream::connect_timeout(other, left).map(drop);
-            }
+        let others = || found.iter().filter(|address| **address != target);
+        let other = others()
+            .find(|address| address.is_ipv4() == target.is_ipv4())
+            .or_else(|| others().next());
+        if let (Some(other), false) = (other, left.is_zero()) {
+            connect = after_retry(connect, TcpStream::connect_timeout(other, left).map(drop));
         }
     }
     classify(&connect, !found.is_empty())
@@ -98,9 +118,13 @@ pub fn probe(
 
 /// `None` when the check could not run at all (another window asked, or the check itself failed): that is not an
 /// answer about the internet, and the web layer changes nothing.
+fn may_ask(window_label: &str) -> bool {
+    window_label == "main"
+}
+
 #[tauri::command]
 pub async fn network_reach(window: tauri::WebviewWindow) -> Option<Reach> {
-    if window.label() != "main" {
+    if !may_ask(window.label()) {
         return None;
     }
     tauri::async_runtime::spawn_blocking(|| {
@@ -184,6 +208,67 @@ mod tests {
         assert_eq!(probe(closed, "x", wait, names_other), Reach::Online);
         // Nothing answers anywhere: no internet.
         assert_eq!(probe(closed, "x", wait, names_nothing), Reach::NoInternet);
+    }
+
+    #[test]
+    fn the_second_try_prefers_ipv4_and_only_a_success_counts() {
+        let _turn = ONE_AT_A_TIME.lock().unwrap();
+        let closed = TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        static V4: Mutex<Option<SocketAddr>> = Mutex::new(None);
+        *V4.lock().unwrap() = Some(listener.local_addr().unwrap());
+        // The name gives an IPv6 address first (which fails here) and the IPv4 one second.
+        fn v6_first(_: &str) -> Vec<SocketAddr> {
+            vec!["[::1]:1".parse().unwrap(), V4.lock().unwrap().unwrap()]
+        }
+        let wait = Duration::from_secs(2);
+        assert_eq!(probe(closed, "x", wait, v6_first), Reach::Online);
+        // Only an IPv6 address that fails: the first verdict stands (no internet, not no network).
+        fn v6_only(_: &str) -> Vec<SocketAddr> {
+            vec!["[::1]:1".parse().unwrap()]
+        }
+        assert_eq!(probe(closed, "x", wait, v6_only), Reach::NoInternet);
+    }
+
+    #[test]
+    fn a_panicking_lookup_does_not_stop_later_checks() {
+        let _turn = ONE_AT_A_TIME.lock().unwrap();
+        fn panics(_: &str) -> Vec<SocketAddr> {
+            panic!("resolver broke")
+        }
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let open = listener.local_addr().unwrap();
+        let wait = Duration::from_millis(500);
+        assert_eq!(probe(open, "x", wait, panics), Reach::NoInternet);
+        std::thread::sleep(Duration::from_millis(100));
+        assert!(!LOOKUP_RUNNING.load(Ordering::Acquire));
+        assert_eq!(probe(open, "x", wait, names_localhost), Reach::Online);
+    }
+
+    #[test]
+    fn a_failed_second_try_never_turns_no_internet_into_no_network() {
+        let timed_out = || Err(io::Error::from(io::ErrorKind::TimedOut));
+        let no_route = || Err(io::Error::from(io::ErrorKind::NetworkUnreachable));
+        // 1.1.1.1 timed out; the IPv6 retry has no route (an IPv4-only network): still no internet.
+        assert_eq!(
+            classify(&after_retry(timed_out(), no_route()), true),
+            Reach::NoInternet
+        );
+        assert_eq!(
+            classify(&after_retry(timed_out(), Ok(())), true),
+            Reach::Online
+        );
+    }
+
+    #[test]
+    fn only_the_main_window_may_ask() {
+        assert!(may_ask("main"));
+        for other in ["coach-workspace", "ergonomics", "quick-access", ""] {
+            assert!(!may_ask(other), "{other}");
+        }
     }
 
     #[test]
