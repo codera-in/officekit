@@ -12,6 +12,9 @@ const APP_ORDER_TAIL = ['look.js', 'charts.js', 'ease.js', 'settings.js', 'setti
 
 // JSON that is safe inside a script and has no raw "<".
 const jsJson = value => JSON.stringify(value).replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/\u2028/g, '\\u2028');
+// How many tools Home and the intro say OfficeKit has: the catalogue's count (ui/tools.json, the same list the
+// website counts) rounded down to ten, so the headline never says more than there is and never goes stale.
+export const toolsSaid = count => `${Math.floor(count / 10) * 10}+ tools.`;
 
 // The data workbench's CSV/TSV formula guard is cut out of assets/officekit-results.js (the rest of that file binds to
 // the old page). If the function moves or changes shape, stop the build by name rather than bundle a guard that is
@@ -1124,6 +1127,7 @@ ${data}
 ${menuFeed}
 ${screenshot}
 const TOOLS=${jsJson(tools)};
+const TOOLS_SAID=${jsJson(toolsSaid(tools.length))};
 const SEARCH=${jsJson(search)};
 const SPECS={};
 function SPEC(s){ SPECS[s.id]=s; }
@@ -1142,7 +1146,7 @@ document.addEventListener('DOMContentLoaded',()=>{ OfficeKitWiring.check(documen
   const css = `${(await Promise.all(cssFiles.map(f => read('proto', f)))).join('\n')}\n${await read('app-window.css')}\n${invoiceCssSource(await asset('officekit-slice-invoices.css'))}\n${await read('invoices.css')}\n${await read('screenshot-editor.css')}\n${await read('look', 'look.css')}\n${await read('look', 'settings.css')}`;
 
   const { LIST } = await import(pathToFileURL(path.join(root, 'ui', 'look', 'catalog.mjs')));
-  const names = `const NAMES = ${JSON.stringify(Object.assign({}, ...Object.values(LIST).flatMap(kinds => Object.values(kinds))))};\nfor (const id in PICS) if (!NAMES[id]) delete PICS[id];\n`; // the intro shows pages, not the jobs folded into them
+  const names = `const NAMES = ${JSON.stringify(Object.assign({}, ...Object.values(LIST).flatMap(kinds => Object.values(kinds))))};\nfor (const id in PICS) if (!NAMES[id]) delete PICS[id];\nconst TOOLS_SAID = ${jsJson(toolsSaid(tools.length))};\n`; // the intro shows pages, not the jobs folded into them
   await mkdir(outDir, { recursive: true });
   await Promise.all([
     // People read sizes as MB: the 1.0.190 code cut in above still writes “64 MiB” in its messages. Only text matches.

@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import vm from 'node:vm';
-import { writeAppBundle } from '../scripts/build-app-ui.mjs';
+import { toolsSaid, writeAppBundle } from '../scripts/build-app-ui.mjs';
 
 // The first-open intro: private text breaks up into the tools, then the setup card, in their own page.
 const root = new URL('..', import.meta.url).pathname;
@@ -13,6 +13,23 @@ const read = f => fs.readFileSync(path.join(root, f), 'utf8');
 const ctx = { window: {}, URLSearchParams, JSON, Array, Object, Set };
 vm.runInNewContext(read('ui/data/intro.js'), ctx);
 const D = ctx.window.OfficeKitIntroData;
+
+test('Home and the intro say how many tools there are, from the catalogue, rounded down to ten', async () => {
+  assert.equal(toolsSaid(172), '170+ tools.');
+  assert.equal(toolsSaid(170), '170+ tools.');
+  assert.equal(toolsSaid(179), '170+ tools.'); // never rounds up
+  const count = JSON.parse(read('ui/tools.json')).length, said = toolsSaid(count);
+  assert.ok(count >= 160, 'the website counts the same catalogue (170 tools on 2027-01-02)');
+  // The intro page's own words (shown before its script runs) are kept in step with the count.
+  assert.match(read('ui/intro/intro.html'), new RegExp(`<span id="wcount">${said.replace(/[.+]/g, '\\$&')}</span>`));
+  assert.doesNotMatch(read('ui/look/look.js') + read('ui/intro/intro.html'), /65\+ tools/);
+  const out = await mkdtemp(path.join(os.tmpdir(), 'officekit-count-'));
+  try {
+    await writeAppBundle({ root, outDir: out });
+    for (const f of ['officekit-app.js', 'officekit-intro.js'])
+      assert.match(await readFile(path.join(out, f), 'utf8'), new RegExp(`const TOOLS_SAID ?= ?"${said.replace(/[.+]/g, '\\$&')}"`), f);
+  } finally { await rm(out, { recursive: true, force: true }); }
+});
 
 test('it plays once, never under automation, unless the address asks for it', () => {
   assert.equal(D.shouldPlay({ seen: null, webdriver: false, search: '' }), true);
