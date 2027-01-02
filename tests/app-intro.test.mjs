@@ -23,6 +23,10 @@ test('Home and the intro say how many tools there are, from the catalogue, round
   // The intro page is hidden until its script has written the count into it.
   assert.match(read('ui/intro/intro.html'), /<main class="wel" id="wel" hidden>[\s\S]*<span id="wcount"><\/span>/);
   assert.match(read('ui/intro/intro.js'), /\$\('#wcount'\)\.textContent=TOOLS_SAID;/);
+  // Home's headline is built from the count, never a typed number (a typed "65+" is how it went stale).
+  assert.match(read('ui/look/look.js'), /<h1><span>\$\{TOOLS_SAID\}<\/span><span>Zero uploads\.<\/span><\/h1>/);
+  // Both bundles take the catalogue's own length, not a fixed number that happens to round the same.
+  assert.equal(read('scripts/build-app-ui.mjs').match(/toolsSaid\(tools\.length\)/g)?.length, 2);
   assert.doesNotMatch(read('ui/look/look.js') + read('ui/intro/intro.html'), /65\+ tools/);
   const out = await mkdtemp(path.join(os.tmpdir(), 'officekit-count-'));
   try {

@@ -70,6 +70,14 @@
 - Test: `tests/screenshot-editor-ui.test.mjs` "copy in the app sends the encoded PNG to the shell as one string, never raw pixels"; `src-tauri/src/workspace_native.rs` `a_copied_png_*`; `tests/screenshot-objects.test.mjs` "a slider, checkbox or colour well…" and "an edit undone while its image is still being drawn…"; `tests/image-text.test.mjs` "G works while a slider keeps the focus…"; `tests/screenshot-frame.test.mjs` "each frame change is one undo step…"; `ui-tests/screenshot-parity.spec.mjs` "? opens the shortcut sheet…", "Undo and Redo say so…", "⌘Z and the tool letters work right after the Width slider…".
 - Linear: none (owner-reported, no ticket).
 
+### P-296 — A typed count in the headline went stale, and the first fix's test did not guard Home
+- Date: 2027-01-02 · Feature: tool-count-headline · Caught in: owner report, then se-review round 1 (QA) on PR #145
+- Missed by: se-senior-engineer (first commit) · Caught by: owner ("website has 160+ tools but app says 65+"), se-qa (QA-1 MAJOR, QA-2 MINOR)
+- What happened: Home and the intro said "65+ tools." while the catalogue grew to 172. The fix derived the number from ui/tools.json, but its test only rejected the old "65+" literal, so a typed "170+" in ui/look/look.js, or a build passing a fixed 170, still passed.
+- Root cause (retro): a marketing number was typed as copy instead of derived from its source; the test checked the symptom (no "65+") rather than the rule (the headline comes from the count).
+- Prevention: a count that describes the product (tools, formats, languages) is computed from its list at build time; its test asserts every surface reads the computed value and that the build passes the list's own length.
+- Test: `tests/app-intro.test.mjs` "Home and the intro say how many tools there are…" (M1 typed "170+ tools." in look.js and M6 `toolsSaid(170)` both seen red); `ui-tests/intro-real.spec.mjs` expects the exact `toolsSaid(count)`.
+
 ### P-295 — A fix for one path broke a second path that shares the same state
 - Date: 2026-12-29 · Feature: break-upnext-pill · Caught in: CodeRabbit on PR #131 (after the board signed off)
 - Missed by: se-senior-engineer, se-review board · Caught by: CodeRabbit (3 × Minor)

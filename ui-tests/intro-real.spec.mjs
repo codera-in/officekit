@@ -1,5 +1,9 @@
 import { expect, test } from '@playwright/test';
 import { openApp, serveCatalogue } from './catalogue-real.mjs';
+import { readFileSync } from 'node:fs';
+import { toolsSaid } from '../scripts/build-app-ui.mjs';
+
+const TOOL_COUNT = JSON.parse(readFileSync(new URL('../ui/tools.json', import.meta.url), 'utf8')).length;
 
 // The first-open intro (ui/intro): private text breaks up into the tools in the
 // window's #intro frame, then Home without a key, or the launcher card on an activated Mac. The shell is stubbed (no Keychain, no licence server); every invoke is logged in __calls.
@@ -58,7 +62,8 @@ test('without a key, Get started leads straight to Home: its headline, a way to 
   expect(await page.locator('#win').evaluate(w => w.inert)).toBe(false);
   await expect(page.locator('#crumbs')).toHaveText('Home');
   // The headline that flew here has handed over to Home's own.
-  await expect(sell(page).locator('span')).toHaveText([/^\d{2,}0\+ tools\.$/, 'Zero uploads.']);  for (const line of await sell(page).locator('span').all()) await expect(line).toHaveCSS('visibility', 'visible');
+  await expect(sell(page).locator('span')).toHaveText([toolsSaid(TOOL_COUNT), 'Zero uploads.']);
+  for (const line of await sell(page).locator('span').all()) await expect(line).toHaveCSS('visibility', 'visible');
   // A locked Mac gets no setup: every step is paid.
   await expect(page.locator('#setup.on')).toHaveCount(0);
   await page.locator('#v-start [data-act="buy"]').first().click();
