@@ -538,6 +538,7 @@ function officekitBuildDrawers(data, applications, { groupApplications = false }
   const networkFacts = network && finite(network.received_total_bytes) && finite(network.sent_total_bytes)
     ? [{ label: 'Since start-up', value: `↓ ${officekitFormatSize(network.received_total_bytes)} · ↑ ${officekitFormatSize(network.sent_total_bytes)}` }] : [];
   const rateOrZero = value => (finite(value) && value >= 0 ? value : 0);
+  const offlineWords = officekitNetworkReach.state === 'online' ? null : officekitNetworkReachWords(officekitNetworkReach.state, officekitNetworkReach.at, Date.now());
 
   return {
     drawers: [
@@ -566,9 +567,10 @@ function officekitBuildDrawers(data, applications, { groupApplications = false }
         meters: diskUsed === null ? [] : [{ label: 'Used', value: `${diskGb(disk.used_bytes)} of ${diskGb(disk.total_bytes)}`, percent: diskUsed, tone: 'blue' }],
         rings: diskRings, historyTitle: 'Activity history', history: series('disk'), details: diskDetails, storage: true },
       // No Quit buttons here: network use is not tied to one killable process.
-      { id: 'net', bar: `↑${compactRate(data.upload_bytes_per_second)} ↓${compactRate(data.download_bytes_per_second)}`, heading: 'Network', big: '', sub: `Updated ${time}`, settings: 'network',
-        head: { downBytes: rateOrZero(data.download_bytes_per_second), upBytes: rateOrZero(data.upload_bytes_per_second) },
-        ...(networkNote ? { note: networkNote } : {}), facts: networkFacts,
+      { id: 'net', bar: offlineWords ? 'Offline' : `↑${compactRate(data.upload_bytes_per_second)} ↓${compactRate(data.download_bytes_per_second)}`, heading: 'Network', big: '', sub: `Updated ${time}`, settings: 'network',
+        ...(offlineWords ? { offline: officekitNetworkReach.state } : {}),
+        head: offlineWords ? { text: offlineWords.head, aside: offlineWords.aside } : { downBytes: rateOrZero(data.download_bytes_per_second), upBytes: rateOrZero(data.upload_bytes_per_second) },
+        ...(offlineWords ? { note: offlineWords.note } : networkNote ? { note: networkNote } : {}), facts: networkFacts,
         rings: [rateRing(data.download_bytes_per_second, 'Down', 'blue'), rateRing(data.upload_bytes_per_second, 'Up', 'orange')],
         details: networkDetails, historyTitle: 'Traffic history', history: series('network'),
         networkHealth: officekitMenuNetworkHealth, networkCheck: true, networkCheckBusy: officekitNetworkCheckBusy,
@@ -596,6 +598,7 @@ function officekitBuildDrawers(data, applications, { groupApplications = false }
 }
 
 async function officekitUpdateDrawers(data) {
+  void officekitRefreshNetworkReach(); // not awaited: a slow check never holds up the readings
   const applications = { cpu: [], memory: [], gpu: [] };
   const activeSorts = [
     ['cpu', officekitMenuStats.cpu], ['memory', officekitMenuStats.ram], ['gpu', officekitMenuStats.gpu],
@@ -664,6 +667,45 @@ let officekitNetworkCheckedAt = 0;
 const OFFICEKIT_NETWORK_CHECK_MAX_AGE_MS = 60 * 1000;
 let officekitLatestMetrics = null;
 let officekitMenuNetworkHealth = null;
+
+// Whether the internet answers (approved mock network-offline-face, owner 2027-01-02): while the Network item is on,
+// the shell looks a name up and connects to 1.1.1.1 (src-tauri/src/network_reach.rs) every 30 s, every 10 s after a
+// miss. Two misses in a row turn the item red and worried ("Offline"); one answer turns it back.
+const OFFICEKIT_REACH_EVERY_MS = 30 * 1000;
+const OFFICEKIT_REACH_RETRY_MS = 10 * 1000;
+const OFFICEKIT_REACH_MISSES = 2;
+let officekitNetworkReach = { state: 'online', misses: 0, at: 0, busy: false };
+
+// The next reach from one answer: 'online', 'no_internet', 'no_network', or anything else (the shell could not ask),
+// which changes nothing but the time.
+function officekitNextNetworkReach(reach, answer, now) {
+  if (answer === 'online') return { ...reach, state: 'online', misses: 0, at: now };
+  if (answer !== 'no_internet' && answer !== 'no_network') return { ...reach, at: now };
+  const misses = reach.misses + 1;
+  return { ...reach, misses, at: now, state: misses >= OFFICEKIT_REACH_MISSES ? answer : reach.state };
+}
+
+function officekitNetworkReachDue(reach, now) {
+  return !reach.busy && now - reach.at >= (reach.misses ? OFFICEKIT_REACH_RETRY_MS : OFFICEKIT_REACH_EVERY_MS);
+}
+
+async function officekitRefreshNetworkReach(now = Date.now()) {
+  if (!officekitMenuStats.network || !officekitNetworkReachDue(officekitNetworkReach, now)) return;
+  officekitNetworkReach = { ...officekitNetworkReach, busy: true };
+  let answer = null;
+  try { answer = await tauriInvoke()('network_reach'); } catch { /* the shell could not ask: try again next time */ }
+  const before = officekitNetworkReach.state;
+  officekitNetworkReach = { ...officekitNextNetworkReach(officekitNetworkReach, answer, Date.now()), busy: false };
+  if (officekitNetworkReach.state !== before) await officekitPublishMenuDrawers();
+}
+
+// What the Network panel says at its top while the internet does not answer.
+function officekitNetworkReachWords(state, checkedAt, now) {
+  const ago = Math.max(0, Math.round((now - checkedAt) / 1000));
+  return state === 'no_network'
+    ? { head: 'Not connected', note: 'This Mac isn’t on any network. Turn on Wi-Fi or plug in a cable.', aside: `Checked ${ago} s ago` }
+    : { head: 'No internet', note: 'Connected to the router, but the internet isn’t answering.', aside: `Checked ${ago} s ago` };
+}
 
 function officekitNetworkHealthPresentation(result) {
   const connection = result.link_type === 'wifi' ? 'Wi-Fi' : result.link_type === 'wired' ? 'Wired' : 'Network';

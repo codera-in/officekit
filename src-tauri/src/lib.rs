@@ -361,6 +361,7 @@ mod meeting_turns;
 mod menu_stats;
 mod model_download;
 mod native_glass;
+mod network_reach;
 mod own_routes;
 mod panic_log;
 mod quick_pause;
@@ -7833,6 +7834,7 @@ pub fn run() {
                 workspace_native::menu_drawers_update,
                 workspace_native::menu_drawers_remove,
                 menu_stats::menu_stats_status,
+                network_reach::network_reach,
                 menu_stats::menu_stats_adopt_legacy,
                 system_sensors::system_sensor_metrics,
                 color_sampler::color_sample_screen,
@@ -8035,6 +8037,7 @@ pub fn run() {
                 workspace_native::menu_drawers_update,
                 workspace_native::menu_drawers_remove,
                 menu_stats::menu_stats_status,
+                network_reach::network_reach,
                 menu_stats::menu_stats_adopt_legacy,
                 system_sensors::system_sensor_metrics,
                 color_sampler::color_sample_screen,
